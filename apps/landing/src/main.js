@@ -3,7 +3,7 @@ import './styles/app.css';
 import { get, post, auth, setUnauthorizedHandler, setFreshHandler, setReadTracker, prefetch, flushOutbox, onOutbox, pendingWrites } from './lib/api.js';
 import { state, setState, subscribe } from './lib/store.js';
 import { render, go, back, home, onNav, current, softRefresh, currentPattern } from './lib/router.js';
-import { connect, disconnect } from './lib/realtime.js';
+import { connect, disconnect, on } from './lib/realtime.js';
 import { registerSW } from './lib/push.js';
 import { initInstallPrompt } from './lib/install.js';
 import { initSupport } from './lib/support.js';
@@ -72,10 +72,17 @@ export async function refreshUnread() {
 export async function refreshMe() {
   const me = await get('/auth/me');
   const user = { ...auth.user, ...me, role: me.activeRole || auth.user?.role, kycStatus: me.kycStatus, verificationStatus: me.verificationStatus, dataConsent: !!me.dataConsentAt, providerTerms: !!me.providerTermsAt };
+  const before = auth.user || {};
+  const changed = ['kycStatus', 'verificationStatus', 'role', 'emailVerifiedAt', 'phoneVerifiedAt'].some((k) => (before[k] ?? null) !== (user[k] ?? null));
   auth.user = user;
   setState({ user });
+  if (changed && before.id) softRefresh(); // e.g. identity approved: home drops 'being checked'
   return user;
 }
+// Account decisions (identity, provider verification) arrive as notifications: pick up the new status at once.
+let lastMe = 0;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && auth.token && Date.now() - lastMe > 60_000) { lastMe = Date.now(); refreshMe().catch(() => null); } });
+on('notification', (e) => { const n = e?.detail || e; if (n?.type === 'kyc') refreshMe().catch(() => null); });
 
 // ---------- Connectivity (mockup offline banner) ----------
 function netBanner() {
