@@ -49,6 +49,42 @@ export async function refreshKyc(req: Request, res: Response) {
 
 // ------------------------------------------------------------------ in-app KYC form (reviewed by an N-Health admin)
 const ID_TYPES: Record<string, string> = { NIN: 'National ID (NIN slip / card)', PASSPORT: 'International passport', DRIVERS_LICENCE: "Driver's licence", VOTERS_CARD: "Voter's card" };
+/** ID type labels used on the profile's "National ID" field. */
+const PROFILE_ID_TYPE: Record<string, string> = { NIN: 'NIN', PASSPORT: 'Passport', DRIVERS_LICENCE: "Driver's licence", VOTERS_CARD: "Voter's card" };
+
+/**
+ * Copies identity-check details into the person's profile so they never type them twice.
+ * overwrite=false (on submit) fills only empty fields; overwrite=true (on approval) uses the verified values.
+ */
+export async function syncProfileFromKyc(userId: string, form: any, overwrite: boolean) {
+  if (!form) return;
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: { patientProfile: true } });
+  if (!user) return;
+  const p: any = user.patientProfile || {};
+  const want: any = {
+    dateOfBirth: form.dateOfBirth ? new Date(form.dateOfBirth) : undefined,
+    gender: form.gender, address: form.address, city: form.city, state: form.state, country: 'Nigeria',
+    nationalIdType: PROFILE_ID_TYPE[form.idType], nationalIdLast4: form.idNumber ? String(form.idNumber).slice(-4) : undefined,
+  };
+  const data: any = {};
+  for (const [k, v] of Object.entries(want)) if (v !== undefined && v !== null && v !== '' && (overwrite || p[k] === null || p[k] === undefined || p[k] === '')) data[k] = v;
+  if (Object.keys(data).length) await prisma.patientProfile.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+  const u: any = {};
+  if (form.phone && (overwrite ? !user.phoneVerifiedAt : !user.phone) && form.phone !== user.phone) {
+    const taken = await prisma.user.findFirst({ where: { phone: form.phone, NOT: { id: userId } }, select: { id: true } });
+    if (!taken) u.phone = form.phone;
+  }
+  if (overwrite && form.fullName && form.fullName !== user.name) u.name = form.fullName;
+  if (Object.keys(u).length) await prisma.user.update({ where: { id: userId }, data: u });
+}
+
+/** Fills empty profile fields from identity checks approved before this sync existed (runs once per start, cheap). */
+export async function backfillProfilesFromKyc() {
+  const recs = await prisma.kycVerification.findMany({ where: { provider: 'manual', status: 'Approved' }, orderBy: { createdAt: 'asc' }, select: { userId: true, decision: true } });
+  for (const r of recs) await syncProfileFromKyc(r.userId, (r.decision as any)?.form, false).catch(() => null);
+  return recs.length;
+}
+
 const strv = (v: any, n = 200) => (v === undefined || v === null || String(v).trim() === '' ? undefined : String(v).trim().slice(0, n));
 
 /**
@@ -85,6 +121,7 @@ export async function submitManualKyc(req: Request, res: Response) {
     documentType: ID_TYPES[b.idType], documentCountry: 'NG', documentLast4: idNumber.slice(-4), fullName: form.fullName, dateOfBirth: form.dateOfBirth, decision: { form } as any,
   } });
   await prisma.user.update({ where: { id: userId }, data: { kycStatus: 'IN_REVIEW' } });
+  await syncProfileFromKyc(userId, form, false).catch((e) => console.warn('[kyc] profile sync', e?.message));
   const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true }, take: 20 });
   const { notify } = await import('../services/notify');
   await Promise.all(admins.map((a) => notify(a.id, 'kyc', '🪪 Identity to review', `${form.fullName} submitted ${ID_TYPES[b.idType]} for verification.`, { data: { kycId: rec.id } }).catch(() => null)));

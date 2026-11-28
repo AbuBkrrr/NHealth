@@ -1,3 +1,4 @@
+import { syncProfileFromKyc } from '../kycController';
 import { Request, Response } from 'express';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../utils/ApiError';
@@ -163,6 +164,7 @@ export async function kycDecide(req: Request, res: Response) {
     const data: any = { kycStatus: decision };
     if (decision === 'APPROVED' && user.role !== 'PATIENT' && user.verificationStatus === 'UNVERIFIED') data.verificationStatus = 'PENDING';
     await prisma.user.update({ where: { id: user.id }, data });
+    if (decision === 'APPROVED') await syncProfileFromKyc(user.id, (k.decision as any)?.form, true).catch((e) => console.warn('[kyc] profile sync', e?.message));
     invalidateUserState(user.id);
     await notify(user.id, 'kyc', decision === 'APPROVED' ? 'Identity verified ✅' : 'Identity verification declined',
       decision === 'APPROVED' ? 'Your identity has been verified. All services are unlocked.' : `We could not verify your identity${note ? ': ' + note : ''}. Please submit again with clear photos of a valid ID.`, { email: true });
