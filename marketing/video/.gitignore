@@ -1,0 +1,5 @@
+# generated: renders, audio, screenshots, copied fonts (all regenerable, see README.md)
+out/
+*/audio/*.wav
+*/fonts/
+shots/
