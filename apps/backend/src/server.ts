@@ -6,6 +6,7 @@ import { prisma, initializeDatabase } from './config/prisma';
 import { bindIo } from './services/notify';
 import { startScheduler } from './services/scheduler';
 import { ensureReferenceData } from './services/referenceData';
+import { backfillProfilesFromKyc } from './controllers/kycController';
 
 async function start() {
   await initializeDatabase();
@@ -18,6 +19,7 @@ async function start() {
   app.set('io', io);
   bindIo(io);
   startScheduler();
+  backfillProfilesFromKyc().catch((e) => console.error('[kyc-backfill]', e?.message));
 
   httpServer.listen(env.port, () => {
     console.log(`N-Health API listening on port ${env.port} (${env.nodeEnv})`);

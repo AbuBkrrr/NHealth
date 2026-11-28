@@ -609,6 +609,10 @@ describe('identity form, role changes, blood banks and medicines', () => {
     expect(d.body.form).toMatchObject({ fullName: 'Ada Obi', idNumber: '12345678901', files: { idFront: 'https://f.test/a.jpg' } });
     expect((await request(app).post(`/api/admin-ops/kyc/${sub.body.id}/decide`).set(auth(t2)).send({ decision: 'APPROVED' })).status).toBe(200);
     expect((await prisma.user.findUnique({ where: { id: pat.user.id } }))!.kycStatus).toBe('APPROVED');
+    // Details given for the identity check fill the profile (no typing them twice)
+    const prof = await prisma.patientProfile.findUnique({ where: { userId: pat.user.id } });
+    expect(prof).toMatchObject({ address: '12 Marina', state: 'Lagos', nationalIdType: 'NIN', nationalIdLast4: '8901' });
+    expect(prof!.dateOfBirth!.toISOString().slice(0, 10)).toBe('1990-04-02');
     expect((await request(app).post(`/api/admin-ops/kyc/${sub.body.id}/decide`).set(auth(t2)).send({ decision: 'DECLINED' })).status).toBe(409);
 
     // Role change: super admin only; creates the profile; new provider goes to verification

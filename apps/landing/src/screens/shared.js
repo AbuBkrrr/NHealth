@@ -254,6 +254,9 @@ const docOk = (docs, type) => docs.find((d) => d.type === type && d.status !== '
 const missingCount = (docs) => REQUIRED_DOCS.filter(([t]) => !docOk(docs, t)).length;
 export async function kycScreen(el) {
   const s = await getFresh('/kyc/status'); // always the latest decision, never a saved copy
+  const me = await refreshMe().catch(() => state.user);
+  const pp = me?.patientProfile || {}; // details already in the profile are filled in for the person
+  const ID_FROM_PROFILE = { NIN: 'NIN', Passport: 'PASSPORT', "Driver's licence": 'DRIVERS_LICENCE', "Voter's card": 'VOTERS_CARD' };
   const docs = isProvider() ? await get('/verification/documents') : [];
   const st = s.kycStatus;
   const box = {
@@ -272,13 +275,13 @@ export async function kycScreen(el) {
       ${st === 'DECLINED' && s.reviewNote ? `<div class="banner warn">Reason: ${esc(s.reviewNote)}</div>` : ''}
       ${formOpen ? `<p class="muted mb8">Verify your identity once to unlock emergency dispatch, insurance and donations. Fill in your details as they appear on your ID and add clear photos. Your documents are stored privately and seen only by N-Health's verification team.</p>
       <form id="kycf" novalidate>
-        ${field({ name: 'fullName', label: 'Full name (as on your ID)', required: true, value: state.user.name || '' })}
-        <div class="form-row">${field({ name: 'dateOfBirth', label: 'Date of birth', type: 'date', required: true, max: new Date().toISOString().slice(0, 10), hint: 'Day, month and year you were born' })}${field({ name: 'gender', label: 'Sex', type: 'select', options: [['', '—'], 'Female', 'Male'] })}</div>
-        ${field({ name: 'phone', label: 'Phone number', type: 'tel', value: state.user.phone || '' })}
-        ${field({ name: 'address', label: 'Home address', required: true })}
-        <div class="form-row">${field({ name: 'city', label: 'City / town' })}${field({ name: 'state', label: 'State', type: 'select', required: true, options: [['', 'Choose…'], ...NG_STATES] })}</div>
+        ${field({ name: 'fullName', label: 'Full name (as on your ID)', required: true, value: me.name || '' })}
+        <div class="form-row">${field({ name: 'dateOfBirth', label: 'Date of birth', type: 'date', required: true, value: pp.dateOfBirth ? String(pp.dateOfBirth).slice(0, 10) : '', max: new Date().toISOString().slice(0, 10), hint: 'Day, month and year you were born' })}${field({ name: 'gender', label: 'Sex', type: 'select', value: pp.gender || '', options: [['', '—'], 'Female', 'Male'] })}</div>
+        ${field({ name: 'phone', label: 'Phone number', type: 'tel', value: me.phone || '' })}
+        ${field({ name: 'address', label: 'Home address', required: true, value: pp.address || '' })}
+        <div class="form-row">${field({ name: 'city', label: 'City / town', value: pp.city || '' })}${field({ name: 'state', label: 'State', type: 'select', required: true, value: pp.state || '', options: [['', 'Choose…'], ...NG_STATES] })}</div>
         ${field({ name: 'lga', label: 'LGA' })}
-        ${field({ name: 'idType', label: 'ID type', type: 'select', required: true, options: [['NIN', 'National ID (NIN slip or card)'], ['PASSPORT', 'International passport'], ['DRIVERS_LICENCE', "Driver's licence"], ['VOTERS_CARD', "Voter's card"]] })}
+        ${field({ name: 'idType', label: 'ID type', type: 'select', required: true, value: ID_FROM_PROFILE[pp.nationalIdType] || 'NIN', options: [['NIN', 'National ID (NIN slip or card)'], ['PASSPORT', 'International passport'], ['DRIVERS_LICENCE', "Driver's licence"], ['VOTERS_CARD', "Voter's card"]] })}
         <div class="form-row">${field({ name: 'idNumber', label: 'ID number', required: true, inputmode: 'numeric', placeholder: '11-digit NIN' })}${field({ name: 'idExpiry', label: 'Expiry date (if any)', type: 'date' })}</div>
         <div class="kyc-uploads">
           ${[['idFront', '🪪 Front of your ID', 'image/*,application/pdf', ''], ['idBack', '🪪 Back of your ID (if it has one)', 'image/*,application/pdf', ''], ['selfie', '🤳 Selfie holding your ID (front camera)', 'image/*', 'user'], ['proofOfAddress', '🏠 Proof of address (utility bill or bank statement, last 3 months)', 'image/*,application/pdf', '']].map(([k, l, acc, cap]) => `<button type="button" class="kyc-up" data-kup="${k}" data-acc="${acc}" data-cap="${cap}"><span class="ic">⬜</span><span class="grow">${l}${k === 'idBack' ? '' : ' <span style="color:var(--error)">*</span>'}</span><span class="small muted" id="kn_${k}">Add</span></button>`).join('')}
