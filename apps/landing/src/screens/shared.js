@@ -2,6 +2,7 @@ import { get, getFresh, post, postLater, pendingWrites, patch, put, del, downloa
 import { state, setState } from '../lib/store.js';
 import { esc, $, $$, appBar, card, cardHead, item, avatar, badge, empty, skeleton, toast, toastErr, formModal, modal, confirmBox, busy, dt, ago, relDay, dateOnly, timeOnly, money, coins, fileToDataUri, pickFile, takeSelfie, field, readForm, tabs, closeModal, webOrigin } from '../lib/ui.js';
 import { on, emit } from '../lib/realtime.js';
+import { alertPrefs, setAlertPrefs, notifyAlert } from '../lib/alert.js';
 import { go, home } from '../lib/router.js';
 import { enablePush } from '../lib/push.js';
 import { logout, refreshMe, refreshUnread } from '../main.js';
@@ -360,6 +361,9 @@ export async function settingsScreen(el) {
       <label class="check"><input type="checkbox" data-pref="email" ${prefs.email !== false ? 'checked' : ''}> <span>Email (receipts, confirmations, results)</span></label>
       <label class="check"><input type="checkbox" data-pref="whatsapp" ${prefs.whatsapp !== false && prefs.sms !== false ? 'checked' : ''}> <span>WhatsApp (urgent alerts & reminders)</span></label>
       <label class="check"><input type="checkbox" id="mkt" ${me.marketingOptIn ? 'checked' : ''}> <span>Health tips & product news</span></label>
+      <label class="check"><input type="checkbox" id="asnd" ${alertPrefs().sound ? 'checked' : ''}> <span>🔊 Sound for new notifications</span></label>
+      <label class="check"><input type="checkbox" id="avib" ${alertPrefs().vibrate ? 'checked' : ''}> <span>📳 Vibrate for new notifications</span></label>
+      <button class="btn btn-outline btn-block btn-sm mb8" id="atest" type="button">▶️ Test sound & vibration</button>
       <button class="btn btn-outline btn-block btn-sm" id="push">Enable push on this device</button>`) +
     card(cardHead('🔐 Security') + `
       ${item({ icon: '🔑', title: 'Change password', attrs: 'id="pw"' })}
@@ -375,6 +379,9 @@ export async function settingsScreen(el) {
   $('#region', el).onsubmit = async (e) => { e.preventDefault(); try { await patch('/auth/profile', readForm(e.target)); await refreshMe(); toast('✅ Saved'); } catch (err) { toastErr(err); } };
   $$('[data-pref]', el).forEach((c) => (c.onchange = async () => { const np = { ...(state.user.notificationPrefs || {}), [c.dataset.pref]: c.checked }; await patch('/auth/profile', { notificationPrefs: np }).catch(toastErr); state.user.notificationPrefs = np; }));
   $('#mkt', el).onchange = (e) => patch('/auth/profile', { marketingOptIn: e.target.checked }).catch(toastErr);
+  $('#asnd', el).onchange = (e) => setAlertPrefs({ sound: e.target.checked });
+  $('#avib', el).onchange = (e) => setAlertPrefs({ vibrate: e.target.checked });
+  $('#atest', el).onclick = () => notifyAlert('normal', { force: true });
   $('#push', el).onclick = (e) => busy(e.target, async () => { await enablePush(); toast('✅ Push notifications enabled'); });
   $('#tfa', el).onclick = () => twoFactorSettings(() => settingsScreen(el));
   $('#pw', el).onclick = () => formModal('Change password', [
