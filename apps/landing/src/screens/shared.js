@@ -38,6 +38,7 @@ export async function notificationsScreen(el) {
     if (t === 'emergency') return go(r === 'AMBULANCE' ? '/ambulance/requests' : '/patient/emergency');
     if (t === 'payment') return go(r === 'PATIENT' ? '/patient/wallet' : '/provider/earnings');
     if (t === 'kyc') return go('/kyc');
+    if (t === 'support' && d.ticketId) return go('/support/ticket/' + d.ticketId);
     if (t === 'donation') return go(d.campaignId ? '/donations/campaign/' + d.campaignId : '/patient/donations');
     if (t === 'reminder') return go('/patient/records?tab=reminders');
     if (t === 'gig' && d.gigId) return go('/jobs/' + d.gigId); // employers see an 'Applicants' button there
@@ -407,7 +408,7 @@ export async function supportScreen(el) {
   el.innerHTML = appBar({ title: '🆘 Help & Support', back: true, roleCls: roleCls() }) +
     card(cardHead('❓ FAQs') + FAQ.map(([q, a], i) => `<details class="list-item" style="display:block"><summary style="font-weight:500;font-size:13px;cursor:pointer">${q}</summary><p class="muted mt8">${a}</p></details>`).join('')) +
     card(cardHead('📨 Contact us') + `<a class="btn btn-outline btn-block btn-sm" href="mailto:support@nhealth.com.ng">✉️ support@nhealth.com.ng</a><button class="btn btn-primary btn-block mt8" id="ticket">Open a support ticket</button>`) +
-    card(cardHead('🎫 My tickets') + (tickets.length ? tickets.map((t) => `${item({ icon: '🎫', title: esc(t.subject), sub: dt(t.createdAt), trailing: badge(t.status === 'open' ? 'PENDING' : t.status === 'answered' ? 'CONFIRMED' : 'COMPLETED', t.status) })}${t.adminReply ? `<div class="banner ok">💬 ${esc(t.adminReply)}</div>` : ''}`).join('') : empty('🎫', 'No tickets')));
+    card(cardHead('🎫 My tickets') + (tickets.length ? tickets.map((t) => item({ icon: t.channel === 'chat' ? '💬' : '🎫', title: esc(t.subject), sub: dt(t.lastMessageAt || t.createdAt) + (t.status === 'answered' ? ' • <b>New reply - tap to read</b>' : ' • Tap to open'), trailing: badge(t.status === 'open' ? 'PENDING' : t.status === 'answered' ? 'CONFIRMED' : 'COMPLETED', t.status), attrs: `data-go="/support/ticket/${t.id}"` })).join('') : empty('🎫', 'No tickets')));
   $('#ticket', el).onclick = () => formModal('New support ticket', [
     { name: 'category', label: 'Category', type: 'select', options: [['general', 'General'], ['payment', 'Payment / coins'], ['appointment', 'Appointment'], ['account', 'Account & verification'], ['technical', 'Technical problem'], ['complaint', 'Complaint about a provider']] },
     { name: 'subject', label: 'Subject', required: true },
@@ -571,4 +572,25 @@ async function twoFactorSettings(after) {
       });
     });
   });
+}
+
+// ================= ONE SUPPORT TICKET (conversation with the team) =================
+export async function ticketScreen(el, { id }) {
+  const draw = async () => {
+    const t = await getFresh('/support/tickets/' + id).catch((e) => { toastErr(e); return null; });
+    if (!t) { el.innerHTML = appBar({ title: '🎫 Support', back: '/support', roleCls: roleCls() }) + empty('🎫', 'Ticket not found'); return; }
+    el.innerHTML = appBar({ title: '🎫 ' + esc(t.subject), back: '/support', roleCls: roleCls() }) +
+      `<div class="small muted center mt8">${badge(t.status === 'open' ? 'PENDING' : t.status === 'answered' ? 'CONFIRMED' : 'COMPLETED', t.status)} • opened ${dt(t.createdAt)}</div>
+      <div class="chat" id="tchat">${t.messages.map((m) => `<div class="bubble ${m.fromStaff ? 'them' : 'me'}">${m.fromStaff ? '<div class="small" style="font-weight:600">N-Health support</div>' : ''}${esc(m.body).replace(/\n/g, '<br>')}<div class="time">${dt(m.createdAt)}</div></div>`).join('')}</div>
+      <form class="composer" id="tcomp"><input type="text" id="tmsg" placeholder="${t.status === 'closed' ? 'Write to reopen this ticket…' : 'Reply to support…'}" autocomplete="off" maxlength="3000"><button type="submit" aria-label="Send">➤</button></form>`;
+    const c = $('#tchat', el); c.scrollTop = c.scrollHeight;
+    $('#tcomp', el).onsubmit = async (e) => {
+      e.preventDefault();
+      const v = $('#tmsg', el).value.trim(); if (!v) return;
+      const b = e.target.querySelector('button'); b.disabled = true;
+      try { await post('/support/tickets/' + id + '/messages', { message: v }); await draw(); } catch (err) { toastErr(err); b.disabled = false; }
+    };
+  };
+  await draw();
+  return on('support:message', (d) => { if (!d?.ticketId || d.ticketId === id) draw(); });
 }
