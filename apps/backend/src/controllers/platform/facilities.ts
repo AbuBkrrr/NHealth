@@ -36,7 +36,8 @@ const pub = (f: any, lat?: number, lng?: number) => ({
   distanceKm: lat !== undefined && lng !== undefined && f.lat != null && f.lng != null ? Math.round(km(lat, lng, f.lat, f.lng) * 10) / 10 : undefined,
 });
 
-async function find(req: Request, opts: { onlyUnclaimed?: boolean } = {}) {
+const RANK = ['BLOOD_BANK', 'TEACHING_HOSPITAL', 'FEDERAL_MEDICAL_CENTRE', 'GENERAL_HOSPITAL', 'SPECIALIST_HOSPITAL', 'HOSPITAL'];
+export async function find(req: Request, opts: { onlyUnclaimed?: boolean } = {}) {
   const q = str(req.query.q, 80);
   const raw = String(req.query.category || '').split(',').map((s) => s.trim().toUpperCase());
   // "BLOOD": blood banks and donation centres, plus the big hospitals that run their own blood bank.
@@ -44,7 +45,7 @@ async function find(req: Request, opts: { onlyUnclaimed?: boolean } = {}) {
   const state = str(req.query.state, 40);
   const lat = num(req.query.lat), lng = num(req.query.lng);
   const hmoOnly = cats.length === 1 && cats[0] === 'HMO';
-  const limit = Math.min(hmoOnly ? 150 : 50, Math.max(1, Number(req.query.limit) || 20));
+  const limit = Math.min(hmoOnly ? 150 : raw.includes('BLOOD') ? 100 : 50, Math.max(1, Number(req.query.limit) || 20));
   if (!q && (lat === undefined || lng === undefined) && !state && !hmoOnly) throw ApiError.badRequest('Type a name, or share your location');
   const where: any = { hidden: false };
   if (cats.length) where.category = { in: cats };
@@ -60,13 +61,15 @@ async function find(req: Request, opts: { onlyUnclaimed?: boolean } = {}) {
     }
     rows = (rows || []).map((f) => pub(f, lat, lng)).sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9));
   } else {
-    rows = (await prisma.facilityListing.findMany({ where, take: 300, orderBy: { name: 'asc' } })).map((f) => pub(f, lat, lng));
+    rows = (await prisma.facilityListing.findMany({ where, take: q ? 300 : 1000, orderBy: { name: 'asc' } })).map((f) => pub(f, lat, lng));
     // Best name matches first (starts with the search), then nearest when a location is given.
     const ql = (q || '').toLowerCase();
     // Whole words ("LUTH" -> "... Teaching Hospital Luth", not "Lutheran") beat partial matches; then names starting with it.
     const words = ql.split(/\s+/).filter(Boolean).map((w) => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'));
     const score = (n: string) => words.filter((rx) => rx.test(n)).length * 2 + Number(n.toLowerCase().startsWith(ql));
-    rows.sort((a, b) => score(b.name) - score(a.name) || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || a.name.length - b.name.length);
+    // Then the bigger services first (blood banks, teaching hospitals, FMCs, general hospitals...).
+    const rank = (c: string) => { const i = RANK.indexOf(c); return i < 0 ? RANK.length : i; };
+    rows.sort((a, b) => score(b.name) - score(a.name) || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || rank(a.category) - rank(b.category) || a.name.length - b.name.length);
   }
   return rows.slice(0, limit);
 }

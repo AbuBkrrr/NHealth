@@ -1,3 +1,4 @@
+import { find as findFacilities } from './facilities';
 import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { prisma } from '../../config/prisma';
@@ -164,13 +165,37 @@ export async function withdrawOrganDonor(req: Request, res: Response) {
   await prisma.organDonorRegistration.updateMany({ where: { userId: uid(req) }, data: { status: 'WITHDRAWN' } });
   res.json({ ok: true });
 }
+/**
+ * GET /api/donations/centers?type=BLOOD&q=&state=&kind=bank|hospital&lat=&lng=
+ * N-Health's own donation centres plus, for blood, the national directory: blood banks and the hospitals that run
+ * their own blood bank (marked "call to confirm"). Search by name/area, filter by state, nearest first.
+ */
 export async function listCenters(req: Request, res: Response) {
   const lat = num(req.query.lat), lng = num(req.query.lng);
+  const q = str(req.query.q, 80), state = str(req.query.state, 40), kind = String(req.query.kind || '');
+  const type = req.query.type ? String(req.query.type).toUpperCase() : '';
   const where: any = { isActive: true };
-  if (req.query.type) where.type = { in: [String(req.query.type).toUpperCase(), 'BOTH'] };
-  const items = await prisma.donationCenter.findMany({ where, take: 200 });
-  res.json(items.map((c) => ({ ...c, distanceKm: lat !== undefined && lng !== undefined && c.lat != null && c.lng != null ? Math.round(distanceKm(lat, lng, c.lat, c.lng) * 10) / 10 : null }))
-    .sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9)));
+  if (type) where.type = { in: [type, 'BOTH'] };
+  if (state) where.state = { equals: state, mode: 'insensitive' };
+  if (q) where.AND = q.split(/\s+/).filter((w) => w.length > 1).slice(0, 5).map((w) => ({ OR: [{ name: { contains: w, mode: 'insensitive' } }, { address: { contains: w, mode: 'insensitive' } }, { city: { contains: w, mode: 'insensitive' } }] }));
+  const own = kind === 'hospital' ? [] : (await prisma.donationCenter.findMany({ where, take: 200 })).map((c) => ({
+    ...c, source: 'nhealth', kind: 'bank',
+    distanceKm: lat !== undefined && lng !== undefined && c.lat != null && c.lng != null ? Math.round(distanceKm(lat, lng, c.lat, c.lng) * 10) / 10 : null,
+  }));
+  let directory: any[] = [];
+  if (type !== 'ORGAN' && (q || state || (lat !== undefined && lng !== undefined))) {
+    const category = kind === 'bank' ? 'BLOOD_BANK' : kind === 'hospital' ? 'TEACHING_HOSPITAL,FEDERAL_MEDICAL_CENTRE,SPECIALIST_HOSPITAL,GENERAL_HOSPITAL' : 'BLOOD';
+    const rows = await findFacilities({ query: { q, state, lat: req.query.lat, lng: req.query.lng, category, limit: '100' } } as any).catch(() => []);
+    const seen = new Set(own.map((c) => c.name.toLowerCase()));
+    directory = rows.filter((f: any) => !seen.has(String(f.name).toLowerCase())).map((f: any) => ({
+      id: 'fac:' + f.id, facilityId: f.id, name: f.name, address: f.address || [f.ward, f.lga].filter(Boolean).join(', '), city: f.lga, state: f.state, phone: f.phone,
+      hours: f.bloodService === 'HOSPITAL' ? 'Hospital blood bank - call to confirm' : '', lat: f.lat, lng: f.lng, distanceKm: f.distanceKm ?? null,
+      source: 'directory', kind: f.bloodService === 'HOSPITAL' ? 'hospital' : 'bank',
+    }));
+  }
+  const all = [...own, ...directory];
+  if (!q || lat !== undefined) all.sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9));
+  res.json(all.slice(0, 120));
 }
 export async function listInsurancePlans(_req: Request, res: Response) {
   res.json(await prisma.insurancePlan.findMany({ where: { isActive: true }, orderBy: { monthlyPremium: 'asc' } }));

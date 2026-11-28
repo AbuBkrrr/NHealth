@@ -75,7 +75,8 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'N-Health', body: e.data && e.data.text() }; }
   e.waitUntil(self.registration.showNotification(d.title || 'N-Health', {
     body: d.body || '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: d.data || {}, tag: d.type || 'nhealth',
-    vibrate: d.type === 'emergency' ? [300, 100, 300, 100, 300] : [100],
+    vibrate: d.type === 'emergency' ? [400, 150, 400, 150, 400] : [120, 80, 120],
+    renotify: true, silent: false, requireInteraction: d.type === 'emergency', // sound + vibration on every new one, even with the same tag
   }));
 });
 self.addEventListener('notificationclick', (e) => {

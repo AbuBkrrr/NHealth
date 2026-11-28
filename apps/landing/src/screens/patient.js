@@ -906,6 +906,7 @@ export async function labsScreen(el, _p, q) {
 // ================= DONATIONS =================
 export async function donationsScreen(el, _p, q) {
   let tab = q.tab || 'blood';
+  let cstate = myPos ? '' : (state.user?.patientProfile?.state || ''), ckind = ''; // without location, start with the person's state
   el.innerHTML = appBar({ title: '❤️ Donations', back: '/patient/home', actions: '<button class="action" id="start">+ Request</button>' }) +
     `<div class="hscroll">${[['blood', '🩸 Blood'], ['organ', '🫀 Organs'], ['fund', '💰 Funds'], ['patients', '🧒 Patients'], ['mine', '📋 My pledges']].map(([k, l]) => `<span class="chip ${k === tab ? 'active' : ''}" data-dt="${k}">${l}</span>`).join('')}</div><div id="tb"></div>`;
   const campaignCard = (c) => {
@@ -917,13 +918,32 @@ export async function donationsScreen(el, _p, q) {
   };
   const draw = async () => {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
-    const p = myPos || (tab === 'blood' ? await pos() : null);
+    let p = myPos || (tab === 'blood' ? await pos() : null);
     const ll = p ? `&lat=${p.lat}&lng=${p.lng}` : '';
     if (tab === 'blood') {
-      const [reqs, centers] = await Promise.all([get('/donations/campaigns?type=BLOOD' + ll), get('/donations/centers?type=BLOOD' + ll)]);
+      const reqs = await get('/donations/campaigns?type=BLOOD' + ll);
       tb.innerHTML = '<div class="banner info small">🩸 Blood is never bought or sold on N-Health. Donate free at a hospital or blood bank, and never pay or accept money for blood.</div>' + card(cardHead('✅ Check eligibility') + '<p class="muted mb8">Healthy adults 18-65 weighing 50kg+ can donate every 8 weeks.</p><button class="btn btn-danger btn-block btn-sm" id="elig">Am I eligible?</button><div id="er"></div>') +
         card(cardHead('🩸 Urgent blood requests') + (reqs.length ? reqs.map(campaignCard).join('') : empty('🩸', 'No open requests nearby'))) +
-        card(cardHead('📍 Donation centers') + (centers.length ? centers.map((c) => `<div class="donation-location"><div class="name">${esc(c.name)}</div><div class="address">${esc(c.address)}${c.city ? ', ' + esc(c.city) : ''} • ${esc(c.hours || '')}</div><div class="row between"><span class="distance">${c.distanceKm != null ? c.distanceKm + ' km' : ''}</span><span><a class="link" href="tel:${esc(c.phone || '')}">📞</a> <button class="link" data-pledge-center="${c.id}" data-name="${esc(c.name)}">Book visit</button></span></div></div>`).join('') : empty('📍', 'No centers listed')));
+        card(cardHead('📍 Donation centers') + `<div class="center-search">
+          <input type="search" id="cq" placeholder="Search a center, hospital or area (e.g. Aminu Kano, Tarauni)" autocomplete="off">
+          <div class="row mt8"><select id="cst" class="grow"><option value="">${p ? 'Near me' : 'All states'}</option>${NG_STATES.map((x) => `<option ${x === cstate ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><button type="button" class="btn btn-outline btn-sm" id="cloc">📍 Near me</button></div>
+          <div class="hscroll mt8">${[['', 'All'], ['bank', '🩸 Blood banks'], ['hospital', '🏥 Hospitals with a blood bank']].map(([k, l]) => `<span class="chip ${k === ckind ? 'active' : ''}" data-ck="${k}">${l}</span>`).join('')}</div>
+        </div><div id="clist" class="mt8">${skeleton(2)}</div>`);
+      const loadCenters = async () => {
+        const box = $('#clist', tb); if (!box) return;
+        const cq = $('#cq', tb).value.trim(); cstate = $('#cst', tb).value;
+        const qs = new URLSearchParams({ type: 'BLOOD', q: cq, state: cstate, kind: ckind });
+        if (!cstate && p) { qs.set('lat', p.lat); qs.set('lng', p.lng); }
+        if (!cq && !cstate && !p) { box.innerHTML = '<div class="banner info small">Choose your state, tap 📍 Near me, or search a center by name.</div>'; return; }
+        box.innerHTML = skeleton(2);
+        const centers = await get('/donations/centers?' + qs.toString()).catch((e) => { toastErr(e); return []; });
+        box.innerHTML = centers.length ? `<div class="small muted mb8">Showing ${centers.length}${ckind === "bank" ? " blood banks" : ""} - nearest or biggest first</div>` + centers.map((c) => `<div class="donation-location"><div class="name">${esc(c.name)}${c.kind === 'hospital' ? ' <span class="badge" style="font-size:10px">hospital</span>' : ' <span class="badge badge-verified" style="font-size:10px">blood bank</span>'}</div><div class="address">${esc(c.address || '')}${c.city ? ', ' + esc(c.city) : ''}${c.state ? ', ' + esc(c.state) : ''}${c.hours ? ' • ' + esc(c.hours) : ''}</div><div class="row between"><span class="distance">${c.distanceKm != null ? c.distanceKm + ' km' : ''}</span><span>${c.phone ? `<a class="link" href="tel:${esc(c.phone)}">📞 Call</a> ` : ''}${c.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}">🧭</a> ` : ''}<button class="link" data-pledge-center="${esc(c.id)}" data-name="${esc(c.name)}">Book visit</button></span></div></div>`).join('') : (ckind === 'bank' ? empty('🩸', 'No blood bank listed here yet. Big hospitals often run their own - tap All or Hospitals.') : empty('📍', 'No centers found - try another name or state'));
+      };
+      let ct; $('#cq', tb).oninput = () => { clearTimeout(ct); ct = setTimeout(loadCenters, 350); };
+      $('#cst', tb).onchange = loadCenters;
+      $('#cloc', tb).onclick = async () => { myPos = null; const np = await pos(); if (!np) return toast('⚠️ Allow location to find centers near you, or choose your state'); p = np; $('#cst', tb).value = ''; loadCenters(); };
+      tb.querySelectorAll('[data-ck]').forEach((c) => c.onclick = () => { ckind = c.dataset.ck; tb.querySelectorAll('[data-ck]').forEach((x) => x.classList.toggle('active', x === c)); loadCenters(); });
+      loadCenters();
       $('#elig', tb).onclick = () => formModal('🩸 Eligibility check', [
         { name: 'age', label: 'Age', type: 'number', required: true }, { name: 'weight', label: 'Weight (kg)', type: 'number', required: true },
         { name: 'gender', label: 'Sex', type: 'select', options: [['male', 'Male'], ['female', 'Female']] },
@@ -954,7 +974,7 @@ export async function donationsScreen(el, _p, q) {
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-don],[data-pledge-center],[data-plc]'); if (!b) return;
     if (b.dataset.don) donateModal(b.dataset.don, b.dataset.title, draw);
-    if (b.dataset.pledgeCenter) formModal('🩸 Book a donation visit', [{ name: 'scheduledAt', label: 'Date & time', type: 'datetime-local', required: true }], { intro: `<p class="muted mb8">${esc(b.dataset.name)}</p>`, submit: 'Book', onSubmit: async (v) => { const r = await post('/donations/pledges', { type: 'BLOOD', centerId: b.dataset.pledgeCenter, scheduledAt: new Date(v.scheduledAt).toISOString() }); toast('✅ Booked' + (r.contact?.phone ? ' • Contact ' + r.contact.phone : '')); } });
+    if (b.dataset.pledgeCenter) formModal('🩸 Book a donation visit', [{ name: 'scheduledAt', label: 'Date & time', type: 'datetime-local', required: true }], { intro: `<p class="muted mb8">${esc(b.dataset.name)}</p>`, submit: 'Book', onSubmit: async (v) => { const r = await post('/donations/pledges', { type: 'BLOOD', centerId: b.dataset.pledgeCenter, centerName: b.dataset.name, scheduledAt: new Date(v.scheduledAt).toISOString() }); toast('✅ Booked' + (r.contact?.phone ? ' • Contact ' + r.contact.phone : '')); } });
     if (b.dataset.plc) { await patch('/donations/pledges/' + b.dataset.plc, { status: 'CANCELLED' }).catch(toastErr); draw(); }
   });
   draw();
