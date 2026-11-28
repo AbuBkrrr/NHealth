@@ -121,6 +121,8 @@ r.post('/referrals/:id/respond', auth, requireRole(...PROVIDERS), h(core.respond
 
 // Support
 r.get('/support/tickets', auth, h(core.myTickets));
+r.get('/support/tickets/:id', auth, h(support.myTicket));
+r.post('/support/tickets/:id/messages', auth, sensitiveLimiter, h(support.replyMyTicket));
 // Help bubble live chat (signed-in users and visitors)
 r.get('/support/chat', optionalAuth, h(support.getChat));
 r.post('/support/chat', optionalAuth, marketingLimiter, h(support.postChat));

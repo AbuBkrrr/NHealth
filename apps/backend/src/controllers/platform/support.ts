@@ -123,3 +123,22 @@ export async function replyLead(req: Request, res: Response) {
   if (lead.status === 'NEW') await prisma.marketingLead.update({ where: { id: lead.id }, data: { status: 'CONTACTED' } });
   res.status(201).json({ ...m, warning: delivered ? undefined : `Saved, but the ${channel === 'email' ? 'email' : 'WhatsApp message'} was not delivered (check ${channel === 'email' ? 'RESEND_API_KEY' : 'WhatsApp set-up'} in Integration status). You can also use the WhatsApp or email link.` });
 }
+
+/** GET /api/support/tickets/:id - one of my tickets with the whole conversation. */
+export async function myTicket(req: Request, res: Response) {
+  const t = await prisma.supportTicket.findFirst({ where: { id: req.params.id, userId: uid(req) } });
+  if (!t) throw ApiError.notFound('Ticket not found');
+  res.json({ ...(await view(t)), category: t.category, createdAt: t.createdAt });
+}
+
+/** POST /api/support/tickets/:id/messages { message } - reply on one of my tickets (reopens it for the team). */
+export async function replyMyTicket(req: Request, res: Response) {
+  const t0 = await prisma.supportTicket.findFirst({ where: { id: req.params.id, userId: uid(req) } });
+  if (!t0) throw ApiError.notFound('Ticket not found');
+  const message = str(req.body?.message, 3000);
+  if (!message) throw ApiError.badRequest('Type a message');
+  await prisma.supportMessage.create({ data: { ticketId: t0.id, authorId: uid(req), fromStaff: false, body: message } });
+  const t = await prisma.supportTicket.update({ where: { id: t0.id }, data: { status: 'open', closedAt: null, lastMessageAt: new Date() } });
+  await tellStaff(t, message);
+  res.status(201).json(await view(t));
+}

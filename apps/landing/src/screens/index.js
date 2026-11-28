@@ -68,6 +68,7 @@ route('/profile', S.profileScreen);
 route('/settings', S.settingsScreen);
 route('/kyc', S.kycScreen);
 route('/support', S.supportScreen);
+route('/support/ticket/:id', S.ticketScreen, { nav: false });
 route('/articles', S.articlesScreen);
 route('/articles/:slug', S.articleScreen);
 route('/affiliations', S.affiliationsScreen);

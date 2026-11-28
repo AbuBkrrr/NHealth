@@ -1013,6 +1013,21 @@ describe('consents, support chat, enquiry replies, invite tracking, in-person on
     const th = await request(app).get(`/api/admin-ops/tickets/${m1.body.id}/messages`).set(auth(adminTok));
     expect(th.body.messages).toHaveLength(2);
     expect(th.body.guestToken).toBeUndefined();
+    // A ticket from the Help page: the owner opens it from the notification, reads the reply and answers
+    const tk = await request(app).post('/api/support/tickets').set(auth(pat.token)).send({ subject: 'test', message: 'Testing', category: 'general' });
+    const tid = tk.body.id;
+    await request(app).post(`/api/admin-ops/tickets/${tid}/reply`).set(auth(adminTok)).send({ reply: 'What are you testing?' });
+    const note = await prisma.notification.findFirst({ where: { userId: pat.user.id, type: 'support' }, orderBy: { createdAt: 'desc' } });
+    expect((note!.data as any).ticketId).toBe(tid);
+    const mine = await request(app).get('/api/support/tickets/' + tid).set(auth(pat.token));
+    expect(mine.body.messages.map((m: any) => m.body)).toEqual(['Testing', 'What are you testing?']);
+    const other = await register('PATIENT');
+    expect((await request(app).get('/api/support/tickets/' + tid).set(auth(other.token))).status).toBe(404);
+    expect((await request(app).post(`/api/support/tickets/${tid}/messages`).set(auth(other.token)).send({ message: 'hi' })).status).toBe(404);
+    const back = await request(app).post(`/api/support/tickets/${tid}/messages`).set(auth(pat.token)).send({ message: 'The new app' });
+    expect(back.status).toBe(201);
+    expect(back.body.status).toBe('open');
+    expect(back.body.messages.at(-1).body).toBe('The new app');
   });
 
   it('replies to enquiries and tracks each member\'s invite link like a campaign', async () => {

@@ -7,7 +7,8 @@ import { esc, $, toastErr, dt } from './ui.js';
 const KEY = 'nh_chat_token';
 let open = false, timer = null, view = 'menu';
 const token = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
-const hideOn = () => /^#\/(chat\/|patient\/emergency|ambulance|institution\/er|e\/)/.test(location.hash) || location.hash.startsWith('#/admin');
+// Never over a message box (chats, support tickets) or the emergency screens.
+const hideOn = () => /^#\/(chat\/|support\/ticket\/|patient\/emergency|ambulance|institution\/er|e\/)/.test(location.hash) || location.hash.startsWith('#/admin') || !!document.querySelector('#app .composer');
 
 function ensure() {
   if (document.getElementById('help-fab')) return;
