@@ -235,7 +235,7 @@ async function providerCard(host, role) {
 
 export async function verifyEmail(after) {
   try { await post('/auth/verify-email/send'); } catch (e) { return toastErr(e); }
-  formModal('📧 Verify email', [{ name: 'code', label: 'Code sent to your email', inputmode: 'numeric', required: true }], { submit: 'Verify', onSubmit: async (v) => { await post('/auth/verify-email/confirm', v); toast('✅ Email verified'); if (after) { await refreshMe().catch(() => null); return after(); } go('/profile', { replace: true }); } });
+  formModal('📧 Verify email', [{ name: 'code', label: `Enter the 6-digit code we emailed to ${esc(state.user?.email || 'you')}`, inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '123456', required: true }], { intro: '<p class="small muted">Check your inbox and spam folder. The code expires in 10 minutes.</p>', submit: 'Verify', onSubmit: async (v) => { v.code = String(v.code || '').replace(/\s/g, ''); if (!/^\d{6}$/.test(v.code)) throw new Error('Enter the 6-digit code from the email, not your email address'); await post('/auth/verify-email/confirm', v); toast('✅ Email verified'); if (after) { await refreshMe().catch(() => null); return after(); } go('/profile', { replace: true }); } });
 }
 async function verifyPhone() {
   try { await post('/auth/verify-phone/send'); } catch (e) { return toastErr(e); }

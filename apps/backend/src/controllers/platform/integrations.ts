@@ -1,3 +1,4 @@
+import { senderAddress, lastEmailError } from '../../services/email';
 import { Request, Response } from 'express';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
@@ -33,7 +34,9 @@ export async function integrationStatus(_req: Request, res: Response) {
       const r = await http.get('https://api.resend.com/domains', { headers: { Authorization: `Bearer ${R.RESEND_API_KEY}` }, ...T });
       const domains: any[] = r.data?.data || [];
       const d = domains.find((x) => x.name === emailDomain);
-      return { ok: !!d && d.status === 'verified', detail: d ? `Domain ${d.name} is ${d.status}${d.status === 'verified' ? '' : ' - finish DNS records in Resend'}` : `Sender domain ${emailDomain} not found in Resend (found: ${domains.map((x) => x.name).join(', ') || 'none'})` };
+      const sender = senderAddress();
+      const fix = sender.repaired ? ` • EMAIL_FROM "${R.EMAIL_FROM}" is malformed - sending as "${sender.from}"; set EMAIL_FROM=Name <address@${emailDomain || 'yourdomain'}> in backend.env` : '';
+      return { ok: !!d && d.status === 'verified' && !sender.repaired, detail: d ? `Domain ${d.name} is ${d.status}${d.status === 'verified' ? '' : ' - finish DNS records in Resend'}${fix}` : `Sender domain ${emailDomain} not found in Resend (found: ${domains.map((x) => x.name).join(', ') || 'none'})` };
     }),
     check('Paystack (top-ups & payouts)', !!R.PAYSTACK_SECRET_KEY, async () => {
       const r = await http.get('https://api.paystack.co/balance', { headers: { Authorization: `Bearer ${R.PAYSTACK_SECRET_KEY}` }, ...T });
@@ -92,7 +95,7 @@ export async function testEmail(req: Request, res: Response) {
   const u = await prisma.user.findUnique({ where: { id: uid(req) } });
   const to = typeof req.body?.to === 'string' && req.body.to.includes('@') ? req.body.to : u!.email;
   const ok = await sendEmail(to, 'N-Health test email', 'Email is working ✅', `This test was sent from the N-Health admin console at ${new Date().toISOString()}.`);
-  if (!ok) throw ApiError.badRequest('Resend did not accept the email - check RESEND_API_KEY and that the sender domain is verified');
+  if (!ok) throw ApiError.badRequest(`Resend did not accept the email: ${lastEmailError || 'check RESEND_API_KEY and that the sender domain is verified'} (sender: ${senderAddress().from})`);
   res.json({ ok: true, to });
 }
 /** POST /api/admin-ops/integrations/test-whatsapp { to } */

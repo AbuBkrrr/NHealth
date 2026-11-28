@@ -45,7 +45,8 @@ const makeReferralCode = () => 'NH' + crypto.randomBytes(4).toString('hex').toUp
 
 async function sendEmailVerification(userId: string, email: string) {
   const code = await issueOtp(email, 'email_verify', userId);
-  await sendEmail(email, 'Verify your email', 'Verify your email', `Your N-Health verification code is <b style="font-size:20px;letter-spacing:3px">${code}</b>. It expires in 10 minutes.`);
+  const sent = await sendEmail(email, 'Verify your email', 'Verify your email', `Your N-Health verification code is <b style="font-size:20px;letter-spacing:3px">${code}</b>. It expires in 10 minutes.`);
+  if (!sent && env.raw.RESEND_API_KEY) throw new ApiError(502, "We couldn't send the email right now. Please try again in a few minutes.");
 }
 
 
