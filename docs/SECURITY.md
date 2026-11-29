@@ -45,18 +45,25 @@ can fail. This page lists what is in place, what the November 2026 review fixed,
    sudo bash harden-host.sh
    sudo bash harden-host.sh --keys-only
    ```
-4. **Turn on 2-step verification** for every admin, then tick "Require two-step verification for every admin account"
+4. **Keep every app on the server separate** (the proxy in its own project, each app on its own network to it,
+   databases reachable only by their own app, nightly dumps of every app's database):
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/AbuBkrrr/NHealth/main/deploy/server/isolate-apps.py -o isolate-apps.py
+   python3 isolate-apps.py            # shows the plan, changes nothing
+   python3 isolate-apps.py --apply    # undo: bash /opt/edge/rollback.sh
+   ```
+5. **Turn on 2-step verification** for every admin, then tick "Require two-step verification for every admin account"
    (Admin → Account security). Remove admin accounts nobody uses.
-5. **Off-site, encrypted backups.** Backups are nightly but on the same server; a lost server loses them too. Copy
+6. **Off-site, encrypted backups.** Backups are nightly but on the same server; a lost server loses them too. Copy
    `/var/backups/nhealth` daily to another place (e.g. Backblaze B2 or S3 with `rclone` and its `crypt` remote), and
    test a restore once a month.
-6. **Storage**: configure Cloudinary (private delivery) or keep the server disk encrypted; never copy `/uploads` to a
+7. **Storage**: configure Cloudinary (private delivery) or keep the server disk encrypted; never copy `/uploads` to a
    public place.
-7. **Secrets**: keep `/opt/nhealth/backend.env` readable by root only (`chmod 600`). Never paste keys in chat or email.
+8. **Secrets**: keep `/opt/nhealth/backend.env` readable by root only (`chmod 600`). Never paste keys in chat or email.
    If a key leaks, rotate it at the provider and in `backend.env`, then `docker compose up -d`.
-8. **Monitoring**: an uptime check on `https://api.nhealth.com.ng/health` (e.g. UptimeRobot), and read
+9. **Monitoring**: an uptime check on `https://api.nhealth.com.ng/health` (e.g. UptimeRobot), and read
    `docker logs nhealth-api` after incidents.
-9. **Penetration test before scaling**: an independent tester should attack the live system once a year and after
+10. **Penetration test before scaling**: an independent tester should attack the live system once a year and after
    big changes. Automated scans and this review do not replace that.
 
 ## If something goes wrong (incident response)
