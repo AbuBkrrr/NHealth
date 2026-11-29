@@ -70,7 +70,7 @@ const registerSchema = z.object({
   name: z.string().min(1),
   phone: z.string().optional(),
   role: z.nativeEnum(Role),
-  profile: z.record(z.any()).optional(),
+  profile: z.record(z.string(), z.any()).optional(),
   country: z.string().length(2).optional(),
   currency: z.string().length(3).optional(),
   timezone: z.string().optional(),

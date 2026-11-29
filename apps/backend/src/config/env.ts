@@ -64,7 +64,7 @@ function getRawEnv(): RawEnv {
   if (cachedRaw) return cachedRaw;
   const result = envSchema.safeParse(process.env);
   if (!result.success) {
-    console.error('Invalid environment variables:', result.error.format());
+    console.error('Invalid environment variables:', z.treeifyError(result.error));
     throw new Error('Environment validation failed');
   }
   cachedRaw = result.data;
