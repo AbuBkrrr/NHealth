@@ -3,10 +3,10 @@ import { story, person, bed, blanket, moto, bloodBag, thermometer, heatWaves, he
 
 const vo = await fetch('vo.json').then((r) => r.json());
 
-const amina = (o) => ({ s: 500, skin: SKIN.amina, top: '#2E8B6E', sleeve: '#2E8B6E', bottom: '#21604D', robe: true, head: 'hijab', headCol: '#E8893A', seed: 5, ...o });
-const fatima = (o) => ({ s: 300, skin: SKIN.fatima, top: '#F48FB1', sleeve: '#F48FB1', bottom: '#F48FB1', robe: true, head: 'kid', headCol: '#FFEB3B', seed: 6, ...o });
-const nurse = (o) => ({ s: 500, skin: SKIN.nurse, top: '#4FA3D9', sleeve: '#4FA3D9', bottom: '#3B86B8', head: 'nurse-hijab', headCol: '#2F6E99', seed: 7, badge: '#fff', ...o });
-const rider = { skin: SKIN.rider, top: '#F4B400', sleeve: '#F4B400', bottom: '#33475B', head: 'cap', headCol: '#1A73E8', capLine: '#fff', face: 'smile', arms: { l: [0.2, 0.12], r: [0.24, 0.14] } };
+const amina = (o) => ({ s: 500, skin: SKIN.amina, top: '#2E7F7A', sleeve: '#2E7F7A', bottom: '#245F5B', trim: '#C9A24B', robe: true, female: true, head: 'hijab', headCol: '#3A9C93', seed: 5, ...o });
+const fatima = (o) => ({ s: 300, skin: SKIN.fatima, top: '#E99AB4', sleeve: '#E99AB4', bottom: '#E99AB4', trim: '#F6D7E2', robe: true, kid: true, female: true, head: 'hijab', headCol: '#F2A7C0', seed: 6, ...o });
+const nurse = (o) => ({ s: 500, skin: SKIN.nurse, top: '#5DA9D6', sleeve: '#5DA9D6', bottom: '#3B86B8', plain: true, head: 'nurse-hijab', headCol: '#2F6E99', seed: 7, badge: '#fff', ...o });
+const rider = { skin: SKIN.rider, top: '#E9B949', sleeve: '#E9B949', bottom: '#33475B', head: 'kufi', headCol: '#EAD9B0', capPat: '#2F6B5E', face: 'smile', arms: { l: [0.2, 0.12], r: [0.24, 0.14] } };
 
 story({
   vo,

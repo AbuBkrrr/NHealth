@@ -1251,7 +1251,7 @@ describe('admin dashboard tiles lead somewhere', () => {
     expect(row).toMatchObject({ status: 'PENDING' });
     expect(row.people.map((p: any) => p.label).sort()).toEqual(['Doctor', 'Patient']);
     expect(JSON.stringify(r.body)).not.toContain('private reason');
-    for (const kind of ['orders', 'emergencies', 'payments', 'topups']) expect((await request(app).get('/api/admin-ops/activity?kind=' + kind).set(t)).status).toBe(200);
+    for (const kind of ['orders', 'emergencies', 'payments', 'topups', 'coins']) expect((await request(app).get('/api/admin-ops/activity?kind=' + kind).set(t)).status).toBe(200);
     expect((await request(app).get('/api/admin-ops/activity?kind=nope').set(t)).status).toBe(400);
     expect((await request(app).get('/api/admin-ops/activity').set(auth(pat.token))).status).toBe(403);
     await prisma.workProfile.create({ data: { userId: doc.user.id, profession: 'DOCTOR', openToWork: true } });

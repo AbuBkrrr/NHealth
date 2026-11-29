@@ -9,6 +9,7 @@ const KINDS: [string, string, string[]][] = [
   ['emergencies', 'Emergencies', ['REQUESTED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'COMPLETED', 'CANCELLED']],
   ['payments', 'Payments', ['PENDING', 'CONFIRMED', 'EXPIRED', 'CANCELLED', 'FAILED']],
   ['topups', 'Card & gateway payments', ['pending', 'success', 'failed', 'abandoned']],
+  ['coins', 'Coin balances', []],
 ];
 const naira = (n: number) => '₦' + Number(n || 0).toLocaleString();
 const OPEN_LABEL: Record<string, string> = { appointments: 'Pending only', orders: 'Not yet delivered', emergencies: 'Still open', payments: 'Awaiting confirmation' };
@@ -49,13 +50,13 @@ export function ActivityPage() {
         {error && <div className="error-text">{error}</div>}
         {!rows ? <div className="empty-state">Loading…</div> : rows.length === 0 ? <div className="empty-state">Nothing here for these filters.</div> : (
           <table className="users-table">
-            <thead><tr><th>When</th><th>Status</th><th>Details</th><th>Amount</th><th>People</th></tr></thead>
+            <thead><tr><th>{kind === 'coins' ? 'Last change' : 'When'}</th><th>{kind === 'coins' ? 'Role' : 'Status'}</th><th>Details</th><th>Amount</th><th>People</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.id}>
                 <td data-label="When">{new Date(r.at).toLocaleString()}</td>
                 <td data-label="Status"><span className={`badge ${/COMPLETED|DELIVERED|CONFIRMED|success/.test(r.status) ? 'badge-active' : /CANCEL|FAIL|EXPIRED|abandoned/.test(r.status) ? 'badge-inactive' : 'badge-role'}`}>{String(r.status).replace(/_/g, ' ')}</span></td>
                 <td data-label="Details">{r.detail}</td>
-                <td data-label="Amount">{r.amount == null ? '—' : naira(r.amount)}</td>
+                <td data-label="Amount">{r.amount == null ? '—' : naira(r.amount)}{kind === 'coins' ? ' in coins' : ''}</td>
                 <td data-label="People">{r.people.map((p: any) => <div key={p.label + p.userId}><span className="page-subtitle">{p.label}:</span> <Link to={`/users/${p.userId}`}>{p.name}</Link></div>)}</td>
               </tr>
             ))}</tbody>

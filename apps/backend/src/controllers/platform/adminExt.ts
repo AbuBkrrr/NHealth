@@ -212,6 +212,10 @@ export async function activity(req: Request, res: Response) {
     const list = await prisma.paymentGatewayLog.findMany({ where: { createdAt: { gte: since }, ...(status ? { status } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
       select: { id: true, createdAt: true, status: true, amount: true, gateway: true, purpose: true, internalRef: true, user: U } });
     rows = list.map((g) => ({ id: g.id, at: g.createdAt, status: g.status, amount: Number(g.amount), detail: `${g.purpose.replace(/_/g, ' ')} • ${g.gateway} • ref ${g.internalRef}`, people: [who('User', g.user)].filter(Boolean) }));
+  } else if (kind === 'coins') {                       // unspent reward coins held by users (the liability tile)
+    const list = await prisma.creditLedger.findMany({ where: { balance: { gt: 0 } }, orderBy: { balance: 'desc' }, take: 200,
+      select: { id: true, updatedAt: true, balance: true, user: { select: { id: true, name: true, role: true } } } });
+    rows = list.map((c) => ({ id: c.id, at: c.updatedAt, status: c.user.role, amount: Number(c.balance), detail: 'Unspent reward coins (last change)', people: [who('Holder', c.user)].filter(Boolean) }));
   } else throw ApiError.badRequest('Unknown activity kind');
   res.json({ kind, days, rows });
 }
