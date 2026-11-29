@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { adminApi, AdminUser } from '../api/admin';
 import { api, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -12,7 +12,9 @@ export function UsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [role, setRole] = useState('');
+  const [params, setParams] = useSearchParams();
+  const [role, setRole] = useState(params.get('role') || '');
+  const openToWork = params.get('openToWork') === '1';
   const [search, setSearch] = useState('');
   const [isActive, setIsActive] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -20,13 +22,13 @@ export function UsersPage() {
 
   const load = useCallback(() => {
     adminApi
-      .listUsers({ role: role || undefined, search: search || undefined, isActive: isActive || undefined, page })
+      .listUsers({ role: role || undefined, search: search || undefined, isActive: isActive || undefined, page, openToWork: openToWork ? '1' : undefined })
       .then((res) => {
         setUsers(res.users);
         setTotal(res.total);
       })
       .catch(() => {});
-  }, [role, search, isActive, page]);
+  }, [role, search, isActive, page, openToWork]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -60,6 +62,7 @@ export function UsersPage() {
           <option value="">All roles</option>
           {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
         </select>
+        {openToWork && <button className="outline" onClick={() => { params.delete('openToWork'); setParams(params); setPage(1); }}>Open to work only ✕</button>}
         <select value={isActive} onChange={(e) => { setIsActive(e.target.value); setPage(1); }}>
           <option value="">All statuses</option>
           <option value="true">Active</option>

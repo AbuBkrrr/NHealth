@@ -151,7 +151,7 @@ export function authScreen(el, _params = {}, query = {}) {
           ? { name: v.instName, type: v.instType, licenseNumber: v.licenseNumber, email: v.email, phone: v.phone, address: v.address, state: v.state, country: v.country }
           : { specialty: v.specialty, licenseNumber: v.licenseNumber, vehicleNumber: v.vehicleNumber, address: v.address, pharmacyName: role === 'PHARMACY' ? v.name : undefined, labName: role === 'LAB' ? v.name : undefined, operatorName: role === 'AMBULANCE' ? v.name : undefined };
         if (role !== 'PATIENT' && !profile.licenseNumber) throw new Error('Licence number is required');
-        const consents = await consentSteps({ data: true, provider: role !== 'PATIENT' });
+        const consents = await consentSteps({ data: true, provider: role !== 'PATIENT', pharmacy: role === 'PHARMACY', pharmacyName: role === 'PHARMACY' ? v.name : '' });
         const r = await post('/auth/register', {
           email: v.email, password: v.password, name: role === 'INSTITUTION' ? v.name : v.name, phone: v.phone || undefined, role,
           profile: role === 'PATIENT' ? {} : profile, country: c[0], currency: c[2], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || c[3],
@@ -249,8 +249,33 @@ export function providerTermsHtml() {
   <li><b>Payments.</b> Patients pay me by card (settled to my bank by the payment partner) or in cash. N-Health deducts its published commission. I will not charge patients extra outside the app for N-Health bookings.</li>
   <li><b>Suspension.</b> N-Health may suspend my account if my licences lapse, the information I gave is false, or a complaint against me is upheld.</li></ol></div>`;
 }
+// ---------- Pharmacy Service Level Agreement (every pharmacy accepts it to join) ----------
+export const PHARMACY_SLA_VERSION = 'SLA-PH-2026-11';
+export function pharmacySlaHtml(pharmacy = '') {
+  const co = state.config?.company || {};
+  const nh = esc(co.name || 'AI Brains Ventures Ltd');
+  const rc = esc(co.rc || '1792338');
+  const addr = esc(co.address || '666 Hawsawa Bawo Road, Kano');
+  const ph = pharmacy ? esc(pharmacy) : 'the Partner Pharmacy';
+  const sec = (n, title, items) => `<p class="mt8"><b>${n}. ${title}</b></p><ol class="sla-ol" style="list-style:none;padding-left:0">${items.map((t, i) => `<li><span class="muted small">${n}.${i + 1}</span> ${t}</li>`).join('')}</ol>`;
+  return `<div class="consent-body"><p class="small muted">Version ${PHARMACY_SLA_VERSION} · <a href="/legal/n-health-pharmacy-sla.docx" download>Download (Word)</a></p>
+  <p><b>Service Level Agreement between ${nh} (N-Health) and ${ph}</b></p>
+  <p><b>${nh}</b>, a company incorporated under the laws of the Federal Republic of Nigeria (RC ${rc}), whose registered office is at ${addr} ("N-Health" or "the Platform"), and <b>${ph}</b>, a pharmacy registered with the Pharmacy Council of Nigeria (PCN) under the premises registration number given at sign-up ("the Partner Pharmacy" or "the EPSP").</p>
+  <p><b>Whereas:</b> A. N-Health operates an Electronic Pharmacy Aggregator platform that connects patients with licensed pharmacies. B. The Partner Pharmacy is licensed by the PCN to dispense medicines. C. The Parties wish to collaborate whereby N-Health refers orders to the Partner Pharmacy for fulfilment.</p>
+  ${sec(1, 'Scope of Services', ['N-Health shall list the Partner Pharmacy on its platform as a fulfilment partner for medicine orders.', 'The Partner Pharmacy shall fulfil orders transmitted through the platform in accordance with its own SOPs and all applicable regulations.', 'The Partner Pharmacy shall not dispense any medicine without a valid prescription where one is legally required.'])}
+  ${sec(2, 'Obligations of the Partner Pharmacy', ['The Partner Pharmacy shall maintain a current, valid premises registration licence with the PCN and shall notify N-Health immediately if its licence is suspended or revoked.', 'The Partner Pharmacy shall ensure that all medicines dispensed are approved for use in Nigeria and are stored in appropriate conditions.', 'The Partner Pharmacy shall comply with all record-keeping requirements of the PCN.', 'The Partner Pharmacy shall cooperate with the Superintendent Pharmacist of N-Health in any audit or investigation.'])}
+  ${sec(3, 'Obligations of N-Health', ['N-Health shall transmit orders accurately and promptly to the Partner Pharmacy.', 'N-Health shall route all prescriptions to its Superintendent Pharmacist for verification before transmitting orders to the Partner Pharmacy.', 'N-Health shall make payment for fulfilled orders in accordance with the agreed payment terms.'])}
+  ${sec(4, 'Payment Terms', ['The Partner Pharmacy shall be paid the full retail price for each order fulfilled.', 'Payment shall be made along with order fulfilment, against a valid invoice.', 'All payments shall be made through the platform’s designated payment channel.', 'N-Health shall charge an agreed percentage for platform administrative charges and maintenance.'])}
+  ${sec(5, 'Quality and Service Standards', ['The Partner Pharmacy shall fulfil orders immediately on receipt.', 'The Partner Pharmacy shall maintain a customer satisfaction rating of at least 10%.', 'N-Health may conduct periodic audits of the Partner Pharmacy’s operations.'])}
+  ${sec(6, 'Compliance and Regulatory Matters', ['The Partner Pharmacy shall comply with all applicable laws, including the PCN Regulations and NAFDAC requirements.', 'The Partner Pharmacy shall report any adverse drug reactions to N-Health and NAFDAC as required.', 'The Partner Pharmacy shall cooperate with the Superintendent Pharmacist of N-Health in ensuring compliance with these SOPs.'])}
+  ${sec(7, 'Data Protection', ['Both Parties shall comply with the Nigeria Data Protection Act 2023 in handling patient data.', 'Patient data shall be used solely for the purpose of fulfilling orders and shall not be disclosed to third parties without consent.'])}
+  ${sec(8, 'Term and Termination', ['This Agreement commences on the date the Partner Pharmacy accepts it on N-Health and continues until revoked, renewable by mutual consent.', 'Either Party may terminate this Agreement on 30 days’ written notice.', 'N-Health may terminate this Agreement immediately if the Partner Pharmacy’s PCN licence is suspended or revoked.'])}
+  ${sec(9, 'Liability and Indemnity', ['Each Party shall be liable for its own acts and omissions.', 'The Partner Pharmacy shall indemnify N-Health against any claims arising from its dispensing activities.'])}
+  ${sec(10, 'Governing Law and Dispute Resolution', ['This Agreement shall be governed by the laws of the Federal Republic of Nigeria.', 'Any dispute shall first be referred to mediation, and failing that, to arbitration in Kano.'])}
+  <p class="small muted mt8">Accepting below is the Partner Pharmacy’s electronic signature of this Agreement. N-Health records the date, time and version of your acceptance.</p></div>`;
+}
 /** Shows the data-use step (and, for providers, the provider terms) and resolves when accepted; rejects if closed. */
-export function consentSteps({ data = true, provider = false } = {}) {
+export function consentSteps({ data = true, provider = false, pharmacy = false, pharmacyName = '' } = {}) {
   const step = (title, body, label, id) => new Promise((resolve, reject) => {
     let ok = false;
     modal(`<div class="modal-title">${title}</div>${body}
@@ -263,7 +288,8 @@ export function consentSteps({ data = true, provider = false } = {}) {
   return (async () => {
     if (data) await step('🔒 How N-Health uses your data', DATA_USE, 'I agree that N-Health may process my personal and health information as described.', 'dc');
     if (provider) await step('🩺 Provider terms', providerTermsHtml(), `I accept the N-Health provider terms (version ${PROVIDER_TERMS_VERSION}).`, 'pt');
-    return { dataConsent: !!data, providerTerms: !!provider };
+    if (pharmacy) await step('📄 Service Level Agreement', pharmacySlaHtml(pharmacyName), `I have read and agree to the Service Level Agreement between AI Brains Ventures Ltd (N-Health) and ${pharmacyName ? esc(pharmacyName) : 'my pharmacy'} (version ${PHARMACY_SLA_VERSION}), and I am authorised to accept it for the pharmacy.`, 'sla');
+    return { dataConsent: !!data, providerTerms: !!provider, ...(pharmacy ? { pharmacySla: true } : {}) };
   })();
 }
 /** Existing accounts that haven't given these consents yet are asked once after signing in. */
@@ -271,9 +297,10 @@ export async function ensureConsents(user) {
   if (!user || user.role === 'ADMIN') return;
   const provider = user.role !== 'PATIENT';
   const needData = user.dataConsent === false, needProvider = provider && user.providerTerms === false;
-  if (!needData && !needProvider) return;
+  const needSla = user.role === 'PHARMACY' && user.pharmacySla === false;   // pharmacies that joined before the agreement
+  if (!needData && !needProvider && !needSla) return;
   try {
-    const r = await consentSteps({ data: needData, provider: needProvider });
+    const r = await consentSteps({ data: needData, provider: needProvider, pharmacy: needSla });
     await post('/auth/consents', r);
     Object.assign(user, r);
     try { localStorage.setItem('nh_user', JSON.stringify(user)); } catch { /* */ }
@@ -310,10 +337,11 @@ export function legalHtml(kind) {
     <p><b>Your rights:</b> access and download your data, correct it, object, restrict, withdraw consent, or delete your account at any time from Settings, or write to ${dpo}. You can also complain to the Nigeria Data Protection Commission (ndpc.gov.ng).</p>
     <p><b>We never sell your data.</b> Card details are handled only by our PCI-DSS certified payment partners.</p></div>`;
   if (kind === 'provider-terms') return `<div class="modal-title">🩺 Provider terms</div>${providerTermsHtml()}`;
+  if (kind === 'pharmacy-sla') return `<div class="modal-title">📄 Pharmacy Service Level Agreement</div>${pharmacySlaHtml()}`;
   return kind === 'terms' ? terms : privacy;
 }
 export const legal = (kind) => modal(legalHtml(kind));
 /** Public pages for the app stores and links: /#/legal/privacy and /#/legal/terms (also /privacy and /terms). */
 export function legalScreen(el, { kind }) {
-  el.innerHTML = `<div class="pp-hero">${logo(36)}<b>N-Health</b></div><div class="card legal-page">${legalHtml(['terms', 'provider-terms'].includes(kind) ? kind : 'privacy')}</div>`;
+  el.innerHTML = `<div class="pp-hero">${logo(36)}<b>N-Health</b></div><div class="card legal-page">${legalHtml(['terms', 'provider-terms', 'pharmacy-sla'].includes(kind) ? kind : 'privacy')}</div>`;
 }

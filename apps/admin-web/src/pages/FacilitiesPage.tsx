@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { StatTile } from '../components/StatTile';
 import { api, getErrorMessage } from '../api/client';
 
 // Nigerian facility directory: what is listed before facilities join, coverage by state, and fixing / adding listings.
@@ -39,6 +40,7 @@ export function FacilitiesPage() {
       setError(m);
     }
   };
+  const toList = () => setTimeout(() => document.getElementById('facility-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   const toggleHidden = async (r: any) => { await api.patch('/admin-ops/facilities/' + r.id, { hidden: !r.hidden }); load(); loadCov(); };
 
   return (
@@ -51,10 +53,10 @@ export function FacilitiesPage() {
       {cov && (
         <>
           <div className="stat-grid">
-            <div className="stat-card"><div className="stat-number">{cov.total.toLocaleString()}</div><div className="stat-label">Facilities listed</div></div>
-            <div className="stat-card"><div className="stat-number">{cov.claimed.toLocaleString()}</div><div className="stat-label">Claimed by a provider on N-Health</div></div>
-            <div className="stat-card"><div className="stat-number">{cov.withoutCoordinates.toLocaleString()}</div><div className="stat-label">Without map location</div></div>
-            <div className="stat-card"><div className="stat-number">{cov.hidden}</div><div className="stat-label">Hidden by admins</div></div>
+            <StatTile value={cov.total.toLocaleString()} label="Facilities listed" active={!hidden && !q && !state && !cat} onClick={() => { setQ(''); setState(''); setCat(''); setHidden(false); setPage(1); toList(); }} hint="Browse all" />
+            <StatTile value={cov.claimed.toLocaleString()} label="Claimed by a provider on N-Health" to="/verifications" hint="Provider verification" />
+            <StatTile value={cov.withoutCoordinates.toLocaleString()} label="Without map location" onClick={() => { setHidden(false); setPage(1); toList(); }} hint="Edit listings" />
+            <StatTile value={cov.hidden} label="Hidden by admins" active={hidden} onClick={() => { setHidden(true); setPage(1); toList(); }} hint="Show hidden" />
           </div>
           <div className="card">
             <h3>By type</h3>
@@ -76,7 +78,7 @@ export function FacilitiesPage() {
         </>
       )}
 
-      <div className="card">
+      <div className="card" id="facility-list">
         <div className="toolbar">
           <input placeholder="Search by name" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
           <select value={state} onChange={(e) => { setState(e.target.value); setPage(1); }}><option value="">All states</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select>

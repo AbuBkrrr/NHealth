@@ -42,7 +42,7 @@ const mail = (r) => `${r}.${S}@test.io`;
   };
 
   // Sign-up consent steps: provider terms (providers) and data-use consent (everyone)
-  const agree = async (p) => { for (let i = 0; i < 2; i++) { const id = await p.waitForSelector('#ptchk, #dcchk', { timeout: 8000 }).then((e) => e.getAttribute('id')).catch(() => null); if (!id) return; await p.check('#' + id); await p.click('#' + id.replace('chk', 'ok')); await p.waitForTimeout(400); } };
+  const agree = async (p) => { for (let i = 0; i < 3; i++) { const id = await p.waitForSelector('#ptchk, #dcchk, #slachk', { timeout: 8000 }).then((e) => e.getAttribute('id')).catch(() => null); if (!id) return; await p.check('#' + id); await p.click('#' + id.replace('chk', 'ok')); await p.waitForTimeout(400); } };
   // ---------------- 1. Patient sign-up through the UI ----------------
   const pp = await newPage();
   await pp.goto(WEB + '/'); await pp.waitForTimeout(1500);
@@ -84,7 +84,7 @@ const mail = (r) => `${r}.${S}@test.io`;
   (await ip.textContent('#app')).includes('Lagos City Hospital') ? pass('institution sign-up via UI → dashboard') : fail('institution sign-up via UI', (await ip.textContent('#app')).slice(0, 200));
   const inst = (await j('/auth/login', { email: mail('institution'), password: 'Clinic-Pass-2026', role: 'PROVIDER' })).data;
 
-  const reg = async (role, profile) => (await must(`${role.toLowerCase()} sign-up API`, j('/auth/register', { email: mail(role.toLowerCase()), password: 'Clinic-Pass-2026', name: role[0] + role.slice(1).toLowerCase() + ' Test', role, phone: '0803' + Math.floor(Math.random() * 1e7), acceptTerms: true, dataConsent: true, providerTerms: true, profile })));
+  const reg = async (role, profile) => (await must(`${role.toLowerCase()} sign-up API`, j('/auth/register', { email: mail(role.toLowerCase()), password: 'Clinic-Pass-2026', name: role[0] + role.slice(1).toLowerCase() + ' Test', role, phone: '0803' + Math.floor(Math.random() * 1e7), acceptTerms: true, dataConsent: true, providerTerms: true, pharmacySla: role === 'PHARMACY', profile })));
   const pharm = await reg('PHARMACY', { pharmacyName: 'HealthPlus Yaba', licenseNumber: 'PCN-1', address: 'Yaba' });
   const lab = await reg('LAB', { labName: 'Synlab Ikeja', licenseNumber: 'MLSCN-1', address: 'Ikeja' });
   const nurse = await reg('NURSE', { licenseNumber: 'NMCN-1', specialty: 'Home Care' });

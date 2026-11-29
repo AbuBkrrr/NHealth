@@ -265,6 +265,7 @@ r.put('/admin-ops/insurance-broker', ...A, requireSuperAdmin, h(don.putBroker));
 r.put('/admin-ops/donation-partner', ...A, requireSuperAdmin, h(don.putPartner));
 r.get('/admin-ops/donations/pending', ...A, h(don.adminPendingDonations));
 r.get('/admin-ops/stats', ...A, h(adm.platformStats));
+r.get('/admin-ops/activity', ...A, h(adm.activity));
 r.get('/admin-ops/verifications', ...A, h(adm.verificationQueue));
 r.post('/admin-ops/verifications/:userId', ...A, h(adm.decideVerification));
 r.post('/admin-ops/verifications/:userId/contact', ...A, sensitiveLimiter, h(adm.contactProvider));

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { StatTile } from '../components/StatTile';
 import { api, getErrorMessage } from '../api/client';
 
 // Health jobs posted by providers: totals, reported posts first, pause / reopen / close.
@@ -14,6 +15,7 @@ export function GigsPage() {
   useEffect(load, [load]);
   const set = async (id: string, s: string) => { try { await api.patch('/admin-ops/gigs/' + id, { status: s }); load(); } catch (e) { setError(getErrorMessage(e)); } };
   const t = data?.totals || {};
+  const jump = () => setTimeout(() => document.getElementById('gig-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   return (
     <div>
       <h1 className="page-title">Health jobs</h1>
@@ -21,13 +23,13 @@ export function GigsPage() {
       {error && <div className="error-text">{error}</div>}
       {data && (
         <div className="stat-grid">
-          <div className="stat-card"><div className="stat-number">{t.OPEN || 0}</div><div className="stat-label">Open jobs</div></div>
-          <div className="stat-card"><div className="stat-number">{data.applications}</div><div className="stat-label">Applications</div></div>
-          <div className="stat-card"><div className="stat-number">{data.hired}</div><div className="stat-label">People hired</div></div>
-          <div className="stat-card"><div className="stat-number">{data.workersOpenToWork}</div><div className="stat-label">Health workers open to work</div></div>
+          <StatTile value={t.OPEN || 0} label="Open jobs" active={status === 'OPEN' && !reported} onClick={() => { setStatus('OPEN'); setReported(false); jump(); }} hint="Show" />
+          <StatTile value={data.applications} label="Applications" active={!status && !reported} onClick={() => { setStatus(''); setReported(false); jump(); }} hint="All jobs" />
+          <StatTile value={data.hired} label="People hired" active={status === 'FILLED'} onClick={() => { setStatus('FILLED'); setReported(false); jump(); }} hint="Filled jobs" />
+          <StatTile value={data.workersOpenToWork} label="Health workers open to work" to="/users?openToWork=1" hint="See them" />
         </div>
       )}
-      <div className="card">
+      <div className="card" id="gig-table">
         <div className="toolbar">
           <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{['OPEN', 'PAUSED', 'FILLED', 'CLOSED'].map((s) => <option key={s}>{s}</option>)}</select>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={reported} onChange={(e) => setReported(e.target.checked)} /> Reported only</label>

@@ -14,6 +14,7 @@ import { AdminsPage } from './pages/AdminsPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { FinancePage, RevenuePage, IntegrationsPage } from './pages/FinancePages';
 import { OpsDashboardPage, VerificationsPage, KycPage, CampaignsPage, PayoutsPage, TicketsPage, CatalogPage } from './pages/OpsPages';
+import { ActivityPage } from './pages/ActivityPage';
 import { MarketingPage } from './pages/MarketingPage';
 import { FacilitiesPage } from './pages/FacilitiesPage';
 import { GigsPage } from './pages/GigsPage';
@@ -119,6 +120,7 @@ export default function App() {
             <Route index element={<RoleBasedHome />} />
             <Route path="users" element={<UsersPage />} />
             <Route path="operations" element={<OpsDashboardPage />} />
+            <Route path="activity" element={<ActivityPage />} />
             <Route path="facilities" element={<FacilitiesPage />} />
             <Route path="gigs" element={<GigsPage />} />
             <Route path="security" element={<SecurityPage />} />
