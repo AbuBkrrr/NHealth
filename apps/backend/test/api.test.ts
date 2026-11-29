@@ -13,7 +13,7 @@ const uniq = () => crypto.randomBytes(4).toString('hex');
 
 async function register(role: string, profile: Record<string, unknown> = {}) {
   const email = `${role.toLowerCase()}-${uniq()}@test.io`;
-  const r = await request(app).post('/api/auth/register').send({ email, password: 'password123', name: role + ' Tester', role, profile, acceptTerms: true, dataConsent: true, providerTerms: true });
+  const r = await request(app).post('/api/auth/register').send({ email, password: 'Clinic-Pass-2026', name: role + ' Tester', role, profile, acceptTerms: true, dataConsent: true, providerTerms: true });
   expect(r.status).toBe(201);
   return { token: r.body.token as string, user: r.body.user, email };
 }
@@ -36,7 +36,7 @@ describe('auth & security', () => {
   it('locks the account after repeated wrong passwords', async () => {
     const p = await register('PATIENT');
     for (let i = 0; i < 5; i++) await request(app).post('/api/auth/login').send({ email: p.email, password: 'wrong-password' });
-    const r = await request(app).post('/api/auth/login').send({ email: p.email, password: 'password123' });
+    const r = await request(app).post('/api/auth/login').send({ email: p.email, password: 'Clinic-Pass-2026' });
     expect(r.status).toBe(403);
   });
 
@@ -194,7 +194,7 @@ describe('identity, privacy & emergency card', () => {
     expect(exp.body.user.passwordHash).toBeUndefined();
     const del = await request(app).post('/api/privacy/delete').set(auth(p.token)).send({ confirm: 'DELETE' });
     expect(del.status).toBe(200);
-    expect((await request(app).post('/api/auth/login').send({ email: p.email, password: 'password123' })).status).toBe(401);
+    expect((await request(app).post('/api/auth/login').send({ email: p.email, password: 'Clinic-Pass-2026' })).status).toBe(401);
   });
 });
 
@@ -340,7 +340,7 @@ describe('marketing links', () => {
     expect(r4.body).toMatchObject({ deviceNo: 2, openNo: 1, newDevice: true });
     await request(app).post('/api/mkt/lead').send({ slug: link.slug, deviceId: phoneB, name: 'Bola', phone: '+2348030000000', consent: true }).expect(201);
     const email = `mk-${uniq()}@test.io`;
-    await request(app).post('/api/auth/register').send({ email, password: 'password123', name: 'Bola', role: 'PATIENT', acceptTerms: true, dataConsent: true, providerTerms: true, mkt: { deviceKey: 'd:' + phoneB } }).expect(201);
+    await request(app).post('/api/auth/register').send({ email, password: 'Clinic-Pass-2026', name: 'Bola', role: 'PATIENT', acceptTerms: true, dataConsent: true, providerTerms: true, mkt: { deviceKey: 'd:' + phoneB } }).expect(201);
 
     ov = (await request(app).get('/api/admin-ops/marketing/overview?linkId=' + link.id).set(auth(t))).body;
     const l = ov.perLink[0];
@@ -512,7 +512,7 @@ describe('invite reward (coins)', () => {
     const inviter = await register('PATIENT');
     const code = (await prisma.user.findUnique({ where: { id: inviter.user.id } }))!.referralCode!;
     const email = `inv-${uniq()}@test.io`;
-    const r = await request(app).post('/api/auth/register').send({ email, password: 'password123', name: 'Ada Friend', role: 'PATIENT', acceptTerms: true, dataConsent: true, providerTerms: true, referralCode: code });
+    const r = await request(app).post('/api/auth/register').send({ email, password: 'Clinic-Pass-2026', name: 'Ada Friend', role: 'PATIENT', acceptTerms: true, dataConsent: true, providerTerms: true, referralCode: code });
     expect(r.status).toBe(201);
     const friendId = r.body.user.id;
     const bal = async () => Number((await prisma.creditLedger.findUnique({ where: { userId: inviter.user.id } }))?.balance || 0);
@@ -972,7 +972,7 @@ describe('help someone pay for care with your coins (no transfer between balance
 
 describe('consents, support chat, enquiry replies, invite tracking, in-person only, broker', () => {
   it('needs data-use consent for every new account and provider terms for providers, and records them', async () => {
-    const base = { password: 'password123', name: 'Consent Test', acceptTerms: true };
+    const base = { password: 'Clinic-Pass-2026', name: 'Consent Test', acceptTerms: true };
     const r1 = await request(app).post('/api/auth/register').send({ ...base, email: `c1-${uniq()}@test.io`, role: 'PATIENT' });
     expect(r1.status).toBe(400);
     expect(r1.body.error).toMatch(/health data/i);
@@ -1047,7 +1047,7 @@ describe('consents, support chat, enquiry replies, invite tracking, in-person on
     expect(o1.body.link).toBeTruthy();
     const devB = 'dev-inv-b-' + uniq();
     await open(devB, 'whatsapp'); await open(devB);
-    const friend = await request(app).post('/api/auth/register').send({ email: `invf-${uniq()}@test.io`, password: 'password123', name: 'Invited Friend', role: 'PATIENT', acceptTerms: true, dataConsent: true, referralCode: code, mkt: { deviceKey: 'd:' + devB } });
+    const friend = await request(app).post('/api/auth/register').send({ email: `invf-${uniq()}@test.io`, password: 'Clinic-Pass-2026', name: 'Invited Friend', role: 'PATIENT', acceptTerms: true, dataConsent: true, referralCode: code, mkt: { deviceKey: 'd:' + devB } });
     expect(friend.status).toBe(201);
     const rep = await request(app).get('/api/admin-ops/marketing/invites?days=7').set(auth(adminTok));
     const row = rep.body.rows.find((x: any) => x.inviter?.id === inviter.user.id);
@@ -1114,7 +1114,7 @@ describe('two-step verification (2FA)', () => {
     expect(stored?.twoFactorSecret).not.toContain(setup.body.secret); // encrypted at rest
     // The old session ends; signing in now needs the code
     expect((await request(app).get('/api/auth/me').set(auth(u.token))).status).toBe(401);
-    const login = await request(app).post('/api/auth/login').send({ email: u.email, password: 'password123' });
+    const login = await request(app).post('/api/auth/login').send({ email: u.email, password: 'Clinic-Pass-2026' });
     expect(login.body).toMatchObject({ twoFactorRequired: true, method: 'totp' });
     expect(login.body.token).toBeUndefined();
     expect((await request(app).post('/api/auth/2fa/verify').send({ challenge: login.body.challenge, code: '123456' })).status).toBe(401);
@@ -1126,15 +1126,15 @@ describe('two-step verification (2FA)', () => {
     // A challenge is not an access token
     expect((await request(app).get('/api/auth/me').set(auth(login.body.challenge))).status).toBe(401);
     // Backup code works once
-    const l2 = await request(app).post('/api/auth/login').send({ email: u.email, password: 'password123' });
+    const l2 = await request(app).post('/api/auth/login').send({ email: u.email, password: 'Clinic-Pass-2026' });
     expect((await request(app).post('/api/auth/2fa/verify').send({ challenge: l2.body.challenge, code: en.body.backupCodes[0] })).status).toBe(200);
-    const l3 = await request(app).post('/api/auth/login').send({ email: u.email, password: 'password123' });
+    const l3 = await request(app).post('/api/auth/login').send({ email: u.email, password: 'Clinic-Pass-2026' });
     expect((await request(app).post('/api/auth/2fa/verify').send({ challenge: l3.body.challenge, code: en.body.backupCodes[0] })).status).toBe(401);
     expect((await request(app).get('/api/auth/2fa').set(auth(ok.body.token))).body).toMatchObject({ enabled: true, method: 'totp', backupCodesLeft: 9 });
     // Turning it off needs a valid code
     expect((await request(app).post('/api/auth/2fa/disable').set(auth(ok.body.token)).send({ code: '111111' })).status).toBe(400);
     expect((await request(app).post('/api/auth/2fa/disable').set(auth(ok.body.token)).send({ code: totp(setup.body.secret) })).body).toMatchObject({ enabled: false });
-    expect((await request(app).post('/api/auth/login').send({ email: u.email, password: 'password123' })).body.token).toBeTruthy();
+    expect((await request(app).post('/api/auth/login').send({ email: u.email, password: 'Clinic-Pass-2026' })).body.token).toBeTruthy();
   });
 
   it('supports emailed codes, and super admins can require 2FA for admins', async () => {
@@ -1146,18 +1146,67 @@ describe('two-step verification (2FA)', () => {
     const code = await issueOtp(u.email, '2fa_setup', u.user.id);
     const en = await request(app).post('/api/auth/2fa/enable').set(auth(u.token)).send({ method: 'email', code });
     expect(en.body.method).toBe('email');
-    const login = await request(app).post('/api/auth/login').send({ email: u.email, password: 'password123', role: 'PROVIDER' });
+    const login = await request(app).post('/api/auth/login').send({ email: u.email, password: 'Clinic-Pass-2026', role: 'PROVIDER' });
     expect(login.body).toMatchObject({ twoFactorRequired: true, method: 'email', sentTo: expect.any(String) });
     const c2 = await issueOtp(u.email, '2fa_login', u.user.id);
     const ok = await request(app).post('/api/auth/2fa/verify').send({ challenge: login.body.challenge, code: c2 });
     expect(ok.body.user.role).toBe('DOCTOR');
     // Admin policy
-    const sa = await prisma.user.create({ data: { email: `sec-${uniq()}@test.io`, name: 'Sec', passwordHash: await (await import('bcryptjs')).hash('password123', 4), role: 'ADMIN', isSuperAdmin: true } });
-    const saLogin = await request(app).post('/api/auth/login').send({ email: sa.email, password: 'password123' });
+    const sa = await prisma.user.create({ data: { email: `sec-${uniq()}@test.io`, name: 'Sec', passwordHash: await (await import('bcryptjs')).hash('Clinic-Pass-2026', 4), role: 'ADMIN', isSuperAdmin: true } });
+    const saLogin = await request(app).post('/api/auth/login').send({ email: sa.email, password: 'Clinic-Pass-2026' });
     expect((await request(app).put('/api/auth/security').set(auth(saLogin.body.token)).send({ requireAdmin2fa: true })).body).toMatchObject({ requireAdmin2fa: true });
     try {
-      const again = await request(app).post('/api/auth/login').send({ email: sa.email, password: 'password123' });
+      const again = await request(app).post('/api/auth/login').send({ email: sa.email, password: 'Clinic-Pass-2026' });
       expect(again.body.user.mustSetup2fa).toBe(true);
     } finally { await request(app).put('/api/auth/security').set(auth(saLogin.body.token)).send({ requireAdmin2fa: false }); }
+  });
+});
+
+describe('security hardening', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const pathOf = (u: string) => { const x = new URL(u); return x.pathname + x.search; };
+
+  it('serves identity and health files only through short-lived signed links', async () => {
+    const p = await register('PATIENT');
+    const up = await request(app).post('/api/uploads').set(auth(p.token)).send({ dataUri: PNG, folder: 'kyc' });
+    expect(up.status).toBe(201);
+    expect(up.body.url).toMatch(/\/api\/files\/kyc\/.+\?e=\d+&s=/);
+    const signed = pathOf(up.body.url);
+    const raw = '/uploads/' + signed.split('/api/files/')[1].split('?')[0];
+    expect((await request(app).get(raw)).status).toBe(404);                       // the old public address is closed
+    expect((await request(app).get(signed)).status).toBe(200);                    // the signed link works
+    expect((await request(app).get(signed.replace(/s=[^&]+/, 's=forged'))).status).toBe(403);
+    expect((await request(app).get(signed.replace(/e=\d+/, 'e=' + Math.floor(Date.now() / 1000 - 10)))).status).toBe(403);
+    expect((await request(app).get('/api/files/kyc/../../package.json?e=9999999999&s=x')).status).toBeGreaterThanOrEqual(403);
+    // public folders (profile photos) keep working at their public address
+    const av = await request(app).post('/api/uploads').set(auth(p.token)).send({ dataUri: PNG, folder: 'campaigns' });
+    expect(av.body.url).toContain('/uploads/campaigns/');
+    expect((await request(app).get(pathOf(av.body.url))).status).toBe(200);
+  });
+
+  it('refuses common passwords', async () => {
+    const r = await request(app).post('/api/auth/register').send({ email: `w-${uniq()}@test.io`, password: 'password123', name: 'Weak', role: 'PATIENT', acceptTerms: true, dataConsent: true });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/too easy/);
+  });
+
+  it('keeps emergency and home-visit requests away from unverified providers', async () => {
+    process.env.REQUIRE_PROVIDER_VERIFICATION = '1';                              // as in production
+    try {
+      const amb = await register('AMBULANCE', { vehicleNumber: 'TEST-' + uniq(), licenseNumber: 'L-' + uniq() });
+      expect((await request(app).get('/api/ambulance/requests/available').set(auth(amb.token))).status).toBe(403);
+      const nurse = await register('NURSE', { licenseNumber: 'N-' + uniq() });
+      expect((await request(app).get('/api/nurse/requests/available').set(auth(nurse.token))).status).toBe(403);
+      expect((await request(app).get('/api/ambulance/profile').set(auth(amb.token))).status).toBe(200); // own profile stays open
+    } finally { delete process.env.REQUIRE_PROVIDER_VERIFICATION; }
+  });
+
+  it('accepts the real web origin and gives admins short sessions', async () => {
+    const ok = await request(app).options('/api/auth/login').set('Origin', 'https://www.nhealth.com.ng');
+    expect(ok.status).toBe(204);
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Adm', passwordHash: await (await import('bcryptjs')).default.hash('Clinic-Pass-2026', 4), role: 'ADMIN' } });
+    const l = await request(app).post('/api/auth/login').send({ email: admin.email, password: 'Clinic-Pass-2026' });
+    const payload = JSON.parse(Buffer.from(l.body.token.split('.')[1], 'base64url').toString());
+    expect(payload.exp - payload.iat).toBe(12 * 3600);
   });
 });

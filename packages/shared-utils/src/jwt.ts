@@ -27,6 +27,7 @@ export function signToken(
   expiresIn: string | number,
 ): string {
   const options: jwt.SignOptions = {
+    algorithm: 'HS256',
     expiresIn: expiresIn as jwt.SignOptions['expiresIn'],
   };
   return jwt.sign(payload, secret, options);
@@ -40,7 +41,7 @@ export function signToken(
  * @throws Error if token is invalid or expired
  */
 export function verifyToken(token: string, secret: string): JwtPayload {
-  return jwt.verify(token, secret) as JwtPayload;
+  return jwt.verify(token, secret, { algorithms: ['HS256'] }) as JwtPayload;
 }
 
 /**

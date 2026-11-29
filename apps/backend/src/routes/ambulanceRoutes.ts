@@ -6,8 +6,9 @@ import * as ambulance from '../controllers/ambulanceController';
 const router = Router();
 
 router.use(requireAuth, requireRole('AMBULANCE'));
-// Only verified providers can act on patients; reading data and editing their own profile stays open.
-router.use((req, res, next) => (req.method === 'GET' || req.path.startsWith('/profile') || req.path.startsWith('/availability') ? next() : requireVerifiedProvider(req, res, next)));
+// Only verified providers can act on patients; editing their own profile stays open.
+// Requests carry patients' names, phone numbers and locations: only verified providers may see them.
+router.use((req, res, next) => ((req.method === 'GET' && !req.path.startsWith('/requests')) || req.path.startsWith('/profile') || req.path.startsWith('/availability') ? next() : requireVerifiedProvider(req, res, next)));
 
 router.get('/profile', asyncHandler(ambulance.getProfile));
 router.patch('/profile', asyncHandler(ambulance.updateProfile));

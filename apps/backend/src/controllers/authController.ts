@@ -38,7 +38,21 @@ function publicUser(user: any, role: string, roles: string[]) {
 }
 
 function tokenFor(user: any, role: string) {
-  return signToken({ userId: user.id, role: role as any, isSuperAdmin: user.isSuperAdmin, tv: user.tokenVersion ?? 0 } as any, env.jwtSecret, env.jwtExpiresIn);
+  // Admin sessions reach every patient's data: they expire after 12 hours. Others use JWT_EXPIRES_IN (7 days).
+  return signToken({ userId: user.id, role: role as any, isSuperAdmin: user.isSuperAdmin, tv: user.tokenVersion ?? 0 } as any, env.jwtSecret, role === 'ADMIN' ? '12h' : env.jwtExpiresIn);
+}
+
+// The passwords people pick most often (leaked-password lists): refused everywhere a password is set.
+const COMMON = new Set(['password', 'password1', 'password12', 'password123', 'passw0rd', '12345678', '123456789', '1234567890', '11111111', '00000000',
+  'qwerty123', 'qwertyuiop', 'iloveyou', 'abc12345', 'abcd1234', 'admin123', 'welcome1', 'letmein1', 'football', 'baseball', 'sunshine',
+  'princess', 'trustno1', '87654321', '12341234', '11223344', 'nigeria1', 'nigeria123', 'naija123', 'nhealth1', 'nhealth123', 'q1w2e3r4', '1q2w3e4r']);
+export function weakPassword(pw: string, email?: string) {
+  const p = String(pw || '');
+  if (p.length < 8) return 'Password must be at least 8 characters';
+  if (p.length > 200) return 'Password is too long';
+  if (COMMON.has(p.toLowerCase()) || /^(.)\1+$/.test(p)) return 'That password is too easy to guess - choose another';
+  if (email && p.toLowerCase() === String(email).toLowerCase()) return 'Your password must not be your email address';
+  return null;
 }
 
 const makeReferralCode = () => 'NH' + crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -203,6 +217,7 @@ async function getUserWithProfiles(where: any) {
 // ============================================================
 export async function register(req: Request, res: Response) {
   const data = registerSchema.parse(req.body);
+  { const weak = weakPassword(String(data.password), data.email); if (weak) throw ApiError.badRequest(weak); }
 
   if (data.role === 'ADMIN') {
     throw ApiError.forbidden('Admin accounts cannot self-register - ask a super admin to create one.');
@@ -416,7 +431,7 @@ export async function resetPassword(req: Request, res: Response) {
   const email = String(req.body.email || '').toLowerCase().trim();
   const { code, password } = req.body;
   if (!email || !code || !password) return res.status(400).json({ error: 'Missing fields' });
-  if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  { const weak = weakPassword(String(password), email); if (weak) return res.status(400).json({ error: weak }); }
   if (!(await checkOtp(email, 'password_reset', code, true))) return res.status(400).json({ error: 'Invalid or expired code' });
   const passwordHash = await bcrypt.hash(String(password), 12);
   const u = await prisma.user.update({ where: { email }, data: { passwordHash, tokenVersion: { increment: 1 }, failedLogins: 0, lockedUntil: null } });
@@ -427,7 +442,7 @@ export async function resetPassword(req: Request, res: Response) {
 
 export async function changePassword(req: Request, res: Response) {
   const { currentPassword, newPassword } = req.body;
-  if (!newPassword || String(newPassword).length < 8) throw ApiError.badRequest('New password must be at least 8 characters');
+  { const weak = weakPassword(String(newPassword || '')); if (weak) throw ApiError.badRequest(weak); }
   const user = await prisma.user.findUnique({ where: { id: req.user!.userId } });
   if (!user) throw ApiError.notFound('User not found');
   const isGoogleOnly = user.passwordHash.startsWith('GOOGLE_OAUTH_');

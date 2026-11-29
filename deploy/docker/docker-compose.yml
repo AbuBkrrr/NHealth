@@ -28,6 +28,7 @@ services:
       timeout: 5s
       retries: 10
     networks: [internal]
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 320m
     logging: &logs
       driver: json-file
@@ -49,6 +50,9 @@ services:
     volumes:
       - uploads:/app/apps/backend/uploads
     networks: [internal, proxy]
+    # The API runs as an unprivileged user and needs no Linux capabilities.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     mem_limit: 640m
     logging: *logs
 
@@ -57,11 +61,14 @@ services:
     container_name: nhealth-web
     restart: unless-stopped
     networks: [proxy]
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
     logging: *logs
 
 networks:
-  internal: {}
+  # The database network has no route to the internet at all.
+  internal:
+    internal: true
   proxy:
     external: true
     name: ${PROXY_NETWORK:?set PROXY_NETWORK in .env (your proxy container's network)}
