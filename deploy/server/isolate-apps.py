@@ -174,8 +174,10 @@ for p, a in sorted(apps.items()):
     missing = [f for f in files if not os.path.exists(f)]
     if missing: warn(f'{p}: compose file {missing[0]} is gone - skipped'); continue
     cmd = ['docker', 'compose', '-p', p] + sum([['-f', f] for f in files], []) + ['config', '--format', 'json']
-    try: cfg = json.loads(run(cmd, cwd=d, quiet=True))
-    except Exception: warn(f'{p}: "docker compose config" fails in {d} - skipped'); continue
+    pc = subprocess.run(cmd, cwd=d, capture_output=True, text=True)
+    if pc.returncode != 0:
+        warn(f'{p}: "docker compose config" fails in {d} - skipped: ' + (pc.stderr.strip().splitlines() or ['?'])[-1]); continue
+    cfg = json.loads(pc.stdout)
     lines = ['# Written by isolate-apps.py: joins the containers the proxy forwards to to their own edge network.',
              '# Remove this file and the COMPOSE_FILE line in .env to undo.', 'services:']
     for s in sorted(a['services']):
@@ -359,7 +361,8 @@ else:
 # check every site through the new proxy
 sites = []
 for line in strip_comments(open(cf_target).read()).splitlines():
-    if line[:1].strip() and line.rstrip().endswith('{') and not line.lstrip().startswith(('(', '@', '{')):
+    st = line.lstrip()
+    if line[:1].strip() and line.rstrip().endswith('{') and not st.startswith(('(', '@')) and (not st.startswith('{') or st.startswith('{$')):
         for s in line.rstrip('{ \n').replace(',', ' ').split():
             for k, val in edge_env.items(): s = s.replace('{$' + k + '}', val)
             s = re.sub(r'\{\$[A-Za-z_][A-Za-z0-9_]*(:([^}]*))?\}', lambda m: m.group(2) or '', s)
