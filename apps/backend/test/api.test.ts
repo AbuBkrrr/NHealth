@@ -13,7 +13,7 @@ const uniq = () => crypto.randomBytes(4).toString('hex');
 
 async function register(role: string, profile: Record<string, unknown> = {}) {
   const email = `${role.toLowerCase()}-${uniq()}@test.io`;
-  const r = await request(app).post('/api/auth/register').send({ email, password: 'Clinic-Pass-2026', name: role + ' Tester', role, profile, acceptTerms: true, dataConsent: true, providerTerms: true });
+  const r = await request(app).post('/api/auth/register').send({ email, password: 'Clinic-Pass-2026', name: role + ' Tester', role, profile, acceptTerms: true, dataConsent: true, providerTerms: true, pharmacySla: role === 'PHARMACY' });
   expect(r.status).toBe(201);
   return { token: r.body.token as string, user: r.body.user, email };
 }
@@ -1208,5 +1208,55 @@ describe('security hardening', () => {
     const l = await request(app).post('/api/auth/login').send({ email: admin.email, password: 'Clinic-Pass-2026' });
     const payload = JSON.parse(Buffer.from(l.body.token.split('.')[1], 'base64url').toString());
     expect(payload.exp - payload.iat).toBe(12 * 3600);
+  });
+});
+
+describe('pharmacy service level agreement', () => {
+  const body = (email: string, extra: any = {}) => ({ email, password: 'Clinic-Pass-2026', name: 'SLA Pharmacy', role: 'PHARMACY', profile: { pharmacyName: 'SLA Pharmacy', licenseNumber: 'PCN-SLA' }, acceptTerms: true, dataConsent: true, providerTerms: true, ...extra });
+  it('refuses a pharmacy sign-up without the agreement, and records the date and version when accepted', async () => {
+    const tag = crypto.randomBytes(4).toString('hex');
+    const no = await request(app).post('/api/auth/register').send(body(`sla-no-${tag}@test.ng`));
+    expect(no.status).toBe(400);
+    expect(no.body.error).toMatch(/Service Level Agreement/);
+    expect(await prisma.user.findUnique({ where: { email: `sla-no-${tag}@test.ng` } })).toBeNull();
+    const yes = await request(app).post('/api/auth/register').send(body(`sla-yes-${tag}@test.ng`, { pharmacySla: true }));
+    expect(yes.status).toBe(201);
+    expect(yes.body.user.pharmacySla).toBe(true);
+    const u = await prisma.user.findUnique({ where: { email: `sla-yes-${tag}@test.ng` } });
+    expect(u?.pharmacySlaAt).toBeTruthy();
+    expect(u?.pharmacySlaVersion).toBe('SLA-PH-2026-11');
+  });
+  it('only pharmacy accounts can accept it later', async () => {
+    const tag = crypto.randomBytes(4).toString('hex');
+    const nurse = await request(app).post('/api/auth/register').send({ ...body(`sla-n-${tag}@test.ng`), role: 'NURSE', profile: { licenseNumber: 'NMCN-S' } });
+    expect(nurse.status).toBe(201);
+    const r = await request(app).post('/api/auth/consents').set('Authorization', 'Bearer ' + nurse.body.token).send({ pharmacySla: true });
+    expect(r.status).toBe(400);
+  });
+});
+
+describe('admin dashboard tiles lead somewhere', () => {
+  it('lists the appointments behind the tile with the people involved, and filters users open to work', async () => {
+    const { signToken } = await import('@nhealth/shared-utils');
+    const admin = await prisma.user.create({ data: { email: `act-${uniq()}@test.io`, name: 'Act Admin', passwordHash: 'x', role: 'ADMIN' } });
+    const t = { Authorization: 'Bearer ' + signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: false, tv: 0 } as any, process.env.JWT_SECRET!, '1h') };
+    const doc = await register('DOCTOR', { specialty: 'Tile GP', licenseNumber: 'MDCN-T' });
+    const pat = await register('PATIENT');
+    const dprof = await prisma.doctorProfile.findUnique({ where: { userId: doc.user.id } });
+    const pprof = await prisma.patientProfile.findUnique({ where: { userId: pat.user.id } });
+    await prisma.appointment.create({ data: { patientId: pprof!.id, doctorId: dprof!.id, scheduledAt: new Date(Date.now() + 864e5), status: 'PENDING', reason: 'private reason' } });
+    const r = await request(app).get('/api/admin-ops/activity?kind=appointments&open=1').set(t);
+    expect(r.status).toBe(200);
+    const row = r.body.rows.find((x: any) => x.people.some((p: any) => p.userId === doc.user.id));
+    expect(row).toMatchObject({ status: 'PENDING' });
+    expect(row.people.map((p: any) => p.label).sort()).toEqual(['Doctor', 'Patient']);
+    expect(JSON.stringify(r.body)).not.toContain('private reason');
+    for (const kind of ['orders', 'emergencies', 'payments', 'topups']) expect((await request(app).get('/api/admin-ops/activity?kind=' + kind).set(t)).status).toBe(200);
+    expect((await request(app).get('/api/admin-ops/activity?kind=nope').set(t)).status).toBe(400);
+    expect((await request(app).get('/api/admin-ops/activity').set(auth(pat.token))).status).toBe(403);
+    await prisma.workProfile.create({ data: { userId: doc.user.id, profession: 'DOCTOR', openToWork: true } });
+    const u = await request(app).get('/api/admin/users?openToWork=1&pageSize=100').set(t);
+    expect(u.body.users.map((x: any) => x.id)).toContain(doc.user.id);
+    expect(u.body.users.map((x: any) => x.id)).not.toContain(pat.user.id);
   });
 });

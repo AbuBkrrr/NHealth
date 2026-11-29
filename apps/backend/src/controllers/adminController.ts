@@ -32,11 +32,16 @@ export async function getStats(req: Request, res: Response) {
 // ---------- Users (all roles) ----------
 
 export async function listUsers(req: Request, res: Response) {
-  const { role, search, isActive, page = '1', pageSize = '25' } = req.query;
+  const { role, search, isActive, openToWork, page = '1', pageSize = '25' } = req.query;
   const take = Math.min(Number(pageSize) || 25, 100);
   const skip = (Math.max(Number(page) || 1, 1) - 1) * take;
+  // ?openToWork=1: health workers whose job profile says they are open to work (from the Health jobs tile)
+  const openIds = openToWork === '1'
+    ? (await prisma.workProfile.findMany({ where: { openToWork: true }, select: { userId: true }, take: 5000 })).map((w) => w.userId)
+    : undefined;
 
   const where = {
+    id: openIds ? { in: openIds } : undefined,
     role: role ? (String(role) as Role) : undefined,
     isActive: isActive !== undefined ? isActive === 'true' : undefined,
     OR: search

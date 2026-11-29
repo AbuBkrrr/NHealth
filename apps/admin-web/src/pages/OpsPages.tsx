@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
+import { Link } from 'react-router-dom';
+import { StatTile } from '../components/StatTile';
 
 /** Small hook: load a list from the API and expose reload + error. */
 function useList<T>(path: string) {
@@ -67,17 +69,20 @@ export function OpsDashboardPage() {
   const [s, setS] = useState<any>(null);
   useEffect(() => { api.get('/admin-ops/stats').then((r) => setS(r.data)).catch(() => {}); }, []);
   if (!s) return <div className="empty-state">Loading…</div>;
-  const tiles: [string, string | number][] = [
-    ['Users', s.users], ['Pending verifications', s.pendingVerifications], ['Campaigns to review', s.pendingCampaigns], ['Open tickets', s.openTickets],
-    ['Appointments (30d)', s.last30.appointments], ['Orders (30d)', s.last30.orders], ['Emergencies (30d)', s.last30.emergencies], ['Top-ups (30d)', naira(s.last30.topups)],
-    ['Outstanding coins (liability)', naira(s.outstandingCoins)],
+  // [label, value, where the admin acts on it, link hint]
+  const tiles: [string, string | number, string, string][] = [
+    ['Users', s.users, '/users', 'See accounts'], ['Pending verifications', s.pendingVerifications, '/verifications', 'Review'],
+    ['Campaigns to review', s.pendingCampaigns, '/campaigns', 'Review'], ['Open tickets', s.openTickets, '/tickets', 'Reply'],
+    ['Appointments (30d)', s.last30.appointments, '/activity?kind=appointments', 'View'], ['Orders (30d)', s.last30.orders, '/activity?kind=orders', 'View'],
+    ['Emergencies (30d)', s.last30.emergencies, '/activity?kind=emergencies', 'View'], ['Top-ups (30d)', naira(s.last30.topups), '/activity?kind=topups', 'View'],
+    ['Outstanding coins (liability)', naira(s.outstandingCoins), '/payouts', 'Coin payments'],
   ];
   return (
     <div>
       <h1 className="page-title">Operations</h1>
       <p className="page-subtitle">Platform health and work queues.</p>
-      <div className="stat-grid">{tiles.map(([l, v]) => <div className="stat-card" key={l}><div className="stat-number">{v}</div><div className="stat-label">{l}</div></div>)}</div>
-      <div className="card"><h3>Users by role</h3><table><tbody>{Object.entries(s.byRole).map(([r, n]) => <tr key={r}><td>{r}</td><td>{String(n)}</td></tr>)}</tbody></table></div>
+      <div className="stat-grid">{tiles.map(([l, v, to, hint]) => <StatTile key={l} value={v} label={l} to={to} hint={hint} />)}</div>
+      <div className="card"><h3>Users by role</h3><table><tbody>{Object.entries(s.byRole).map(([r, n]) => <tr key={r}><td><Link to={`/users?role=${r}`}>{r}</Link></td><td>{String(n)}</td><td style={{ textAlign: 'right' }}><Link to={`/users?role=${r}`}>See accounts →</Link></td></tr>)}</tbody></table></div>
     </div>
   );
 }

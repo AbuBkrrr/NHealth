@@ -179,6 +179,8 @@ model User {
   dataConsentAt       DateTime? // explicit consent to process health data (sign-up step)
   providerTermsAt     DateTime? // provider terms accepted (licences, responsibility, data sharing)
   providerTermsVersion String?
+  pharmacySlaAt       DateTime? // pharmacies: Service Level Agreement with AI Brains Ventures Ltd (N-Health) accepted
+  pharmacySlaVersion  String?
   twoFactorMethod      String? // totp | email (null = off)
   twoFactorSecret      String? // authenticator secret, encrypted
   twoFactorPending     String? // secret being set up, encrypted

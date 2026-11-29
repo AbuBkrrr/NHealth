@@ -41,7 +41,7 @@ export interface AuditLogEntry {
 export const adminApi = {
   getStats: () => api.get<Stats>('/admin/stats').then((r) => r.data),
 
-  listUsers: (params: { role?: string; search?: string; isActive?: string; page?: number }) =>
+  listUsers: (params: { role?: string; search?: string; isActive?: string; page?: number; openToWork?: string }) =>
     api.get<{ users: AdminUser[]; total: number; page: number; pageSize: number }>('/admin/users', { params }).then((r) => r.data),
   getUserDetail: (id: string) => api.get(`/admin/users/${id}`).then((r) => r.data),
   setUserStatus: (id: string, isActive: boolean) =>

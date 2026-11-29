@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { api, getErrorMessage } from '../api/client';
 import { ThreadModal } from './OpsPages';
 
@@ -83,14 +83,14 @@ function Overview({ ov }: { ov: any }) {
   return (
     <>
       <div className="stat-grid">
-        <div className="stat-card mk-hero"><div className="stat-number">{t.opens}</div><div className="stat-label">Opens</div>
-          <div className="mk-sub">Different devices: <b>{t.devices}</b><br />Repeat opens (same device): <b>{t.repeatOpens}</b></div></div>
-        <div className="stat-card"><div className="stat-number">{t.leads}</div><div className="stat-label">Leads (talk-to-us form)</div></div>
-        <div className="stat-card"><div className="stat-number">{t.signups}</div><div className="stat-label">Sign-ups from links</div>
-          <div className="mk-sub">{t.signupsByRole.map((r: any) => `${r.name}: ${r.n}`).join(' · ') || '—'}</div></div>
-        <div className="stat-card"><div className="stat-number">{t.conversionRate}%</div><div className="stat-label">Devices that signed up</div></div>
-        <div className="stat-card"><div className="stat-number">{t.preciseOpens}</div><div className="stat-label">Opens with precise location</div>
-          <div className="mk-sub">Within 10 m: <b>{t.within10m}</b> · others city-level only</div></div>
+        <Link to="/marketing?tab=opens" className="stat-card stat-link mk-hero"><div className="stat-number">{t.opens}</div><div className="stat-label">Opens</div>
+          <div className="mk-sub">Different devices: <b>{t.devices}</b><br />Repeat opens (same device): <b>{t.repeatOpens}</b></div><div className="stat-go">Open →</div></Link>
+        <Link to="/marketing?tab=leads" className="stat-card stat-link"><div className="stat-number">{t.leads}</div><div className="stat-label">Leads (talk-to-us form)</div><div className="stat-go">Open →</div></Link>
+        <Link to="/marketing?tab=links" className="stat-card stat-link"><div className="stat-number">{t.signups}</div><div className="stat-label">Sign-ups from links</div>
+          <div className="mk-sub">{t.signupsByRole.map((r: any) => `${r.name}: ${r.n}`).join(' · ') || '—'}</div><div className="stat-go">Open →</div></Link>
+        <Link to="/marketing?tab=links" className="stat-card stat-link"><div className="stat-number">{t.conversionRate}%</div><div className="stat-label">Devices that signed up</div><div className="stat-go">Open →</div></Link>
+        <Link to="/marketing?tab=opens" className="stat-card stat-link"><div className="stat-number">{t.preciseOpens}</div><div className="stat-label">Opens with precise location</div>
+          <div className="mk-sub">Within 10 m: <b>{t.within10m}</b> · others city-level only</div><div className="stat-go">Open →</div></Link>
       </div>
 
       <div className="card">

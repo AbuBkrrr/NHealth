@@ -71,7 +71,7 @@ export async function refreshUnread() {
 }
 export async function refreshMe() {
   const me = await get('/auth/me');
-  const user = { ...auth.user, ...me, role: me.activeRole || auth.user?.role, kycStatus: me.kycStatus, verificationStatus: me.verificationStatus, dataConsent: !!me.dataConsentAt, providerTerms: !!me.providerTermsAt };
+  const user = { ...auth.user, ...me, role: me.activeRole || auth.user?.role, kycStatus: me.kycStatus, verificationStatus: me.verificationStatus, dataConsent: !!me.dataConsentAt, providerTerms: !!me.providerTermsAt, pharmacySla: !!me.pharmacySlaAt };
   const before = auth.user || {};
   const changed = ['kycStatus', 'verificationStatus', 'role', 'emailVerifiedAt', 'phoneVerifiedAt'].some((k) => (before[k] ?? null) !== (user[k] ?? null));
   auth.user = user;

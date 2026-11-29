@@ -172,3 +172,46 @@ export async function kycDecide(req: Request, res: Response) {
   await prisma.adminAuditLog.create({ data: { actorId: req.user!.userId, action: 'KYC_' + decision, targetType: 'User', targetId: k.userId, detail: `kyc ${k.id}${note ? ': ' + note : ''}` } }).catch(() => null);
   res.json({ ok: true });
 }
+
+/**
+ * GET /admin-ops/activity?kind=appointments|orders|emergencies|payments|topups&status=&days=30&open=1
+ * The records behind the dashboard tiles, newest first: who, what, status and amount (no clinical notes).
+ * Each row names the people involved so the admin can open their account and act (contact, suspend, verify).
+ */
+export async function activity(req: Request, res: Response) {
+  const kind = String(req.query.kind || 'appointments');
+  const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+  const since = new Date(Date.now() - days * 86400_000);
+  const status = req.query.status ? String(req.query.status) : '';
+  const open = req.query.open === '1';
+  const who = (label: string, u?: { id: string; name: string } | null) => (u ? { label, userId: u.id, name: u.name } : null);
+  const U = { select: { id: true, name: true } };
+  let rows: any[] = [];
+  if (kind === 'appointments') {
+    const list = await prisma.appointment.findMany({ where: { createdAt: { gte: since }, ...(status ? { status: status as any } : open ? { status: 'PENDING' } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+      select: { id: true, createdAt: true, scheduledAt: true, status: true, paymentStatus: true, fee: true, patient: { select: { user: U } }, doctor: { select: { specialty: true, user: U } } } });
+    rows = list.map((a) => ({ id: a.id, at: a.createdAt, status: a.status, amount: Number(a.fee), detail: `For ${a.scheduledAt.toISOString().slice(0, 16).replace('T', ' ')} • ${a.doctor.specialty || 'Doctor'} • payment ${a.paymentStatus.toLowerCase()}`,
+      people: [who('Patient', a.patient.user), who('Doctor', a.doctor.user)].filter(Boolean) }));
+  } else if (kind === 'orders') {
+    const list = await prisma.pharmacyOrder.findMany({ where: { createdAt: { gte: since }, ...(status ? { status: status as any } : open ? { status: { in: ['PENDING', 'PROCESSING', 'READY', 'OUT_FOR_DELIVERY'] } } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+      select: { id: true, createdAt: true, status: true, paymentStatus: true, total: true, deliveryMethod: true, items: true, patient: { select: { user: U } }, pharmacy: { select: { pharmacyName: true, user: U } } } });
+    rows = list.map((o) => ({ id: o.id, at: o.createdAt, status: o.status, amount: Number(o.total), detail: `${Array.isArray(o.items) ? o.items.length : 0} item(s) • ${o.deliveryMethod.toLowerCase()} • payment ${o.paymentStatus.toLowerCase()}`,
+      people: [who('Patient', o.patient.user), who('Pharmacy', o.pharmacy.user)].filter(Boolean) }));
+  } else if (kind === 'emergencies') {
+    const list = await prisma.emergencyRequest.findMany({ where: { requestedAt: { gte: since }, ...(status ? { status: status as any } : open ? { status: { in: ['REQUESTED', 'ACCEPTED', 'EN_ROUTE'] } } : {}) }, orderBy: { requestedAt: 'desc' }, take: 200,
+      select: { id: true, requestedAt: true, status: true, type: true, etaMinutes: true, address: true, patient: { select: { user: U } }, ambulance: { select: { operatorName: true, user: U } } } });
+    rows = list.map((e) => ({ id: e.id, at: e.requestedAt, status: e.status, amount: null, detail: `${e.type.toLowerCase()}${e.address ? ' • ' + e.address : ''}${e.etaMinutes ? ' • ETA ' + e.etaMinutes + ' min' : ''}${e.ambulance ? '' : ' • no ambulance yet'}`,
+      people: [who('Patient', e.patient.user), who('Ambulance', e.ambulance?.user)].filter(Boolean) }));
+  } else if (kind === 'payments') {
+    const list = await prisma.payment.findMany({ where: { createdAt: { gte: since }, ...(status ? { status: status as any } : open ? { status: 'PENDING' } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+      select: { id: true, createdAt: true, status: true, amount: true, method: true, payableType: true, reference: true, payer: U, providerUserId: true } });
+    const provs = await prisma.user.findMany({ where: { id: { in: list.map((p) => p.providerUserId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
+    rows = list.map((p) => ({ id: p.id, at: p.createdAt, status: p.status, amount: Number(p.amount), detail: `${p.payableType.replace(/_/g, ' ').toLowerCase()} • ${p.method.toLowerCase()} • ref ${p.reference}`,
+      people: [who('Payer', p.payer), who('Provider', provs.find((x) => x.id === p.providerUserId))].filter(Boolean) }));
+  } else if (kind === 'topups') {
+    const list = await prisma.paymentGatewayLog.findMany({ where: { createdAt: { gte: since }, ...(status ? { status } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+      select: { id: true, createdAt: true, status: true, amount: true, gateway: true, purpose: true, internalRef: true, user: U } });
+    rows = list.map((g) => ({ id: g.id, at: g.createdAt, status: g.status, amount: Number(g.amount), detail: `${g.purpose.replace(/_/g, ' ')} • ${g.gateway} • ref ${g.internalRef}`, people: [who('User', g.user)].filter(Boolean) }));
+  } else throw ApiError.badRequest('Unknown activity kind');
+  res.json({ kind, days, rows });
+}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { adminApi, Stats } from '../api/admin';
+import { StatTile } from '../components/StatTile';
 
 const ROLE_LABEL: Record<string, string> = {
   PATIENT: 'Patients',
@@ -27,30 +28,15 @@ export function DashboardPage() {
 
       <div className="stat-grid">
         {Object.entries(stats.usersByRole).map(([role, count]) => (
-          <div className="stat-card" key={role}>
-            <div className="stat-number">{count}</div>
-            <div className="stat-label">{ROLE_LABEL[role] ?? role}</div>
-          </div>
+          <StatTile key={role} value={count} label={ROLE_LABEL[role] ?? role} to={`/users?role=${role}`} hint="See accounts" />
         ))}
       </div>
 
       <div className="stat-grid">
-        <div className="stat-card">
-          <div className="stat-number">{stats.pendingAppointments}</div>
-          <div className="stat-label">Pending appointments</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-number">{stats.pendingPayments}</div>
-          <div className="stat-label">Payments awaiting confirmation</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-number">{stats.openEmergencies}</div>
-          <div className="stat-label">Open emergencies</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-number">₦{stats.totalDonations.toLocaleString()}</div>
-          <div className="stat-label">Total donations received</div>
-        </div>
+        <StatTile value={stats.pendingAppointments} label="Pending appointments" to="/activity?kind=appointments&open=1" hint="Review" />
+        <StatTile value={stats.pendingPayments} label="Payments awaiting confirmation" to="/activity?kind=payments&open=1" hint="Review" />
+        <StatTile value={stats.openEmergencies} label="Open emergencies" to="/activity?kind=emergencies&open=1" hint="Follow up" />
+        <StatTile value={`₦${stats.totalDonations.toLocaleString()}`} label="Total donations received" to="/campaigns" hint="Campaigns" />
       </div>
     </div>
   );

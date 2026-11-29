@@ -21,7 +21,10 @@ import { rewardInviter } from '../services/coins';
 const PROVIDER_ROLES = ['DOCTOR', 'PHARMACY', 'LAB', 'AMBULANCE', 'NURSE', 'INSTITUTION'];
 /** Version of the provider terms shown at sign-up (stored with each acceptance). */
 export const PROVIDER_TERMS_VERSION = 'PT-2026-11';
+/** Service Level Agreement between AI Brains Ventures Ltd (N-Health) and each partner pharmacy. */
+export const PHARMACY_SLA_VERSION = 'SLA-PH-2026-11';
 const NEED_DATA_CONSENT = 'Please agree to how N-Health uses your health data (the data-use step) to create an account';
+const NEED_PHARMACY_SLA = 'Please read and accept the Service Level Agreement between N-Health and your pharmacy to join as a pharmacy';
 const NEED_PROVIDER_TERMS = 'Please accept the provider terms (valid licences, responsibility for your services, data sharing) to join as a provider';
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MINUTES = 15;
@@ -33,7 +36,7 @@ function publicUser(user: any, role: string, roles: string[]) {
     avatarUrl: user.avatarUrl, phone: user.phone, country: user.country, currency: user.currency, locale: user.locale,
     timezone: user.timezone, kycStatus: user.kycStatus, verificationStatus: user.verificationStatus,
     emailVerified: !!user.emailVerifiedAt, phoneVerified: !!user.phoneVerifiedAt, referralCode: user.referralCode,
-    dataConsent: !!user.dataConsentAt, providerTerms: !!user.providerTermsAt, twoFactor: user.twoFactorMethod || null,
+    dataConsent: !!user.dataConsentAt, providerTerms: !!user.providerTermsAt, pharmacySla: !!user.pharmacySlaAt, twoFactor: user.twoFactorMethod || null,
   };
 }
 
@@ -78,6 +81,7 @@ const registerSchema = z.object({
   acceptTerms: z.boolean().optional(),
   dataConsent: z.boolean().optional(),
   providerTerms: z.boolean().optional(),
+  pharmacySla: z.boolean().optional(),
   marketingOptIn: z.boolean().optional(),
   referralCode: z.string().optional(),
   mkt: z.object({ deviceKey: z.string().max(80).optional(), slug: z.string().max(60).optional() }).optional(),
@@ -260,7 +264,11 @@ export async function register(req: Request, res: Response) {
 
     if (PROVIDER_ROLES.includes(data.role)) {
       if (data.providerTerms !== true) throw ApiError.badRequest(NEED_PROVIDER_TERMS);
-      await prisma.user.update({ where: { id: existing.id }, data: { providerTermsAt: new Date(), providerTermsVersion: PROVIDER_TERMS_VERSION } });
+      if (data.role === 'PHARMACY' && data.pharmacySla !== true) throw ApiError.badRequest(NEED_PHARMACY_SLA);
+      await prisma.user.update({ where: { id: existing.id }, data: {
+        providerTermsAt: new Date(), providerTermsVersion: PROVIDER_TERMS_VERSION,
+        ...(data.role === 'PHARMACY' ? { pharmacySlaAt: new Date(), pharmacySlaVersion: PHARMACY_SLA_VERSION } : {}),
+      } });
     }
     await createRoleProfile(existing.id, data.role, data.profile ?? {});
     if (PROVIDER_ROLES.includes(data.role) && existing.verificationStatus === 'UNVERIFIED') {
@@ -272,6 +280,8 @@ export async function register(req: Request, res: Response) {
     if (data.dataConsent !== true) throw ApiError.badRequest(NEED_DATA_CONSENT);
     const isProvider = PROVIDER_ROLES.includes(data.role);
     if (isProvider && data.providerTerms !== true) throw ApiError.badRequest(NEED_PROVIDER_TERMS);
+    const isPharmacy = data.role === 'PHARMACY';
+    if (isPharmacy && data.pharmacySla !== true) throw ApiError.badRequest(NEED_PHARMACY_SLA);
     const passwordHash = await bcrypt.hash(String(data.password), 12);
     const referrer = data.referralCode ? await prisma.user.findUnique({ where: { referralCode: data.referralCode.toUpperCase() } }) : null;
     user = await prisma.user.create({
@@ -290,6 +300,8 @@ export async function register(req: Request, res: Response) {
         dataConsentAt: new Date(),
         providerTermsAt: isProvider ? new Date() : null,
         providerTermsVersion: isProvider ? PROVIDER_TERMS_VERSION : null,
+        pharmacySlaAt: isPharmacy ? new Date() : null,
+        pharmacySlaVersion: isPharmacy ? PHARMACY_SLA_VERSION : null,
         marketingOptIn: !!data.marketingOptIn,
         referralCode: makeReferralCode(),
         referredById: referrer?.id,
@@ -522,7 +534,9 @@ export async function googleAuth(req: Request, res: Response) {
       if (dataConsent !== true) return res.status(428).json({ error: NEED_DATA_CONSENT, needConsent: true });
       // Auto-register with Google — only supports PATIENT self-registration.
       // Provider signups must go through email registration to collect license/specialty.
-      const finalRole = (role === 'PROVIDER') ? 'PATIENT' : role;
+      // (The role sent by the browser is ignored: a provider account always needs the email sign-up, which asks for
+      // the licence, the provider terms and, for pharmacies, the Service Level Agreement.)
+      const finalRole = 'PATIENT';
       // Invite links work for Google sign-ups too.
       const referrer = typeof referralCode === 'string' && referralCode ? await prisma.user.findUnique({ where: { referralCode: referralCode.toUpperCase().slice(0, 20) } }) : null;
 
@@ -660,8 +674,8 @@ export async function updateProfile(req: Request, res: Response) {
   res.json(safe);
 }
 /**
- * POST /api/auth/consents { dataConsent?, providerTerms? } - existing accounts accept the data-use consent and, for
- * providers, the provider terms (asked once in the app). Each acceptance is stored with its date and version.
+ * POST /api/auth/consents { dataConsent?, providerTerms?, pharmacySla? } - existing accounts accept the data-use consent,
+ * for providers the provider terms, and for pharmacies the Service Level Agreement (asked once in the app). Each acceptance is stored with its date and version.
  */
 export async function acceptConsents(req: Request, res: Response) {
   const data: any = {};
@@ -670,9 +684,13 @@ export async function acceptConsents(req: Request, res: Response) {
     if (!PROVIDER_ROLES.includes(req.user!.role)) throw ApiError.badRequest('Provider terms are for provider accounts');
     data.providerTermsAt = new Date(); data.providerTermsVersion = PROVIDER_TERMS_VERSION;
   }
+  if (req.body?.pharmacySla === true) {
+    if (req.user!.role !== 'PHARMACY') throw ApiError.badRequest('The Service Level Agreement is for pharmacy accounts');
+    data.pharmacySlaAt = new Date(); data.pharmacySlaVersion = PHARMACY_SLA_VERSION;
+  }
   if (!Object.keys(data).length) throw ApiError.badRequest('Nothing to accept');
-  const u = await prisma.user.update({ where: { id: req.user!.userId }, data, select: { dataConsentAt: true, providerTermsAt: true, providerTermsVersion: true } });
-  res.json({ dataConsent: !!u.dataConsentAt, providerTerms: !!u.providerTermsAt, providerTermsVersion: u.providerTermsVersion });
+  const u = await prisma.user.update({ where: { id: req.user!.userId }, data, select: { dataConsentAt: true, providerTermsAt: true, providerTermsVersion: true, pharmacySlaAt: true, pharmacySlaVersion: true } });
+  res.json({ dataConsent: !!u.dataConsentAt, providerTerms: !!u.providerTermsAt, providerTermsVersion: u.providerTermsVersion, pharmacySla: !!u.pharmacySlaAt, pharmacySlaVersion: u.pharmacySlaVersion });
 }
 
 // ============================================================
