@@ -34,7 +34,7 @@ export async function config(_req: Request, res: Response) {
 export async function upload(req: Request, res: Response) {
   const folder = ['avatars', 'documents', 'health', 'chat', 'invoices', 'campaigns', 'lab-results', 'kyc'].includes(req.body.folder) ? req.body.folder : 'misc';
   const { buf, mime } = parseDataUri(req.body.dataUri);
-  const f = await storeFile(buf, mime, `${folder}/${uid(req)}`, !!req.body.private || ['documents', 'health', 'kyc', 'lab-results'].includes(folder));
+  const f = await storeFile(buf, mime, `${folder}/${uid(req)}`, !!req.body.private || ['documents', 'health', 'kyc', 'lab-results', 'chat'].includes(folder));
   res.status(201).json(f);
 }
 

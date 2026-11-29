@@ -82,7 +82,7 @@ export async function sendMessage(req: Request, res: Response) {
     if (a.dataUri) {
       const { buf, mime } = parseDataUri(a.dataUri);
       if (!/^(image|video)\//.test(mime)) throw ApiError.badRequest('Only images and short videos can be sent in chat');
-      const f = await storeFile(buf, mime, 'chat', false);
+      const f = await storeFile(buf, mime, 'chat', true);
       attachments.push({ url: f.url, type: mime, name: a.name || null, bytes: f.bytes });
     } else if (a.url) attachments.push({ url: a.url, type: 'link', name: a.name || null });
   }

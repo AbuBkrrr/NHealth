@@ -311,7 +311,7 @@ export async function requestEmergency(req: Request, res: Response) {
   });
   const io = req.app.get('io');
   // Alert the nearest available ambulances first (all if no locations known), plus available doctors.
-  const ambulances = await prisma.ambulanceProfile.findMany({ where: { isAvailable: true }, select: { userId: true, currentLat: true, currentLng: true } });
+  const ambulances = await prisma.ambulanceProfile.findMany({ where: { isAvailable: true, user: { isActive: true, verificationStatus: 'VERIFIED' } }, select: { userId: true, currentLat: true, currentLng: true } });
   const ranked = ambulances.map((a) => ({ ...a, d: a.currentLat != null && a.currentLng != null ? distanceKm(data.lat, data.lng, a.currentLat, a.currentLng) : 9999 }))
     .sort((a, b) => a.d - b.d).slice(0, 15);
   for (const a of ranked) {
@@ -397,8 +397,8 @@ export async function requestNurse(req: Request, res: Response) {
   // personal room; an untargeted request falls back to broadcasting to all nurses.
   const io = req.app.get('io');
   if (data.nurseId) {
-    const nurse = await prisma.nurseProfile.findUnique({ where: { id: data.nurseId }, select: { userId: true } });
-    if (nurse) {
+    const nurse = await prisma.nurseProfile.findUnique({ where: { id: data.nurseId }, select: { userId: true, user: { select: { verificationStatus: true, isActive: true } } } });
+    if (nurse && nurse.user.isActive && nurse.user.verificationStatus === 'VERIFIED') {
       io?.to(`user:${nurse.userId}`).emit('nurse:new', request);
       await notify(nurse.userId, 'appointment', 'New home-care request 🩺', `${data.serviceType} requested.`, { data: { requestId: request.id } });
     }

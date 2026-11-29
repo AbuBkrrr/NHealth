@@ -12,7 +12,7 @@
     "leaflet": "1.9.4",
     "qrcode": "1.5.4",
     "serve": "^14.2.6",
-    "socket.io-client": "4.7.5"
+    "socket.io-client": "4.8.4"
   },
   "devDependencies": {
     "vite": "^5.4.6"

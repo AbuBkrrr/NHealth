@@ -20,7 +20,7 @@ export async function createSession(opts: { userId: string; purpose: string; cal
 }
 
 export async function getDecision(sessionId: string) {
-  const res = await http.get(`${env.raw.DIDIT_BASE_URL}/v3/session/${sessionId}/decision/`, {
+  const res = await http.get(`${env.raw.DIDIT_BASE_URL}/v3/session/${encodeURIComponent(String(sessionId))}/decision/`, {
     headers: { 'x-api-key': env.raw.DIDIT_API_KEY! },
   });
   return res.data as any;

@@ -25,24 +25,24 @@ import providerListRoutes from './routes/providerListRoutes';
 import platformRoutes from './routes/platformRoutes';
 import { errorHandler } from './middleware/errorHandler';
 import { apiLimiter } from './middleware/rateLimit';
+import { signJsonResponses, blockPrivateStatic, servePrivateFile } from './services/privateFiles';
 
 const DEFAULT_ORIGINS = [
   'https://www.nhealth.com.ng',
   'https://nhealth.com.ng',
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://localhost:4173',
-  'http://localhost:8081',
+  'https://admin.nhealth.com.ng',
   // The iPhone / Android app shells (Capacitor) load the web app from these origins.
   'capacitor://localhost',
   'https://localhost',
 ];
+// Local development servers: never trusted in production.
+const DEV_ORIGINS = ['http://localhost:3000', 'http://localhost:5173', 'http://localhost:4173', 'http://localhost:8081'];
 
 /** CORS_ORIGIN may be "*" (dev only) or a comma-separated allow-list added to the defaults. */
 function allowedOrigin(origin: string): boolean {
   const extra = (env.corsOrigin || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (extra.includes('*')) return env.nodeEnv !== 'production' || extra.length === 1;
-  return DEFAULT_ORIGINS.includes(origin) || extra.includes(origin) || /^https:\/\/[a-z0-9-]+\.up\.railway\.app$/.test(origin);
+  if (extra.includes('*') && env.nodeEnv !== 'production') return true;   // '*' is ignored in production
+  return DEFAULT_ORIGINS.includes(origin) || extra.includes(origin) || (env.nodeEnv !== 'production' && DEV_ORIGINS.includes(origin));
 }
 
 export function createApp() {
@@ -83,8 +83,11 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
   app.use(morgan(env.nodeEnv === 'production' ? 'combined' : 'dev', { skip: () => env.nodeEnv === 'test' }));
 
-  // Local-disk uploads (dev fallback when Cloudinary is not configured)
-  app.use('/uploads', express.static(path.join(process.cwd(), 'uploads'), { maxAge: '7d' }));
+  // Local-disk uploads (used when Cloudinary is not configured). Private folders (ID documents, health files,
+  // lab results, chat attachments) are never served here: only through short-lived signed links (/api/files).
+  app.use(signJsonResponses);
+  app.use('/uploads', blockPrivateStatic, express.static(path.join(process.cwd(), 'uploads'), { maxAge: '7d' }));
+  app.get('/api/files/*', servePrivateFile);
 
   app.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
 
