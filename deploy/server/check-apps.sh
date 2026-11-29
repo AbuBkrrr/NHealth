@@ -17,7 +17,7 @@ step "Databases (each app's data)"
 for c in $(docker ps --format '{{.Names}} {{.Image}}' | awk '$2 ~ /postgres|postgis/ {print $1}' | sort); do
   p=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")
   vol=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}{{end}}' "$c")
-  if ! docker exec "$c" sh -c 'pg_isready -q -U "${POSTGRES_USER:-postgres}"'; then echo "  ${R}$c ($p): NOT ACCEPTING CONNECTIONS${Z}"; continue; fi
+  if ! docker exec "$c" sh -c 'pg_isready -q -d postgres -U "${POSTGRES_USER:-postgres}"'; then echo "  ${R}$c ($p): NOT ACCEPTING CONNECTIONS${Z}"; continue; fi
   echo "  ${G}$c${Z} (app $p, data volume ${vol:-none})"
   docker exec "$c" sh -c '
     U="${POSTGRES_USER:-postgres}"
