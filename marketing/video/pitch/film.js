@@ -7,6 +7,7 @@ import { C, DISPLAY, UI, L, lang, headline, body, chip, phone, logo, wordmark, e
 const { W, H, FORMAT, E, prog, lerp, clamp, springU, springKeys, SPRING, font, rrect, bump, shake, hash01 } = M;
 const P = FORMAT.portrait;
 const S = FORMAT.safe;
+const Q = FORMAT.name === '4x5';   // short portrait (feed ad): smaller type, smaller phone below the text
 
 // ---------------------------------------------------------------- copy (EN / HA)
 const T = {
@@ -255,12 +256,12 @@ function feature(ctx, u, IMG, i, dx) {
   ctx.save(); ctx.translate(dx, 0);
   const ck = springU(u, f.b + 0.2, SPRING.bouncy);
   chip(ctx, L(f.chip).toUpperCase(), tx, ty, { size: P ? 34 : 26, bg: C.blue, k: ck });
-  const hy = headline(ctx, L(f.title), tx, ty + (P ? 80 : 70), tw, { size: P ? 104 : 88, color: C.ink, u, u0: f.b + 0.3, maxLines: P ? 2 : 3, accentColor: C.blue });
-  body(ctx, L(f.sub), tx + 2, hy + 8, tw, { size: P ? 44 : 36, color: C.grey, u, u0: f.b + 1.2, maxLines: P ? 2 : 4 });
+  const hy = headline(ctx, L(f.title), tx, ty + (P ? 80 : 70), tw, { size: Q ? 78 : P ? 104 : 88, color: C.ink, u, u0: f.b + 0.3, maxLines: P ? 2 : 3, accentColor: C.blue });
+  body(ctx, L(f.sub), tx + 2, hy + 8, tw, { size: Q ? 34 : P ? 44 : 36, color: C.grey, u, u0: f.b + 1.2, maxLines: P ? 2 : 4 });
   // phones
-  const ph = P ? 1240 : 900;
+  const ph = Q ? 1000 : P ? 1240 : 900;
   const px = P ? W * 0.5 : (side > 0 ? W * 0.74 : W * 0.26);
-  const py = P ? H * 0.69 : H * 0.53;
+  const py = Q ? H * 0.76 : P ? H * 0.69 : H * 0.53;
   const land = springU(u, f.b - 0.2, SPRING.gentle);
   const yaw = lerp(side >= 0 ? 0.55 : -0.55, side >= 0 ? -0.18 : 0.18, land) + Math.sin(u * 0.4 + i) * 0.04;
   const bob = Math.sin(u * 0.6 + i) * 8;

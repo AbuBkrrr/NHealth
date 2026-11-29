@@ -7,6 +7,7 @@ import { C, DISPLAY, UI, L, lang, headline, body, chip, phone, logo, wordmark, p
 const { W, H, FORMAT, E, prog, lerp, clamp, springU, springKeys, SPRING, font, rrect, bump, hash01 } = M;
 const P = FORMAT.portrait;
 const S = FORMAT.safe;
+const Q = FORMAT.name === '4x5';   // short portrait (feed ad): smaller type, phones lower
 
 const T = {
   q: { en: 'What is N-Health?', ha: 'Menene N-Health?' },
@@ -70,10 +71,10 @@ function what(ctx, u, IMG) {
   const out = E.inCubic(prog(u, 23.3, 24));
   ctx.save(); ctx.translate(-out * W, 0);
   const tw = P ? S.w : W * 0.5;
-  const hy = headline(ctx, L(T.what), S.x, P ? S.y + 10 : H * 0.14, tw, { size: P ? 104 : 92, color: C.ink, u, u0: 8.3, maxLines: 3, accent: lang() === 'en' ? 'healthcare' : 'kiwon lafiya', accentColor: C.blue });
-  body(ctx, L(T.whatSub), S.x + 2, hy + 8, tw, { size: P ? 42 : 36, u, u0: 9.4, maxLines: 3 });
+  const hy = headline(ctx, L(T.what), S.x, P ? S.y + 10 : H * 0.14, tw, { size: Q ? 80 : P ? 104 : 92, color: C.ink, u, u0: 8.3, maxLines: 3, accent: lang() === 'en' ? 'healthcare' : 'kiwon lafiya', accentColor: C.blue });
+  body(ctx, L(T.whatSub), S.x + 2, hy + 8, tw, { size: Q ? 34 : P ? 42 : 36, u, u0: 9.4, maxLines: 3 });
   const land = springU(u, 8.4, SPRING.gentle);
-  const px = P ? W * 0.5 : W * 0.75, py = P ? H * 0.74 : H * 0.53, ph = P ? 1060 : 900;
+  const px = P ? W * 0.5 : W * 0.75, py = Q ? H * 0.8 : P ? H * 0.74 : H * 0.53, ph = Q ? 880 : P ? 1060 : 900;
   phone(ctx, IMG.home, px, py + (1 - land) * 300 + Math.sin(u * 0.5) * 8, ph, { yaw: lerp(0.5, -0.12, land), scroll: lerp(0, 380, E.inOutCubic(prog(u, 14, 22))), full: IMG.home_full, light: prog(u, 8, 24) * 1.4 - 0.2 });
   L(T.roles).forEach((r, i) => {
     const k = springU(u, 12 + i, SPRING.bouncy);
@@ -96,12 +97,12 @@ function step(ctx, u, IMG, i, dx) {
   const nk = springU(u, s.b + 0.1, SPRING.bouncy);
   ctx.font = font(P ? 34 : 30, 700, UI); ctx.fillStyle = C.blue; ctx.globalAlpha = clamp(nk);
   ctx.fillText(L(T.how).toUpperCase() + `  ·  ${i + 1}/3`, tx, ty + 30); ctx.globalAlpha = 1;
-  const ns = P ? 240 : 220;
+  const ns = Q ? 180 : P ? 240 : 220;
   M.glyph(ctx, String(i + 1), tx + ns * 0.3, ty + 60 + ns * 0.8 + (1 - nk) * 80, font(ns, 900, DISPLAY), C.blue, nk, nk);
-  const hy = headline(ctx, L(s.title), tx + (P ? ns * 0.75 : 0), ty + (P ? 80 : 300), tw - (P ? ns * 0.75 : 0), { size: P ? 84 : 80, color: C.ink, u, u0: s.b + 0.3, maxLines: 4 });
-  body(ctx, L(s.sub), tx + 2, Math.max(hy, P ? ty + 60 + ns : 0) + 10, tw, { size: P ? 42 : 36, u, u0: s.b + 1.2, maxLines: 3 });
+  const hy = headline(ctx, L(s.title), tx + (P ? ns * 0.75 : 0), ty + (P ? 80 : 300), tw - (P ? ns * 0.75 : 0), { size: Q ? 70 : P ? 84 : 80, color: C.ink, u, u0: s.b + 0.3, maxLines: 4 });
+  body(ctx, L(s.sub), tx + 2, Math.max(hy, P ? ty + 60 + ns : 0) + 10, tw, { size: Q ? 34 : P ? 42 : 36, u, u0: s.b + 1.2, maxLines: 3 });
   // two phones
-  const px = P ? W * 0.5 : W * 0.72, py = P ? H * 0.72 : H * 0.53, ph = P ? 1040 : 880;
+  const px = P ? W * 0.5 : W * 0.72, py = Q ? H * 0.8 : P ? H * 0.72 : H * 0.53, ph = Q ? 860 : P ? 1040 : 880;
   const land = springU(u, s.b - 0.2, SPRING.gentle), k2 = springU(u, s.b + 1.6, SPRING.gentle);
   phone(ctx, IMG[s.img2], px + (P ? 230 : 240) * k2, py + 30, ph * 0.86, { yaw: -0.3 * k2, rot: 0.06 * k2, alpha: clamp(k2 * 1.5), light: 0.3 });
   phone(ctx, IMG[s.img], px - (P ? 60 : 70) * k2, py + (1 - land) * 200 + Math.sin(u * 0.5 + i) * 8, ph, { yaw: lerp(0.5, 0.12, land), light: lerp(-0.2, 1.2, prog(u, s.b, s.b + 10)) });
@@ -120,11 +121,11 @@ function how(ctx, u, IMG) {
 function tour(ctx, u, IMG) {
   ctx.fillStyle = C.paper; ctx.fillRect(0, 0, W, H);
   paperBg(ctx, u);
-  headline(ctx, L(T.all), S.x, P ? S.y + 10 : H * 0.1, S.w, { size: P ? 110 : 100, color: C.ink, u, u0: 57, uOut: 71.4, align: 'center', maxLines: 2, accent: lang() === 'en' ? 'one place.' : 'wuri ɗaya.', accentColor: C.blue });
+  headline(ctx, L(T.all), S.x, P ? S.y + 10 : H * 0.1, S.w, { size: Q ? 88 : P ? 110 : 100, color: C.ink, u, u0: 57, uOut: 71.4, align: 'center', maxLines: 2, accent: lang() === 'en' ? 'one place.' : 'wuri ɗaya.', accentColor: C.blue });
   const n = T.tour.length;
-  const ph = P ? 1060 : 680, gap = ph * 0.6;
+  const ph = Q ? 760 : P ? 1060 : 680, gap = ph * 0.6;
   const cam = lerp(-0.6, n - 0.4, E.inOutSine(prog(u, 58, 71.5)));  // carousel travels through all eight
-  const cy = P ? H * 0.6 : H * 0.6;
+  const cy = Q ? H * 0.62 : P ? H * 0.6 : H * 0.6;
   for (let i = 0; i < n; i++) {
     const d = i - cam;
     if (Math.abs(d) > 2.6) continue;
@@ -143,10 +144,10 @@ function providers(ctx, u, IMG) {
   paperBg(ctx, u, C.purple);
   const wipe = E.inOutCubic(prog(u, 71.6, 72.4));
   const tw = P ? S.w : W * 0.46;
-  const hy = headline(ctx, L(T.prov), S.x, P ? S.y + 10 : H * 0.14, tw, { size: P ? 92 : 80, color: C.ink, u, u0: 72.2, uOut: 87.4, maxLines: 4, accent: lang() === 'en' ? 'get paid directly.' : 'a biya ku kai tsaye.', accentColor: C.purple });
-  body(ctx, L(T.provSub), S.x + 2, hy + 8, tw, { size: P ? 42 : 36, u, u0: 73.4, uOut: 87.4, maxLines: 3 });
+  const hy = headline(ctx, L(T.prov), S.x, P ? S.y + 10 : H * 0.14, tw, { size: Q ? 76 : P ? 92 : 80, color: C.ink, u, u0: 72.2, uOut: 87.4, maxLines: 4, accent: lang() === 'en' ? 'get paid directly.' : 'a biya ku kai tsaye.', accentColor: C.purple });
+  body(ctx, L(T.provSub), S.x + 2, hy + 8, tw, { size: Q ? 34 : P ? 42 : 36, u, u0: 73.4, uOut: 87.4, maxLines: 3 });
   const apps = T.provApps;
-  const cx = P ? W * 0.5 : W * 0.73, cy = P ? H * 0.68 : H * 0.56, ph = P ? 900 : 720;
+  const cx = P ? W * 0.5 : FORMAT.name === '191x100' ? W * 0.79 : W * 0.73, cy = Q ? H * 0.78 : P ? H * 0.68 : H * 0.56, ph = Q ? 720 : P ? 900 : 720;
   const out = E.inCubic(prog(u, 87.3, 88));
   apps.forEach(([img, label], i) => {
     const k = springU(u, 74 + i, SPRING.snappy);
@@ -170,9 +171,9 @@ function providers(ctx, u, IMG) {
 function safe(ctx, u, IMG) {
   paperBg(ctx, u);
   const tw = P ? S.w : W * 0.48;
-  const hy = headline(ctx, L(T.safe), S.x, P ? S.y + 10 : H * 0.14, tw, { size: P ? 120 : 100, color: C.ink, u, u0: 88.3, uOut: 103.4, maxLines: 2 });
+  const hy = headline(ctx, L(T.safe), S.x, P ? S.y + 10 : H * 0.14, tw, { size: Q ? 96 : P ? 120 : 100, color: C.ink, u, u0: 88.3, uOut: 103.4, maxLines: 2 });
   const ticks = L(T.ticks);
-  const ts = P ? 46 : 38;
+  const ts = Q ? 36 : P ? 46 : 38;
   ticks.forEach((t, i) => {
     const k = springU(u, 92 + i * 2, SPRING.bouncy);
     if (k <= 0) return;
@@ -185,7 +186,7 @@ function safe(ctx, u, IMG) {
     ctx.font = font(ts, 700, UI); ctx.fillStyle = C.ink; ctx.fillText(t, S.x + ts * 1.5 + (1 - k) * 40, y + ts * 0.9);
     ctx.restore();
   });
-  const px = P ? W * 0.5 : W * 0.74, py = P ? H * 0.75 : H * 0.53, ph = P ? 980 : 860;
+  const px = P ? W * 0.5 : W * 0.74, py = Q ? H * 0.86 : P ? H * 0.75 : H * 0.53, ph = Q ? 820 : P ? 980 : 860;
   const land = springU(u, 88.6, SPRING.gentle), k2 = springU(u, 90, SPRING.gentle);
   const out = E.inCubic(prog(u, 103.2, 104));
   phone(ctx, IMG.support, px + (P ? 220 : 230) * k2, py + 30 + out * H, ph * 0.86, { yaw: -0.3 * k2, rot: 0.06 * k2, alpha: clamp(k2 * 1.5), light: 0.3 });
