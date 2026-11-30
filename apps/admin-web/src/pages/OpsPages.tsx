@@ -73,6 +73,7 @@ export function OpsDashboardPage() {
   const tiles: [string, string | number, string, string][] = [
     ['Users', s.users, '/users', 'See accounts'], ['Pending verifications', s.pendingVerifications, '/verifications', 'Review'],
     ['Campaigns to review', s.pendingCampaigns, '/campaigns', 'Review'], ['Open tickets', s.openTickets, '/tickets', 'Reply'],
+    ['Emails not verified', s.unverifiedEmails ?? 0, '/users?verified=no', 'Send reminders'],
     ['Appointments (30d)', s.last30.appointments, '/activity?kind=appointments', 'View'], ['Orders (30d)', s.last30.orders, '/activity?kind=orders', 'View'],
     ['Emergencies (30d)', s.last30.emergencies, '/activity?kind=emergencies', 'View'], ['Top-ups (30d)', naira(s.last30.topups), '/activity?kind=topups', 'View'],
     ['Outstanding coins (liability)', naira(s.outstandingCoins), '/activity?kind=coins&days=365', 'See who holds them'],

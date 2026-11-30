@@ -165,6 +165,8 @@ model User {
   locale             String               @default("en")
   timezone           String               @default("Africa/Lagos")
   emailVerifiedAt    DateTime?
+  verifyRemindersSent Int      @default(0) // "please verify your email" reminders sent (automatic + admin)
+  verifyRemindedAt    DateTime?
   phoneVerifiedAt    DateTime?
   kycStatus          KycStatus            @default(NOT_STARTED)
   verificationStatus ProviderVerification @default(UNVERIFIED)

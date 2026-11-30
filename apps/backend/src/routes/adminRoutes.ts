@@ -10,6 +10,7 @@ router.use(requireAuth, requireRole('ADMIN'));
 router.get('/stats', asyncHandler(admin.getStats));
 
 router.get('/users', asyncHandler(admin.listUsers));
+router.post('/users/verify-reminders', asyncHandler(admin.sendVerifyReminders));
 router.get('/users/:id', asyncHandler(admin.getUserDetail));
 router.patch('/users/:id/status', asyncHandler(admin.setUserStatus));
 router.patch('/users/:id/role', requireSuperAdmin, asyncHandler(admin.changeUserRole));

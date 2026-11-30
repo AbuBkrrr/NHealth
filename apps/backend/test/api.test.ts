@@ -1260,3 +1260,34 @@ describe('admin dashboard tiles lead somewhere', () => {
     expect(u.body.users.map((x: any) => x.id)).not.toContain(pat.user.id);
   });
 });
+
+describe('email verification reminders', () => {
+  it('lists unverified accounts, reminds them once per 12 hours, and sends the automatic 1/3/7-day reminders', async () => {
+    const { signToken } = await import('@nhealth/shared-utils');
+    const { runVerifyReminders } = await import('../src/services/verifyReminders');
+    const admin = await prisma.user.create({ data: { email: `vr-${uniq()}@test.io`, name: 'VR Admin', passwordHash: 'x', role: 'ADMIN' } });
+    const t = { Authorization: 'Bearer ' + signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: false, tv: 0 } as any, process.env.JWT_SECRET!, '1h') };
+    const pat = await register('PATIENT');
+    const done = await register('PATIENT');
+    await prisma.user.update({ where: { id: done.user.id }, data: { emailVerifiedAt: new Date() } });
+    const list = await request(app).get('/api/admin/users?verified=no&pageSize=100').set(t);
+    const ids = list.body.users.map((u: any) => u.id);
+    expect(ids).toContain(pat.user.id);
+    expect(ids).not.toContain(done.user.id);
+    const r1 = await request(app).post('/api/admin/users/verify-reminders').set(t).send({ ids: [pat.user.id, done.user.id] });
+    expect(r1.body).toMatchObject({ sent: 1, total: 1 });
+    const r2 = await request(app).post('/api/admin/users/verify-reminders').set(t).send({ ids: [pat.user.id] });
+    expect(r2.body).toMatchObject({ sent: 0, skipped: 1 });                 // 12-hour gap
+    expect((await request(app).post('/api/admin/users/verify-reminders').set(auth(pat.token)).send({})).status).toBe(403);
+    // automatic: a 2-day-old account with no reminder gets the first one; one with 3 reminders never gets more
+    const old = await register('PATIENT');
+    await prisma.user.update({ where: { id: old.user.id }, data: { createdAt: new Date(Date.now() - 2 * 864e5) } });
+    const maxed = await register('PATIENT');
+    await prisma.user.update({ where: { id: maxed.user.id }, data: { createdAt: new Date(Date.now() - 30 * 864e5), verifyRemindersSent: 3 } });
+    await runVerifyReminders();
+    expect((await prisma.user.findUnique({ where: { id: old.user.id } }))!.verifyRemindersSent).toBe(1);
+    expect((await prisma.user.findUnique({ where: { id: maxed.user.id } }))!.verifyRemindersSent).toBe(3);
+    await runVerifyReminders();                                               // not again until the 3-day mark
+    expect((await prisma.user.findUnique({ where: { id: old.user.id } }))!.verifyRemindersSent).toBe(1);
+  });
+});
