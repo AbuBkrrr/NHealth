@@ -15,6 +15,8 @@ export function UsersPage() {
   const [params, setParams] = useSearchParams();
   const [role, setRole] = useState(params.get('role') || '');
   const openToWork = params.get('openToWork') === '1';
+  const [verified, setVerified] = useState(params.get('verified') || '');
+  const [msg, setMsg] = useState('');
   const [search, setSearch] = useState('');
   const [isActive, setIsActive] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -22,13 +24,21 @@ export function UsersPage() {
 
   const load = useCallback(() => {
     adminApi
-      .listUsers({ role: role || undefined, search: search || undefined, isActive: isActive || undefined, page, openToWork: openToWork ? '1' : undefined })
+      .listUsers({ role: role || undefined, search: search || undefined, isActive: isActive || undefined, page, openToWork: openToWork ? '1' : undefined, verified: verified || undefined })
       .then((res) => {
         setUsers(res.users);
         setTotal(res.total);
       })
       .catch(() => {});
-  }, [role, search, isActive, page, openToWork]);
+  }, [role, search, isActive, page, openToWork, verified]);
+
+  /** Emails a "confirm your email" reminder: to one person, or (no ids) to every unverified account. */
+  const remind = async (ids?: string[]) => {
+    if (!ids && !window.confirm('Email a "confirm your email" reminder to every account that has not verified? People reminded in the last 12 hours are skipped.')) return;
+    setMsg('');
+    try { const r = await api.post('/admin/users/verify-reminders', ids ? { ids } : {}); setMsg(r.data.sent ? `Reminder sent to ${r.data.sent} ${r.data.sent === 1 ? 'person' : 'people'}${r.data.skipped ? ` (${r.data.skipped} reminded in the last 12 hours, skipped)` : ''}.` : 'Nobody to remind right now (already reminded in the last 12 hours).'); load(); }
+    catch (err) { alert(getErrorMessage(err)); }
+  };
 
   useEffect(() => { load(); }, [load]);
 
@@ -63,6 +73,12 @@ export function UsersPage() {
           {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
         </select>
         {openToWork && <button className="outline" onClick={() => { params.delete('openToWork'); setParams(params); setPage(1); }}>Open to work only ✕</button>}
+        <select value={verified} onChange={(e) => { setVerified(e.target.value); setPage(1); }} aria-label="Email verification">
+          <option value="">Email: all</option>
+          <option value="no">Email not verified</option>
+          <option value="yes">Email verified</option>
+        </select>
+        {verified === 'no' && <button onClick={() => remind()}>📧 Remind all unverified</button>}
         <select value={isActive} onChange={(e) => { setIsActive(e.target.value); setPage(1); }}>
           <option value="">All statuses</option>
           <option value="true">Active</option>
@@ -70,6 +86,7 @@ export function UsersPage() {
         </select>
       </div>
 
+      {msg && <div className="success-text" style={{ marginBottom: 12 }}>{msg}</div>}
       <div className="card" style={{ padding: 0 }}>
         {users.length === 0 ? (
           <div className="empty-state">No users match these filters.</div>
@@ -82,7 +99,8 @@ export function UsersPage() {
               {users.map((u) => (
                 <tr key={u.id}>
                   <td data-label="Name"><Link to={`/users/${u.id}`}>{u.name}</Link></td>
-                  <td data-label="Email" className="users-email">{u.email}</td>
+                  <td data-label="Email" className="users-email">{u.email}
+                    <div>{u.emailVerifiedAt ? <span className="badge badge-active">✓ Verified</span> : <span className="badge badge-inactive" title={u.verifyRemindedAt ? `Last reminder ${new Date(u.verifyRemindedAt).toLocaleString()}` : 'No reminder yet'}>Not verified{u.verifyRemindersSent ? ` · reminded ${u.verifyRemindersSent}×` : ''}</span>}</div></td>
                   <td data-label="Role">{me?.isSuperAdmin && u.role !== 'ADMIN' ? (
                     <select className="role-select" value={u.role} disabled={busyId === u.id} onChange={(e) => changeRole(u, e.target.value)} aria-label={`Role of ${u.name}`}>
                       {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
@@ -94,7 +112,8 @@ export function UsersPage() {
                     </span>
                   </td>
                   <td data-label="Joined">{new Date(u.createdAt).toLocaleDateString()}</td>
-                  <td>
+                  <td className="row-actions">
+                    {!u.emailVerifiedAt && u.isActive && u.role !== 'ADMIN' && <button className="outline" onClick={() => remind([u.id])} title="Email a reminder to confirm their email">📧 Remind</button>}{' '}
                     <button
                       className={u.isActive ? 'danger' : ''}
                       onClick={() => toggleStatus(u)}

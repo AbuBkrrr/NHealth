@@ -8,6 +8,9 @@ export interface AdminUser {
   role: string;
   isActive: boolean;
   createdAt: string;
+  emailVerifiedAt?: string | null;
+  verifyRemindersSent?: number;
+  verifyRemindedAt?: string | null;
 }
 
 export interface AdminAccount {
@@ -41,7 +44,7 @@ export interface AuditLogEntry {
 export const adminApi = {
   getStats: () => api.get<Stats>('/admin/stats').then((r) => r.data),
 
-  listUsers: (params: { role?: string; search?: string; isActive?: string; page?: number; openToWork?: string }) =>
+  listUsers: (params: { role?: string; search?: string; isActive?: string; page?: number; openToWork?: string; verified?: string }) =>
     api.get<{ users: AdminUser[]; total: number; page: number; pageSize: number }>('/admin/users', { params }).then((r) => r.data),
   getUserDetail: (id: string) => api.get(`/admin/users/${id}`).then((r) => r.data),
   setUserStatus: (id: string, isActive: boolean) =>

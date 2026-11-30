@@ -32,7 +32,7 @@ export async function getStats(req: Request, res: Response) {
 // ---------- Users (all roles) ----------
 
 export async function listUsers(req: Request, res: Response) {
-  const { role, search, isActive, openToWork, page = '1', pageSize = '25' } = req.query;
+  const { role, search, isActive, openToWork, verified, page = '1', pageSize = '25' } = req.query;
   const take = Math.min(Number(pageSize) || 25, 100);
   const skip = (Math.max(Number(page) || 1, 1) - 1) * take;
   // ?openToWork=1: health workers whose job profile says they are open to work (from the Health jobs tile)
@@ -42,6 +42,8 @@ export async function listUsers(req: Request, res: Response) {
 
   const where = {
     id: openIds ? { in: openIds } : undefined,
+    // ?verified=no: accounts that never confirmed their email (from the reminders filter)
+    ...(verified === 'no' ? { emailVerifiedAt: null, deletedAt: null } : verified === 'yes' ? { emailVerifiedAt: { not: null } } : {}),
     role: role ? (String(role) as Role) : undefined,
     isActive: isActive !== undefined ? isActive === 'true' : undefined,
     OR: search
@@ -55,7 +57,7 @@ export async function listUsers(req: Request, res: Response) {
   const [users, total] = await Promise.all([
     prisma.user.findMany({
       where,
-      select: { id: true, name: true, email: true, phone: true, role: true, isActive: true, createdAt: true },
+      select: { id: true, name: true, email: true, phone: true, role: true, isActive: true, createdAt: true, emailVerifiedAt: true, verifyRemindersSent: true, verifyRemindedAt: true },
       orderBy: { createdAt: 'desc' },
       take,
       skip,
@@ -227,4 +229,18 @@ export async function changeUserRole(req: Request, res: Response) {
   const { notify } = await import('../services/notify');
   await notify(target.id, 'account', 'Your account type changed', `An N-Health administrator changed your account to ${role.toLowerCase()}. Sign in again to continue.${toProvider && updated.verificationStatus !== 'VERIFIED' ? ' Upload your ID, proof of address and licence under Profile → Verification to be approved.' : ''}`, { email: true }).catch(() => null);
   res.json(updated);
+}
+
+/**
+ * POST /admin/users/verify-reminders { ids?: string[] } - emails a "confirm your email" reminder to the given accounts,
+ * or to every unverified account when no ids are given. Anyone reminded in the last 12 hours is skipped.
+ */
+export async function sendVerifyReminders(req: Request, res: Response) {
+  const { sendVerifyReminder, unverifiedWhere } = await import('../services/verifyReminders');
+  const ids: string[] | undefined = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 500) : undefined;
+  const users = await prisma.user.findMany({ where: { ...unverifiedWhere, ...(ids ? { id: { in: ids } } : {}) }, select: { id: true, email: true, name: true, verifyRemindedAt: true }, take: 1000 });
+  let sent = 0, skipped = 0;
+  for (const u of users) { if (await sendVerifyReminder(u).catch(() => false)) sent++; else skipped++; }
+  await prisma.adminAuditLog.create({ data: { actorId: req.user!.userId, action: 'verify_reminders', targetType: 'User', targetId: ids?.length === 1 ? ids[0] : 'many', detail: `sent ${sent}, skipped ${skipped}` } }).catch(() => null);
+  res.json({ sent, skipped, total: users.length });
 }

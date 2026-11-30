@@ -2,6 +2,7 @@ import { prisma } from '../config/prisma';
 import { notify } from './notify';
 import { getFinance } from './settings';
 import { runPayouts } from './earnings';
+import { runVerifyReminders } from './verifyReminders';
 
 /**
  * Lightweight in-process scheduler (runs every minute):
@@ -56,6 +57,9 @@ export async function runOnce(now = new Date()) {
   await prisma.payment.updateMany({ where: { status: 'PENDING', expiresAt: { lt: now } }, data: { status: 'EXPIRED' } });
 
   await maybeRunPayouts(now);
+
+  // "Confirm your email" reminders, checked once an hour
+  if (now.getUTCMinutes() === 17) await runVerifyReminders(now).catch((e) => console.error('[scheduler] verify reminders', e));
 }
 
 /** Automatic provider payouts on the admin-configured schedule (Africa/Lagos time). Runs once per slot. */

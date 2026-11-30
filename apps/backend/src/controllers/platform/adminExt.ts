@@ -87,7 +87,7 @@ export async function kycList(req: Request, res: Response) {
 }
 export async function platformStats(_req: Request, res: Response) {
   const since = new Date(Date.now() - 30 * 86400_000);
-  const [users, byRole, appts, orders, emerg, topups, coinsOut, pendingVerif, pendingCampaigns, openTickets] = await Promise.all([
+  const [users, byRole, appts, orders, emerg, topups, coinsOut, pendingVerif, pendingCampaigns, openTickets, unverifiedEmails] = await Promise.all([
     prisma.user.count({ where: { deletedAt: null } }),
     prisma.user.groupBy({ by: ['role'], _count: true, where: { deletedAt: null } }),
     prisma.appointment.count({ where: { createdAt: { gte: since } } }),
@@ -98,9 +98,10 @@ export async function platformStats(_req: Request, res: Response) {
     prisma.user.count({ where: { verificationStatus: 'PENDING' } }),
     prisma.donationCampaign.count({ where: { status: 'PENDING_REVIEW' } }),
     prisma.supportTicket.count({ where: { status: 'open' } }),
+    prisma.user.count({ where: { emailVerifiedAt: null, isActive: true, deletedAt: null, role: { not: 'ADMIN' } } }),
   ]);
   res.json({ users, byRole: Object.fromEntries(byRole.map((r) => [r.role, r._count])), last30: { appointments: appts, orders, emergencies: emerg, topups: Number(topups._sum.amount || 0), topupCount: topups._count },
-    outstandingCoins: Number(coinsOut._sum.balance || 0), pendingVerifications: pendingVerif, pendingCampaigns, openTickets });
+    outstandingCoins: Number(coinsOut._sum.balance || 0), pendingVerifications: pendingVerif, pendingCampaigns, openTickets, unverifiedEmails });
 }
 /** Provider payouts owed: confirmed coin payments to providers (settled to their bank account off-platform). */
 export async function payoutsOwed(_req: Request, res: Response) {
