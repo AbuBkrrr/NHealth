@@ -51,7 +51,7 @@ export function payModal({ payableType, payableId, amount, title = 'Complete pay
           const k = part();
           const left = owed - k * cv;
           const opts = [
-            card && ['card', '💳', 'Card / Transfer / USSD', 'Paid straight to the provider\'s account'],
+            card && ['card', '💳', 'Pay online (Paystack)', 'Card, bank transfer, USSD, QR, bank app, Apple Pay - paid straight to the provider\'s account'],
             cash && ['cash', '💵', 'Cash', 'Pay the provider at the service'],
             state.config?.escrow && coinable && !applied && !k && ['escrow', '🔒', 'Escrow', 'Held by our licensed escrow partner until the service is done'],
             canAll && !k && ['coins', '🪙', applied ? 'Pay the rest with coins' : 'Pay it all with my coins', `You have ${myCoins} coins`],

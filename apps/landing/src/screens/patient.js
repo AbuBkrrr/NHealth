@@ -1013,7 +1013,7 @@ function donateModal(c, after) {
 function payDonation(r, after) {
   const who = `${esc(r.receiver.name)}${r.receiver.kind === 'NGO' ? ' (registered NGO' + (r.receiver.regNumber ? ', ' + esc(r.receiver.regNumber) : '') + ')' : ''}`;
   modal(`<div class="modal-title">💚 Pay ${money(r.amount, { naira: true })} to ${who}</div>
-    ${r.card ? '<button class="btn btn-primary btn-block" id="dcard">💳 Pay by card, transfer or USSD</button><p class="small muted center mt8">Paid straight into their account by our licensed payment partner.</p>' : ''}
+    ${r.card ? '<button class="btn btn-primary btn-block" id="dcard">💳 Pay online: card, transfer, USSD, QR, bank app</button><p class="small muted center mt8">Paid straight into their account by our licensed payment partner.</p>' : ''}
     ${r.bank ? `<div class="card mt8" style="background:var(--surface)"><div class="card-title" style="font-size:13px">🏦 Or send a bank transfer</div>
       <div class="kv"><span class="k">Bank</span><span class="v">${esc(r.bank.bankName)}</span></div>
       <div class="kv"><span class="k">Account number</span><span class="v"><b>${esc(r.bank.accountNumber)}</b></span></div>
