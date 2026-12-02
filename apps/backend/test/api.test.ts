@@ -1324,3 +1324,31 @@ describe('graduate nurses awaiting their licence', () => {
     expect(await prisma.nurseProfile.findUnique({ where: { userId: r.body.user.id } })).toMatchObject({ tier: 'LICENSED', licenseNumber: 'NMCN-123' });
   });
 });
+
+describe('allied health specialists', () => {
+  it('sign up as e.g. an optometrist, show without "Dr.", appear under Specialists and cannot issue medicine prescriptions unless allowed', async () => {
+    const tag = uniq();
+    const reg = (profession: string, specialty: string) => request(app).post('/api/auth/register').send({ email: `${profession.toLowerCase()}-${tag}@test.ng`, password: 'Clinic-Pass-2026', name: `${profession} ${tag}`, role: 'DOCTOR',
+      acceptTerms: true, dataConsent: true, providerTerms: true, profile: { profession, specialty, licenseNumber: 'REG-' + tag } });
+    const physio = await reg('PHYSIOTHERAPIST', 'Sports injury');
+    expect(physio.status).toBe(201);
+    expect(await prisma.doctorProfile.findUnique({ where: { userId: physio.body.user.id } })).toMatchObject({ profession: 'PHYSIOTHERAPIST' });
+    const odd = await reg('WIZARD', 'Magic');
+    expect((await prisma.doctorProfile.findUnique({ where: { userId: odd.body.user.id } }))!.profession).toBe('DOCTOR');
+    await prisma.user.updateMany({ where: { id: { in: [physio.body.user.id, odd.body.user.id] } }, data: { verificationStatus: 'VERIFIED' } });
+    const pat = await register('PATIENT');
+    const allied = await request(app).get('/api/directory?type=DOCTOR&profession=ALLIED&q=' + tag).set(auth(pat.token));
+    expect(allied.body.map((x: any) => x.userId)).toEqual([physio.body.user.id]);
+    expect(allied.body[0]).toMatchObject({ profession: 'PHYSIOTHERAPIST', professionLabel: 'Physiotherapist', title: 'Physiotherapist · Sports injury' });
+    const docs = await request(app).get('/api/directory?type=DOCTOR&profession=DOCTOR&q=' + tag).set(auth(pat.token));
+    expect(docs.body.map((x: any) => x.userId)).toEqual([odd.body.user.id]);
+    const { drName, canPrescribe } = await import('../src/services/professions');
+    expect([drName('Ada', 'OPTOMETRIST'), drName('Ada', 'DENTIST'), drName('Ada', null)]).toEqual(['Ada', 'Dr. Ada', 'Dr. Ada']);
+    expect([canPrescribe('PHYSIOTHERAPIST'), canPrescribe('OPTOMETRIST'), canPrescribe('DOCTOR')]).toEqual([false, true, true]);
+    process.env.REQUIRE_PROVIDER_VERIFICATION = '0';
+    const rx = await request(app).post('/api/doctor/prescriptions').set(auth(physio.body.token)).send({ patientId: pat.user?.patientProfile?.id || 'x', medications: [{ name: 'Ibuprofen', dosage: '400mg', frequency: 'tds', duration: '5 days' }] });
+    expect(rx.status).toBe(403);
+    const cfg = await request(app).get('/api/config');
+    expect(cfg.body.professions.find((p: any) => p.key === 'OPTOMETRIST').board).toMatch(/ODORBN/);
+  });
+});

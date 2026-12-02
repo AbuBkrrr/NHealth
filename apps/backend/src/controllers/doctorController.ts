@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { drName, canPrescribe } from '../services/professions';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
 import { ApiError } from '../utils/ApiError';
@@ -162,8 +163,10 @@ const createPrescriptionSchema = z.object({
 });
 
 export async function createPrescription(req: Request, res: Response) {
-  const data = createPrescriptionSchema.parse(req.body);
   const doctor = await getDoctorProfile(req.user!.userId);
+  // medicine prescriptions: doctors, dentists and optometrists only
+  if (!canPrescribe(doctor.profession)) throw ApiError.forbidden('Your profession cannot issue medicine prescriptions. Write a care plan in the consultation notes instead.');
+  const data = createPrescriptionSchema.parse(req.body);
   await assertDoctorTreatsPatient(doctor.id, data.patientId);
 
   const prescription = await prisma.prescription.create({
@@ -215,7 +218,7 @@ export async function getPrescriptionPdf(req: Request, res: Response) {
 
   const h = await startDocument('Prescription', `Issued ${prescription.issuedAt.toLocaleDateString()}`);
   drawField(h, 'Patient', prescription.patient.user.name);
-  drawField(h, 'Prescribed by', `Dr. ${prescription.doctor.user.name}`);
+  drawField(h, 'Prescribed by', drName(prescription.doctor.user.name, prescription.doctor.profession));
   drawTable(
     h,
     meds.map((m) => ({ name: m.name, qty: m.dosage, amount: `${m.frequency}, ${m.durationDays}d` })),

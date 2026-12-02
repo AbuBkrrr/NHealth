@@ -1,6 +1,7 @@
 import { get, getFresh, post, patch, del, download } from '../lib/api.js';
 import { state } from '../lib/store.js';
 import { field as fld, readForm, esc, $, $$, appBar, brandTitle, card, cardHead, item, avatar, badge, empty, skeleton, tabs, toast, toastErr, modal, formModal, confirmBox, busy, money, dt, relDay, dateOnly, timeOnly, ago, locate, fileToDataUri, pickFile } from '../lib/ui.js';
+import { drName } from './data.js';
 import { on, emit } from '../lib/realtime.js';
 import { go } from '../lib/router.js';
 import { createMap } from '../lib/map.js';
@@ -57,7 +58,7 @@ export async function doctorRequests(el, _p, q) {
     }
     if (b.dataset.refer) {
       const docs = await get('/directory?type=DOCTOR');
-      formModal('↗ Refer patient', [{ name: 'to', label: 'Refer to', type: 'select', options: docs.filter((d) => d.userId !== state.user.id).map((d) => [d.userId, 'Dr. ' + d.name + ' • ' + d.title]) }, { name: 'notes', label: 'Reason', type: 'textarea', required: true }], { submit: 'Refer', onSubmit: async (v) => { await post('/doctor/appointments/' + b.dataset.refer + '/respond', { action: 'CANCEL', notes: 'Referred: ' + v.notes, referToUserId: v.to }); toast('↗ Referred'); draw(); } });
+      formModal('↗ Refer patient', [{ name: 'to', label: 'Refer to', type: 'select', options: docs.filter((d) => d.userId !== state.user.id).map((d) => [d.userId, drName(d.name, d.profession) + ' • ' + d.title]) }, { name: 'notes', label: 'Reason', type: 'textarea', required: true }], { submit: 'Refer', onSubmit: async (v) => { await post('/doctor/appointments/' + b.dataset.refer + '/respond', { action: 'CANCEL', notes: 'Referred: ' + v.notes, referToUserId: v.to }); toast('↗ Referred'); draw(); } });
     }
   });
   draw();
@@ -81,11 +82,11 @@ export async function doctorPatientDetail(el, { id }) {
       <div class="kv"><span class="k">Allergies</span><span class="v" style="color:${p.allergies ? 'var(--error)' : 'inherit'}">${esc(p.allergies || 'None recorded')}</span></div>
       <div class="kv"><span class="k">Conditions</span><span class="v">${esc(p.chronicConditions || '—')}</span></div><div class="kv"><span class="k">Medications</span><span class="v">${esc(p.currentMedications || '—')}</span></div>
       <div class="kv"><span class="k">Height / Weight</span><span class="v">${p.height || '—'} cm / ${p.weight || '—'} kg</span></div><div class="kv"><span class="k">Emergency contact</span><span class="v">${esc([p.emergencyContact, p.emergencyPhone].filter(Boolean).join(' • ') || '—')}</span></div>
-      <div class="row mt12"><button class="btn btn-doctor btn-sm grow" id="rx">💊 Prescribe</button><button class="btn btn-lab btn-sm grow" id="lab">🔬 Order test</button></div>
+      <div class="row mt12">${['DOCTOR', 'DENTIST', 'OPTOMETRIST'].includes(state.user?.doctorProfile?.profession || 'DOCTOR') ? '<button class="btn btn-doctor btn-sm grow" id="rx">💊 Prescribe</button>' : ''}<button class="btn btn-lab btn-sm grow" id="lab">🔬 Order test</button></div>
       <p class="muted small mt8">🔒 This access is logged and visible to the patient.</p>`) +
     card(cardHead('📅 Visits') + (d.appointments.length ? d.appointments.map((a) => item({ icon: '📅', title: dt(a.scheduledAt), sub: esc(a.notes || a.reason || ''), trailing: badge(a.status) })).join('') : empty('📅', 'No visits'))) +
     card(cardHead('💊 Prescriptions') + (d.prescriptions.length ? d.prescriptions.map((r) => item({ icon: '💊', title: esc((r.medications || []).map((m) => m.name).join(', ')), sub: dateOnly(r.issuedAt), trailing: `<button class="link" data-pdf="${r.id}">PDF</button>` })).join('') : empty('💊', 'None')));
-  $('#rx', el).onclick = async () => {
+  ($('#rx', el) || {}).onclick = async () => {
     const pharms = await get('/directory?type=PHARMACY').catch(() => []);
     formModal('💊 New prescription', [
       ...[1, 2, 3].flatMap((n) => [{ name: 'name' + n, label: `Medication ${n}${n > 1 ? ' (optional)' : ''}`, required: n === 1 }, { name: 'dosage' + n, label: 'Dosage', placeholder: '500mg' }, { name: 'freq' + n, label: 'Frequency', placeholder: 'Twice daily' }, { name: 'days' + n, label: 'Days', type: 'number', value: n === 1 ? 5 : '' }]),
@@ -284,13 +285,13 @@ export async function pharmacyOrders(el, _p, q) {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
     if (tab === 'rx') {
       const rx = await get('/pharmacy-ops/prescriptions');
-      tb.innerHTML = rx.length ? rx.map((r) => card(`${item({ icon: '📄', title: esc(r.patient.user.name), sub: 'Dr. ' + esc(r.doctor.user.name) + ' • ' + dateOnly(r.issuedAt), trailing: `<button class="link" data-go="/chat/${r.patient.user.id}">💬</button>` })}${(r.medications || []).map((m) => `<div class="kv"><span class="k">${esc(m.name)}</span><span class="v">${esc(m.dosage)} • ${esc(m.frequency)} • ${m.durationDays}d</span></div>`).join('')}${r.notes ? `<div class="muted small">${esc(r.notes)}</div>` : ''}`)).join('') : empty('📄', 'Prescriptions sent to your pharmacy appear here');
+      tb.innerHTML = rx.length ? rx.map((r) => card(`${item({ icon: '📄', title: esc(r.patient.user.name), sub: esc(drName(r.doctor.user.name, r.doctor.profession)) + ' • ' + dateOnly(r.issuedAt), trailing: `<button class="link" data-go="/chat/${r.patient.user.id}">💬</button>` })}${(r.medications || []).map((m) => `<div class="kv"><span class="k">${esc(m.name)}</span><span class="v">${esc(m.dosage)} • ${esc(m.frequency)} • ${m.durationDays}d</span></div>`).join('')}${r.notes ? `<div class="muted small">${esc(r.notes)}</div>` : ''}`)).join('') : empty('📄', 'Prescriptions sent to your pharmacy appear here');
       return;
     }
     const all = await get('/pharmacy/orders');
     const list = all.filter((o) => (tab === 'orders' ? !['DELIVERED', 'CANCELLED'].includes(o.status) : ['DELIVERED', 'CANCELLED'].includes(o.status)));
     tb.innerHTML = list.length ? list.map((o) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(o.patient.user.name)}</span>${badge(o.status)}</div><div class="service-type">${dt(o.createdAt)} • ${o.deliveryMethod === 'DELIVERY' ? '🛵 ' + esc(o.deliveryAddress || '') : '🏪 Pickup'} • ${badge(o.paymentStatus)}</div>
-      ${o.prescription ? `<div class="muted small">📄 Rx by Dr. ${esc(o.prescription.doctor?.user?.name || '')}</div>` : ''}${(o.items || []).map((i) => `<div class="kv"><span class="k">${esc(i.name)} × ${i.qty}</span><span class="v">${money(i.qty * i.price)}</span></div>`).join('')}<div class="kv"><span class="k"><b>Total</b></span><span class="v"><b>${money(o.total)}</b></span></div>
+      ${o.prescription ? `<div class="muted small">📄 Rx by ${esc(drName(o.prescription.doctor?.user?.name, o.prescription.doctor?.profession))}</div>` : ''}${(o.items || []).map((i) => `<div class="kv"><span class="k">${esc(i.name)} × ${i.qty}</span><span class="v">${money(i.qty * i.price)}</span></div>`).join('')}<div class="kv"><span class="k"><b>Total</b></span><span class="v"><b>${money(o.total)}</b></span></div>
       <div class="actions">${(NEXT[o.status] || []).map(([s, l]) => `<button class="${s === 'CANCELLED' ? 'decline' : 'accept'}" data-os="${s}" data-id="${o.id}">${l}</button>`).join('')}<button class="refer" data-go="/chat/${o.patient.user.id}">💬</button>${o.patient.user.phone ? `<a class="refer" href="tel:${esc(o.patient.user.phone)}" style="text-align:center;text-decoration:none">📞</a>` : ''}</div></div>`).join('') : empty('🛒', 'No orders');
   };
   $$('[data-tab]', el).forEach((x) => (x.onclick = () => { tab = x.dataset.tab; $$('[data-tab]', el).forEach((y) => y.classList.toggle('active', y === x)); draw(); }));

@@ -1,0 +1,1 @@
+ALTER TABLE "DoctorProfile" ADD COLUMN "profession" TEXT NOT NULL DEFAULT 'DOCTOR';

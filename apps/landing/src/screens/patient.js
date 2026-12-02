@@ -6,7 +6,7 @@ import { go } from '../lib/router.js';
 import { createMap } from '../lib/map.js';
 import { t } from '../lib/i18n.js';
 import { loadBalance, payModal, reviewModal, emergencyNumbers, inviteCard, loadInviteStats } from './common.js';
-import { BLOOD, ORGANS, GENOTYPES, NG_STATES } from './data.js';
+import { BLOOD, ORGANS, GENOTYPES, NG_STATES, drName } from './data.js';
 
 const upcoming = (a) => ['PENDING', 'CONFIRMED', 'IN_PROGRESS'].includes(a.status) && new Date(a.scheduledAt).getTime() > Date.now() - 2 * 3600e3;
 let myPos = null;
@@ -55,7 +55,7 @@ export async function homeScreen(el) {
   get('/patient/insurance').then((p) => { const a = p.find((x) => x.status === 'ACTIVE'); $('#ins', el) && ($('#ins', el).innerHTML = a ? `<span class="badge" style="background:rgba(255,255,255,.2);color:#fff">✓ ${esc(a.plan?.name || a.provider)} Active</span>` : ''); }).catch(() => null);
   get('/patient/appointments').then((list) => {
     const up = list.filter(upcoming).sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt)).slice(0, 3);
-    $('#up', el).innerHTML = card(cardHead('📋 Upcoming', '<a class="link" data-go="/patient/appointments">See All</a>') + (up.length ? up.map((a) => item({ avatarHtml: avatar('DOCTOR', a.doctor.user.avatarUrl), title: 'Dr. ' + esc(a.doctor.user.name), sub: esc(a.doctor.specialty) + ' • ' + relDay(a.scheduledAt), trailing: badge(a.status), attrs: 'data-go="/patient/appointments"' })).join('') : empty('📅', 'No upcoming appointments', '<button class="btn btn-primary btn-sm" data-go="/patient/appointments?tab=book">Book now</button>')));
+    $('#up', el).innerHTML = card(cardHead('📋 Upcoming', '<a class="link" data-go="/patient/appointments">See All</a>') + (up.length ? up.map((a) => item({ avatarHtml: avatar('DOCTOR', a.doctor.user.avatarUrl), title: esc(drName(a.doctor.user.name, a.doctor.profession)), sub: esc(a.doctor.specialty) + ' • ' + relDay(a.scheduledAt), trailing: badge(a.status), attrs: 'data-go="/patient/appointments"' })).join('') : empty('📅', 'No upcoming appointments', '<button class="btn btn-primary btn-sm" data-go="/patient/appointments?tab=book">Book now</button>')));
   }).catch(() => { $('#up', el).innerHTML = ''; });
   get('/health/reminders').then((r) => {
     const act = r.filter((x) => x.isActive);
@@ -63,7 +63,7 @@ export async function homeScreen(el) {
   }).catch(() => null);
   get('/patient/prescriptions').then((rx) => {
     const a = rx.filter((x) => x.status === 'ACTIVE').slice(0, 2);
-    if (a.length) $('#rx', el).innerHTML = card(cardHead('💊 Prescriptions', '<a class="link" data-go="/patient/pharmacy?tab=rx" style="color:var(--pharmacy-color)">Order</a>') + a.map((x) => item({ avatarHtml: '<div class="avatar pharmacy-avatar">💊</div>', title: esc((x.medications || []).map((m) => m.name).join(', ')), sub: 'Dr. ' + esc(x.doctor?.user?.name || '') + ' • ' + dateOnly(x.issuedAt), attrs: 'data-go="/patient/pharmacy?tab=rx"' })).join(''), 'style="border:2px solid var(--pharmacy-color)"');
+    if (a.length) $('#rx', el).innerHTML = card(cardHead('💊 Prescriptions', '<a class="link" data-go="/patient/pharmacy?tab=rx" style="color:var(--pharmacy-color)">Order</a>') + a.map((x) => item({ avatarHtml: '<div class="avatar pharmacy-avatar">💊</div>', title: esc((x.medications || []).map((m) => m.name).join(', ')), sub: esc(drName(x.doctor?.user?.name, x.doctor?.profession)) + ' • ' + dateOnly(x.issuedAt), attrs: 'data-go="/patient/pharmacy?tab=rx"' })).join(''), 'style="border:2px solid var(--pharmacy-color)"');
   }).catch(() => null);
   pos().then((p) => get('/directory?type=INSTITUTION&sort=distance' + (p ? `&lat=${p.lat}&lng=${p.lng}` : ''))).then((f) => {
     if (f.length) $('#fac', el).innerHTML = card(cardHead('🏥 Find Facility', '<a class="link" data-go="/patient/institutions" style="color:var(--institution-color)">Search</a>') + f.slice(0, 2).map((x) => item({ avatarHtml: '<div class="avatar institution-avatar">🏥</div>', title: esc(x.name), sub: (x.distanceKm != null ? '📍 ' + x.distanceKm + ' km • ' : '') + (x.rating ? '⭐ ' + x.rating : esc(x.title)), trailing: verifiedBadge(x.verified), attrs: `data-go="/provider/${x.userId}"` })).join(''), 'style="border:2px solid var(--institution-color)"');
@@ -71,8 +71,8 @@ export async function homeScreen(el) {
   get('/directory?verified=1&sort=rating').then((list) => {
     const top = list.filter((x) => ['DOCTOR', 'NURSE'].includes(x.role)).slice(0, 2);
     $('#fhp', el) && ($('#fhp', el).innerHTML = `<div class="card find-providers"><div class="card-header"><span class="card-title">🔍 Find Health Providers</span><a class="link" data-go="/patient/providers">Search</a></div>
-      <div class="fp-chips">${[['DOCTOR', '👨‍⚕️ Doctors'], ['NURSE', '👩‍⚕️ Nurses'], ['PHARMACY', '💊 Pharmacists'], ['AMBULANCE', '🚑 Ambulance'], ['LAB', '🔬 Diagnostics']].map(([k, l]) => `<span class="badge badge-provider" data-go="/patient/providers?type=${k}" tabindex="0">${l}</span>`).join('')}${[['BLOOD', '🩸 Blood banks'], ['MEDICINE', '💊 Medicines'], ['HMO', '🛡️ Insurance'], ['HOSPITAL', '🏥 Hospitals']].map(([k, l]) => `<span class="badge badge-provider" data-go="/patient/find?type=${k}" tabindex="0">${l}</span>`).join('')}</div>
-      ${top.map((x) => item({ avatarHtml: avatar(x.role, x.avatarUrl), title: (x.role === 'DOCTOR' ? 'Dr. ' : x.role === 'NURSE' ? 'Nurse ' : '') + esc(x.name), sub: [x.title || x.specialty, x.hospital, x.rating ? '⭐ ' + Number(x.rating).toFixed(1) : ''].filter(Boolean).map(esc).join(' • '), trailing: x.verified ? '<span class="badge badge-success">Verified</span>' : '', attrs: `data-go="/provider/${x.userId}"` })).join('')}</div>`);
+      <div class="fp-chips">${[['DOCTOR', '👨‍⚕️ Doctors'], ['ALLIED', '🦷 Dentists, eye & therapy'], ['NURSE', '👩‍⚕️ Nurses'], ['PHARMACY', '💊 Pharmacists'], ['AMBULANCE', '🚑 Ambulance'], ['LAB', '🔬 Diagnostics']].map(([k, l]) => `<span class="badge badge-provider" data-go="/patient/providers?type=${k}" tabindex="0">${l}</span>`).join('')}${[['BLOOD', '🩸 Blood banks'], ['MEDICINE', '💊 Medicines'], ['HMO', '🛡️ Insurance'], ['HOSPITAL', '🏥 Hospitals']].map(([k, l]) => `<span class="badge badge-provider" data-go="/patient/find?type=${k}" tabindex="0">${l}</span>`).join('')}</div>
+      ${top.map((x) => item({ avatarHtml: avatar(x.role, x.avatarUrl), title: (x.role === 'DOCTOR' ? esc(drName(x.name, x.profession)) : (x.role === 'NURSE' ? 'Nurse ' : '') + esc(x.name)), sub: [x.title || x.specialty, x.hospital, x.rating ? '⭐ ' + Number(x.rating).toFixed(1) : ''].filter(Boolean).map(esc).join(' • '), trailing: x.verified ? '<span class="badge badge-success">Verified</span>' : '', attrs: `data-go="/provider/${x.userId}"` })).join('')}</div>`);
   }).catch(() => null);
   get('/articles').then((a) => { if (a[0]) $('#tip', el).innerHTML = card(item({ icon: '💡', title: esc(a[0].title), sub: esc(a[0].summary), attrs: `data-go="/articles/${a[0].slug}"` })); }).catch(() => null);
 }
@@ -523,7 +523,7 @@ export async function appointmentsScreen(el, _p, q) {
     if (tab === 'book') return bookList(tb);
     const list = await get('/patient/appointments');
     const shown = tab === 'upcoming' ? list.filter(upcoming).sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt)) : list.filter((a) => !upcoming(a));
-    tb.innerHTML = shown.length ? shown.map((a) => card(`${item({ avatarHtml: avatar('DOCTOR', a.doctor.user.avatarUrl), title: 'Dr. ' + esc(a.doctor.user.name), sub: esc(a.doctor.specialty) + ' • ' + relDay(a.scheduledAt), trailing: badge(a.status) })}
+    tb.innerHTML = shown.length ? shown.map((a) => card(`${item({ avatarHtml: avatar('DOCTOR', a.doctor.user.avatarUrl), title: esc(drName(a.doctor.user.name, a.doctor.profession)), sub: esc(a.doctor.specialty) + ' • ' + relDay(a.scheduledAt), trailing: badge(a.status) })}
       ${a.reason ? `<div class="muted small">Reason: ${esc(a.reason)}</div>` : ''}${a.notes ? `<div class="banner info">📝 ${esc(a.notes)}</div>` : ''}${a.cancelReason ? `<div class="muted small">Cancelled: ${esc(a.cancelReason)}</div>` : ''}
       <div class="kv"><span class="k">Fee</span><span class="v">${money(Number(a.fee) + Number(a.serviceFee) || a.doctor.consultationFee)} • ${badge(a.paymentStatus === 'UNPAID' ? 'UNPAID' : 'PAID', a.paymentStatus.replace('_', ' ').toLowerCase())}</span></div>
       ${a.coinsApplied ? `<div class="kv"><span class="k">🪙 ${a.coinsApplied} coins used</span><span class="v">−${money(a.coinsValue)} • ${a.paymentStatus === 'CASH_DUE' ? 'pay' : 'left'} <b>${money((Number(a.fee) + Number(a.serviceFee)) - a.coinsValue)}</b>${a.paymentStatus === 'CASH_DUE' ? ' in cash' : ''}</span></div>` : ''}
@@ -531,7 +531,7 @@ export async function appointmentsScreen(el, _p, q) {
         ${tab === 'upcoming' && a.paymentStatus === 'UNPAID' && a.status !== 'CANCELLED' ? `<button class="btn btn-primary btn-sm" data-pay="${a.id}" data-amt="${Number(a.fee) + Number(a.serviceFee) || a.doctor.consultationFee}">💳 Pay</button>` : ''}
         <button class="btn btn-outline btn-sm" data-go="/chat/${a.doctor.userId}">💬 Message</button>
         ${tab === 'upcoming' ? `<button class="btn btn-outline btn-sm" data-resch="${a.id}" data-doc="${a.doctor.userId}">🔁 Reschedule</button><button class="btn btn-danger btn-sm" data-cancel="${a.id}">✕ Cancel</button>` : ''}
-        ${a.status === 'COMPLETED' ? `<button class="btn btn-outline btn-sm" data-rev="${a.id}" data-name="Dr. ${esc(a.doctor.user.name)}">⭐ Review</button><button class="btn btn-outline btn-sm" data-go="/provider/${a.doctor.userId}">Book again</button>` : ''}
+        ${a.status === 'COMPLETED' ? `<button class="btn btn-outline btn-sm" data-rev="${a.id}" data-name="${esc(drName(a.doctor.user.name, a.doctor.profession))}">⭐ Review</button><button class="btn btn-outline btn-sm" data-go="/provider/${a.doctor.userId}">Book again</button>` : ''}
       </div>`)).join('') : empty(tab === 'upcoming' ? '📅' : '📋', tab === 'upcoming' ? 'No upcoming appointments' : 'No past appointments', tab === 'upcoming' ? '<button class="btn btn-primary btn-sm" id="gob">Book an appointment</button>' : '');
     $('#gob', tb)?.addEventListener('click', () => switchTab('book'));
   };
@@ -551,7 +551,7 @@ async function bookList(tb) {
   const load = async (qv = '') => {
     const p = await pos();
     const list = await get('/directory?type=DOCTOR&q=' + encodeURIComponent(qv) + (p ? `&lat=${p.lat}&lng=${p.lng}` : ''));
-    $('#bl', tb).innerHTML = list.length ? list.map((d) => item({ avatarHtml: avatar('DOCTOR', d.avatarUrl), title: 'Dr. ' + esc(d.name), sub: `${esc(d.title)} • ${money(d.fee)} • ⭐ ${d.rating || 'New'}${d.distanceKm != null ? ' • ' + d.distanceKm + ' km' : ''}`, trailing: verifiedBadge(d.verified), attrs: `data-go="/book/${d.userId}"` })).join('') : empty('🔍', 'No doctors found');
+    $('#bl', tb).innerHTML = list.length ? list.map((d) => item({ avatarHtml: avatar('DOCTOR', d.avatarUrl), title: esc(drName(d.name, d.profession)), sub: `${esc(d.title)} • ${money(d.fee)} • ⭐ ${d.rating || 'New'}${d.distanceKm != null ? ' • ' + d.distanceKm + ' km' : ''}`, trailing: verifiedBadge(d.verified), attrs: `data-go="/book/${d.userId}"` })).join('') : empty('🔍', 'No doctors found');
   };
   let tmr; $('#bq', tb).oninput = (e) => { clearTimeout(tmr); tmr = setTimeout(() => load(e.target.value), 300); };
   load();
@@ -598,11 +598,11 @@ async function calendar(host, userId, onPick, { button = 'Confirm time' } = {}) 
 export async function bookScreen(el, { userId }) {
   const d = await get('/directory/' + userId);
   const fee = d.fee || 0, pct = state.config?.serviceFeePercent ?? 5;
-  el.innerHTML = appBar({ title: '📅 Book Appointment', back: true }) + card(`<div class="provider-confirmation">${avatar('DOCTOR', d.avatarUrl)}<div class="info"><div class="name">Dr. ${esc(d.name)} ${verifiedBadge(d.verified)}</div><div class="detail">${esc(d.title)} • ⭐ ${d.rating || 'New'} (${d.reviewCount || 0}) • ${esc(d.location || '')}</div></div></div>`) +
+  el.innerHTML = appBar({ title: '📅 Book Appointment', back: true }) + card(`<div class="provider-confirmation">${avatar('DOCTOR', d.avatarUrl)}<div class="info"><div class="name">${esc(drName(d.name, d.profession))} ${verifiedBadge(d.verified)}</div><div class="detail">${esc(d.title)} • ⭐ ${d.rating || 'New'} (${d.reviewCount || 0}) • ${esc(d.location || '')}</div></div></div>`) +
     card(cardHead('📅 Select Date & Time') + '<div id="cal"></div>') + '<div id="sum"></div>';
   calendar($('#cal', el), userId, async (iso) => {
     $('#sum', el).innerHTML = card(`<div class="booking-summary">
-      <div class="item"><span class="label">Provider</span><span class="value">Dr. ${esc(d.name)}</span></div>
+      <div class="item"><span class="label">Provider</span><span class="value">${esc(drName(d.name, d.profession))}</span></div>
       <div class="item"><span class="label">Specialty</span><span class="value">${esc(d.title)}</span></div>
       <div class="item"><span class="label">Date</span><span class="value">${dateOnly(iso)}</span></div>
       <div class="item"><span class="label">Time</span><span class="value">${timeOnly(iso)}</span></div>
@@ -614,7 +614,7 @@ export async function bookScreen(el, { userId }) {
     $('#confirm', el).onclick = (e) => busy(e.target, async () => {
       const a = await post('/patient/appointments', { doctorId: d.profileId, scheduledAt: iso, reason: $('#reason', el).value || undefined });
       toast('✅ Appointment requested');
-      await payModal({ payableType: 'APPOINTMENT', payableId: a.id, amount: Number(a.fee) + Number(a.serviceFee), title: 'Consultation with Dr. ' + d.name });
+      await payModal({ payableType: 'APPOINTMENT', payableId: a.id, amount: Number(a.fee) + Number(a.serviceFee), title: 'Consultation with ' + drName(d.name, d.profession) });
       go('/patient/appointments', { replace: true });
     });
     $('#sum', el).scrollIntoView({ behavior: 'smooth' });
@@ -684,7 +684,7 @@ export async function findScreen(el, _p, q) {
 }
 
 // ================= PROVIDERS & FACILITIES =================
-const TYPES = [['ALL', 'All'], ['DOCTOR', '👨‍⚕️ Doctors'], ['NURSE', '👩‍⚕️ Nurses'], ['PHARMACY', '💊 Pharmacies'], ['LAB', '🔬 Diagnostic centers'], ['AMBULANCE', '🚑 Ambulance'], ['INSTITUTION', '🏥 Facilities']];
+const TYPES = [['ALL', 'All'], ['DOCTOR', '👨‍⚕️ Doctors'], ['ALLIED', '🦷 Specialists'], ['NURSE', '👩‍⚕️ Nurses'], ['PHARMACY', '💊 Pharmacies'], ['LAB', '🔬 Diagnostic centers'], ['AMBULANCE', '🚑 Ambulance'], ['INSTITUTION', '🏥 Facilities']];
 export async function providersScreen(el, _p, q, facilitiesOnly = false) {
   let type = facilitiesOnly ? 'INSTITUTION' : q.type || 'ALL', sort = 'rating', qv = '';
   el.innerHTML = appBar({ title: facilitiesOnly ? '🏥 Facilities' : '🏥 Providers', back: '/patient/home' }) +
@@ -694,11 +694,13 @@ export async function providersScreen(el, _p, q, facilitiesOnly = false) {
     <div id="pl">${skeleton(4)}</div><div id="unl"></div>`;
   const load = async () => {
     const p = sort === 'distance' || ['INSTITUTION', 'LAB', 'PHARMACY'].includes(type) ? await pos() : myPos;
-    const list = await get(`/directory?type=${type}&q=${encodeURIComponent(qv)}&sort=${sort}` + (p ? `&lat=${p.lat}&lng=${p.lng}` : ''));
+    // Specialists = dentists, optometrists, physios… (doctor profile with an allied profession); Doctors = medical doctors only
+    const tq = type === 'ALLIED' ? 'DOCTOR&profession=ALLIED' : type === 'DOCTOR' ? 'DOCTOR&profession=DOCTOR' : type;
+    const list = await get(`/directory?type=${tq}&q=${encodeURIComponent(qv)}&sort=${sort}` + (p ? `&lat=${p.lat}&lng=${p.lng}` : ''));
     $('#cnt', el).textContent = list.length + ' found';
     $('#pl', el).innerHTML = list.length ? list.map((x) => x.role === 'INSTITUTION'
       ? `<div class="facility-card" data-go="/provider/${x.userId}"><div class="facility-header"><div><div class="facility-name">${esc(x.name)}</div><div class="facility-type">${esc(x.title)}</div></div>${verifiedBadge(x.verified)}</div><div class="facility-stats"><span>📍 ${esc(x.location || '—')}</span>${x.distanceKm != null ? `<span>${x.distanceKm} km</span>` : ''}<span>⭐ ${x.rating || 'New'}</span>${x.beds != null ? `<span>🛏️ ${x.beds} beds free</span>` : ''}${x.emergencyCare ? '<span>🚨 24h emergency</span>' : ''}</div></div>`
-      : `<div class="provider-detail-card" data-go="/provider/${x.userId}"><div class="row">${avatar(x.role, x.avatarUrl)}<div class="grow"><div class="provider-name">${x.role === 'DOCTOR' ? 'Dr. ' : ''}${esc(x.name)} ${verifiedBadge(x.verified)}</div><div class="provider-specialty">${esc(x.title || '')}</div></div></div>
+      : `<div class="provider-detail-card" data-go="/provider/${x.userId}"><div class="row">${avatar(x.role, x.avatarUrl)}<div class="grow"><div class="provider-name">${esc(x.role === 'DOCTOR' ? drName(x.name, x.profession) : x.name)} ${verifiedBadge(x.verified)}</div><div class="provider-specialty">${esc(x.title || '')}</div></div></div>
         <div class="provider-info"><div><span class="label">Rating</span> ⭐ ${x.rating || 'New'} (${x.reviewCount || 0})</div>${x.experience ? `<div><span class="label">Experience</span> ${x.experience} yrs</div>` : ''}${x.fee ? `<div><span class="label">Fee</span> ${money(x.fee)}</div>` : ''}${x.distanceKm != null ? `<div><span class="label">Distance</span> ${x.distanceKm} km</div>` : x.location ? `<div><span class="label">Location</span> ${esc(x.location)}</div>` : ''}</div></div>`).join('') : empty('🔍', 'No providers on N-Health match your search yet');
     // Facilities in Nigeria that are not on N-Health yet (public registries): still findable, with directions.
     const cats = LISTING_CATS[type];
@@ -728,7 +730,7 @@ export async function providerDetailScreen(el, { userId }) {
     INSTITUTION: d.doctors?.length ? '<button class="btn btn-institution btn-sm grow" id="docs">👨‍⚕️ Our doctors</button>' : '',
   }[r] || '';
   el.innerHTML = appBar({ title: esc(d.name), back: true }) + card(`<div class="center">${avatar(r, d.avatarUrl).replace('class="avatar', 'style="width:72px;height:72px;font-size:32px;margin:0 auto 8px" class="avatar')}
-      <div style="font-weight:700;font-size:16px">${r === 'DOCTOR' ? 'Dr. ' : ''}${esc(d.name)} ${verifiedBadge(d.verified)}</div><div class="muted">${esc(d.title || '')}</div>
+      <div style="font-weight:700;font-size:16px">${esc(r === 'DOCTOR' ? drName(d.name, d.profession) : d.name)} ${verifiedBadge(d.verified)}</div><div class="muted">${esc(d.title || '')}</div>
       <div class="muted mt8">⭐ ${d.rating || 'New'} (${d.reviewCount || 0} reviews)${d.experience ? ' • ' + d.experience + ' yrs exp.' : ''}</div></div>
       ${d.bio || d.description ? `<p class="muted mt8">${esc(d.bio || d.description)}</p>` : ''}
       ${d.fee ? `<div class="kv"><span class="k">${r === 'NURSE' ? 'Hourly rate' : r === 'AMBULANCE' ? 'Base fee' : 'Consultation'}</span><span class="v">${money(d.fee)}</span></div>` : ''}
@@ -751,7 +753,7 @@ export async function providerDetailScreen(el, { userId }) {
     { name: 'address', label: 'Address', value: state.user.patientProfile?.address || '', required: true },
     { name: 'notes', label: 'Notes for the nurse', type: 'textarea' },
   ], { intro: d.tier === 'GRADUATE' ? '<p class="small muted">This is a health support worker awaiting their nursing licence: caregiving, vitals and health education only. For injections, wound dressing or medication, book a licensed nurse.</p>' : undefined, submit: 'Send request', onSubmit: async (v) => { await post('/patient/nurse-requests', { nurseId: d.profileId, serviceType: v.serviceType, scheduledAt: new Date(v.scheduledAt).toISOString(), notes: v.notes || undefined, address: v.address, durationHours: v.durationHours }); toast('✅ Request sent - the nurse will confirm'); } }));
-  $('#docs', el)?.addEventListener('click', () => modal('<div class="modal-title">👨‍⚕️ Doctors</div>' + d.doctors.map((x) => item({ avatarHtml: avatar('DOCTOR', x.user.avatarUrl), title: 'Dr. ' + esc(x.user.name), sub: esc(x.specialty), attrs: `data-go="/book/${x.user.id}"` })).join('')));
+  $('#docs', el)?.addEventListener('click', () => modal('<div class="modal-title">👨‍⚕️ Doctors</div>' + d.doctors.map((x) => item({ avatarHtml: avatar('DOCTOR', x.user.avatarUrl), title: esc(drName(x.user.name, x.profession)), sub: esc(x.specialty), attrs: `data-go="/book/${x.user.id}"` })).join('')));
 }
 
 // ================= PHARMACY =================
@@ -766,7 +768,7 @@ export async function pharmacyScreen(el, _p, q) {
       tb.innerHTML = `<div class="banner info">💡 Over-the-counter drugs can be bought directly. Prescription-only medicines need a prescription from your doctor.</div>` + (list.length ? card(list.map((x) => item({ avatarHtml: avatar('PHARMACY', x.avatarUrl), title: esc(x.name) + ' ' + verifiedBadge(x.verified), sub: `${x.distanceKm != null ? x.distanceKm + ' km • ' : ''}${esc(x.location || '')}${x.homeDelivery ? ' • 🛵 Delivery' : ''}`, trailing: '⭐ ' + (x.rating || 'New'), attrs: `data-go="/patient/pharmacy/${x.profileId}"` })).join('')) : empty('💊', 'No pharmacies yet in your area'));
     } else if (tab === 'rx') {
       const rx = await get('/patient/prescriptions');
-      tb.innerHTML = rx.length ? rx.map((r) => card(`${item({ icon: '📄', title: 'Dr. ' + esc(r.doctor?.user?.name || ''), sub: dateOnly(r.issuedAt), trailing: badge(r.status) })}${(r.medications || []).map((m) => `<div class="kv"><span class="k">💊 ${esc(m.name)}</span><span class="v">${esc(m.dosage)} • ${esc(m.frequency)} • ${m.durationDays}d</span></div>`).join('')}
+      tb.innerHTML = rx.length ? rx.map((r) => card(`${item({ icon: '📄', title: esc(drName(r.doctor?.user?.name, r.doctor?.profession)), sub: dateOnly(r.issuedAt), trailing: badge(r.status) })}${(r.medications || []).map((m) => `<div class="kv"><span class="k">💊 ${esc(m.name)}</span><span class="v">${esc(m.dosage)} • ${esc(m.frequency)} • ${m.durationDays}d</span></div>`).join('')}
         <div class="row mt8"><button class="btn btn-pharmacy btn-sm grow" data-rxorder="${r.id}" data-ph="${r.pharmacyId || ''}">🛒 Order</button><button class="btn btn-outline btn-sm grow" data-rxpdf="${r.id}">⬇️ PDF</button><button class="btn btn-outline btn-sm grow" data-rxrem='${esc(JSON.stringify(r.medications || []))}' data-rx="${r.id}">⏰ Remind me</button></div>`)).join('') : empty('📄', 'No prescriptions yet');
     } else {
       const orders = await get('/patient/orders');
@@ -828,7 +830,7 @@ export async function storeScreen(el, { id }, q) {
     const needsRx = lines.some((l) => l.i.requiresPrescription);
     $('#cart', el).innerHTML = card(cardHead('🛒 Cart') + lines.map((l) => `<div class="pos-cart-item"><div class="item-info"><div class="item-name">${esc(l.i.name)}</div><div class="item-price">${money(l.i.price)}</div></div><div class="item-qty"><button data-dec="${l.i.id}">−</button><span class="qty">${l.qty}</span><button data-inc="${l.i.id}">+</button></div></div>`).join('') + `
       <div class="receipt-total">Total: ${money(total)}</div>
-      ${needsRx ? `<div class="form-group mt8"><label>Prescription <span style="color:var(--error)">*</span></label><select id="rxsel"><option value="">— Select a prescription —</option>${rxList.map((r) => `<option value="${r.id}" ${r.id === rxId ? 'selected' : ''}>Dr. ${esc(r.doctor?.user?.name || '')} • ${dateOnly(r.issuedAt)} • ${esc((r.medications || []).map((m) => m.name).join(', ').slice(0, 40))}</option>`).join('')}</select></div>` : ''}
+      ${needsRx ? `<div class="form-group mt8"><label>Prescription <span style="color:var(--error)">*</span></label><select id="rxsel"><option value="">— Select a prescription —</option>${rxList.map((r) => `<option value="${r.id}" ${r.id === rxId ? 'selected' : ''}>${esc(drName(r.doctor?.user?.name, r.doctor?.profession))} • ${dateOnly(r.issuedAt)} • ${esc((r.medications || []).map((m) => m.name).join(', ').slice(0, 40))}</option>`).join('')}</select></div>` : ''}
       <div class="form-group"><label>Delivery</label><select id="dm"><option value="PICKUP">🏪 Pick up at pharmacy</option><option value="DELIVERY">🛵 Deliver to me${delFee ? ' (+' + money(delFee) + ')' : ''}</option></select></div>
       ${delFee ? `<div class="small muted hidden" id="delnote">🛵 Delivery fee ${money(delFee)}: you can pay it with your reward coins.</div>` : ''}
       <div class="form-group hidden" id="addrg"><input id="addr" placeholder="Delivery address" value="${esc(state.user.patientProfile?.address || '')}"></div>

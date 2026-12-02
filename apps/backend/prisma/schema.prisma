@@ -280,6 +280,8 @@ model DoctorProfile {
   userId          String  @unique
   user            User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   specialty       String
+  /// DOCTOR, DENTIST or an allied health profession (see services/professions.ts)
+  profession      String  @default("DOCTOR")
   licenseNumber   String
   hospital        String?
   bio             String?

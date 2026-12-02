@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Request, Response } from 'express';
+import { drName } from '../../services/professions';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../utils/ApiError';
 import { uid, str, date, patientOf, ensureOwner } from './util';
@@ -19,8 +20,8 @@ export async function timeline(req: Request, res: Response) {
     prisma.healthDocument.findMany({ where: { userId: uid(req) }, orderBy: { createdAt: 'desc' } }),
   ]);
   const ev = [
-    ...appts.map((a) => ({ type: 'appointment', id: a.id, at: a.scheduledAt, title: `Consultation - Dr. ${a.doctor.user.name}`, sub: a.diagnosis || a.reason || a.doctor.specialty, status: a.status })),
-    ...rx.map((r) => ({ type: 'prescription', id: r.id, at: r.issuedAt, title: `Prescription - Dr. ${r.doctor.user.name}`, sub: (r.medications as any[]).map((m) => m.name).join(', '), status: r.status })),
+    ...appts.map((a) => ({ type: 'appointment', id: a.id, at: a.scheduledAt, title: `Consultation - ${drName(a.doctor.user.name, a.doctor.profession)}`, sub: a.diagnosis || a.reason || a.doctor.specialty, status: a.status })),
+    ...rx.map((r) => ({ type: 'prescription', id: r.id, at: r.issuedAt, title: `Prescription - ${drName(r.doctor.user.name, r.doctor.profession)}`, sub: (r.medications as any[]).map((m) => m.name).join(', '), status: r.status })),
     ...labs.map((l) => ({ type: 'lab', id: l.id, at: l.createdAt, title: `${l.testType} - ${l.lab.labName}`, sub: l.result ? 'Result available' : '', status: l.status })),
     ...orders.map((o) => ({ type: 'order', id: o.id, at: o.createdAt, title: `Pharmacy order - ${o.pharmacy.pharmacyName}`, sub: (o.items as any[]).map((i) => i.name).join(', '), status: o.status })),
     ...emerg.map((e) => ({ type: 'emergency', id: e.id, at: e.requestedAt, title: 'Emergency request', sub: e.notes || e.type, status: e.status })),

@@ -1,5 +1,6 @@
 import { syncProfileFromKyc } from '../kycController';
 import { Request, Response } from 'express';
+import { professionOf, PROFESSIONS } from '../../services/professions';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../utils/ApiError';
 import { notify } from '../../services/notify';
@@ -20,7 +21,7 @@ export async function verificationQueue(req: Request, res: Response) {
     orderBy: { createdAt: 'asc' }, take: 1000,
     select: { id: true, name: true, email: true, phone: true, role: true, kycStatus: true, verificationStatus: true, verificationNote: true, createdAt: true, country: true,
       providerDocuments: true, kycVerifications: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, documentType: true, documentCountry: true, fullName: true, dateOfBirth: true } },
-      doctorProfile: { select: { licenseNumber: true, specialty: true, hospital: true } }, nurseProfile: { select: { licenseNumber: true, specialty: true, tier: true, school: true, graduationYear: true } },
+      doctorProfile: { select: { licenseNumber: true, specialty: true, hospital: true, profession: true } }, nurseProfile: { select: { licenseNumber: true, specialty: true, tier: true, school: true, graduationYear: true } },
       pharmacyProfile: { select: { licenseNumber: true, pharmacyName: true, address: true } }, labProfile: { select: { licenseNumber: true, labName: true, address: true } },
       ambulanceProfile: { select: { licenseNumber: true, vehicleNumber: true } }, institutionProfile: { select: { licenseNumber: true, name: true, type: true, address: true } } },
   });
@@ -28,7 +29,7 @@ export async function verificationQueue(req: Request, res: Response) {
   const listings = await prisma.facilityListing.findMany({ where: { claimedByUserId: { in: users.map((u) => u.id) } }, select: { claimedByUserId: true, name: true, category: true, state: true, lga: true, address: true, nhfrCode: true, source: true } });
   // When each provider was last asked for missing information (Contact button).
   const contacts = await prisma.adminAuditLog.findMany({ where: { action: 'PROVIDER_CONTACTED', targetId: { in: users.map((u) => u.id) } }, orderBy: { createdAt: 'desc' }, select: { targetId: true, createdAt: true } });
-  res.json(users.map((u) => ({ ...u, missingDocuments: missingProviderDocs(u.providerDocuments, u.nurseProfile?.tier === 'GRADUATE'), claimedListing: listings.find((l) => l.claimedByUserId === u.id) || null,
+  res.json(users.map((u) => ({ ...u, ...(u.doctorProfile ? { professionLabel: PROFESSIONS[professionOf(u.doctorProfile.profession)].label, licensingBoard: PROFESSIONS[professionOf(u.doctorProfile.profession)].board } : {}), missingDocuments: missingProviderDocs(u.providerDocuments, u.nurseProfile?.tier === 'GRADUATE'), claimedListing: listings.find((l) => l.claimedByUserId === u.id) || null,
     lastContactedAt: contacts.find((c) => c.targetId === u.id)?.createdAt || null })));
 }
 

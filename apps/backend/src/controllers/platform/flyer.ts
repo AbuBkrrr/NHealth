@@ -2,6 +2,7 @@
 // and the data N-Health uses to draw the flyer. Only public business details are exposed here.
 import crypto from 'crypto';
 import { Request, Response } from 'express';
+import { drName, professionOf, PROFESSIONS } from '../../services/professions';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../utils/ApiError';
 import { str, uid } from './util';
@@ -22,7 +23,7 @@ async function publicProfile(userId: string) {
   const d = u.doctorProfile, n = u.nurseProfile, p = u.pharmacyProfile, l = u.labProfile, a = u.ambulanceProfile, i = u.institutionProfile;
   const base = { id: u.id, role: u.role, roleLabel: ROLE_LABEL[u.role], avatarUrl: u.avatarUrl, verified: u.verificationStatus === 'VERIFIED', referralCode: u.referralCode };
   // What the flyer and page list as services, and the action patients take.
-  if (d) return { ...base, name: 'Dr. ' + u.name, title: d.specialty || 'Doctor', place: d.hospital, city: d.city, state: d.state, rating: d.rating, reviews: d.reviewCount, fee: Number(d.consultationFee) || null,
+  if (d) return { ...base, name: drName(u.name, d.profession), title: d.specialty || PROFESSIONS[professionOf(d.profession)].label, place: d.hospital, city: d.city, state: d.state, rating: d.rating, reviews: d.reviewCount, fee: Number(d.consultationFee) || null,
     services: ['Book a consultation', d.homeVisit ? 'Home visits' : null, 'In-person visits', 'Prescriptions and test requests'].filter(Boolean), action: 'Book an appointment' };
   if (n) return { ...base, name: 'Nurse ' + u.name, title: n.specialty || 'Nursing care', city: n.city, state: n.state, rating: n.rating, reviews: n.reviewCount, fee: Number(n.hourlyRate) || null,
     services: ['Home nursing care', 'Wound care and injections', 'Elderly and post-operative care'], action: 'Request home care' };

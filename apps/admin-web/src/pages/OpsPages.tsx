@@ -122,6 +122,7 @@ export function VerificationsPage() {
                 <h3 style={{ margin: 0 }}>{u.name} <span className="badge badge-role">{u.role}</span></h3>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{u.email} · {u.phone || 'no phone'} · {u.country} · joined {fmt(u.createdAt)}</div>
                 {u.nurseProfile?.tier === 'GRADUATE' && <div style={{ marginTop: 6, fontSize: 13 }}><span className="badge badge-role">🎓 Graduate · licence pending</span> {u.nurseProfile.school || ''}{u.nurseProfile.graduationYear ? ` (${u.nurseProfile.graduationYear})` : ''} • check the CV and certificate • non-clinical support only</div>}
+                {u.licensingBoard && <div style={{ marginTop: 6, fontSize: 13 }}><span className="badge badge-role">{u.professionLabel}</span> Check licence with <b>{u.licensingBoard}</b></div>}
                 <div style={{ marginTop: 6, fontSize: 13 }}>Licence: <b>{prof.licenseNumber || '—'}</b> {prof.specialty || prof.pharmacyName || prof.labName || prof.vehicleNumber || prof.name || ''} {prof.address || prof.hospital || ''}</div>
                 <div style={{ marginTop: 6, fontSize: 13 }}>KYC: <Status text={u.kycStatus} /> {kyc && <span>{kyc.fullName} · {kyc.documentType} · {kyc.documentCountry} · DOB {kyc.dateOfBirth}</span>}</div>
                 {u.verificationNote && <div style={{ fontSize: 12, marginTop: 4 }}>Note: {u.verificationNote}</div>}

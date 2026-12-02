@@ -1,6 +1,7 @@
 // Health jobs and shifts ("gigs"): verified providers post, health workers apply, employers hire.
 // Pay is real money paid by the employer outside N-Health, so it is stated in naira (not coins).
 import { Request, Response } from 'express';
+import { drName } from '../../services/professions';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../utils/ApiError';
 import { notify } from '../../services/notify';
@@ -65,7 +66,7 @@ async function orgOf(userId: string) {
   const u = await prisma.user.findUnique({ where: { id: userId }, include: { institutionProfile: true, pharmacyProfile: true, labProfile: true, ambulanceProfile: true, doctorProfile: true, nurseProfile: true } });
   if (!u) throw ApiError.unauthorized();
   const p: any = u.institutionProfile || u.pharmacyProfile || u.labProfile || u.ambulanceProfile || u.doctorProfile || u.nurseProfile || {};
-  const name = u.institutionProfile?.name || u.pharmacyProfile?.pharmacyName || u.labProfile?.labName || u.ambulanceProfile?.operatorName || (u.role === 'DOCTOR' ? 'Dr. ' + u.name + (u.doctorProfile?.hospital ? ' • ' + u.doctorProfile.hospital : '') : u.name);
+  const name = u.institutionProfile?.name || u.pharmacyProfile?.pharmacyName || u.labProfile?.labName || u.ambulanceProfile?.operatorName || (u.role === 'DOCTOR' ? drName(u.name, u.doctorProfile?.profession) + (u.doctorProfile?.hospital ? ' • ' + u.doctorProfile.hospital : '') : u.name);
   return { user: u, name, state: p.state || null, city: p.city || null, address: p.address || null, lat: p.lat ?? p.currentLat ?? null, lng: p.lng ?? p.currentLng ?? null };
 }
 
