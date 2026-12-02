@@ -113,6 +113,7 @@ export function UsersPage() {
                   </td>
                   <td data-label="Joined">{new Date(u.createdAt).toLocaleDateString()}</td>
                   <td className="row-actions">
+                    {u.role !== 'ADMIN' && <Link className="button outline" to={'/kyc?q=' + encodeURIComponent(u.email || '')} title="Identity documents this person sent (all, including approved)">🪪 ID files</Link>}
                     {!u.emailVerifiedAt && u.isActive && u.role !== 'ADMIN' && <button className="outline" onClick={() => remind([u.id])} title="Email a reminder to confirm their email">📧 Remind</button>}{' '}
                     <button
                       className={u.isActive ? 'danger' : ''}

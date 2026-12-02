@@ -6,6 +6,7 @@ import { ApiError } from '../../utils/ApiError';
 import { notify } from '../../services/notify';
 import { invalidateUserState } from '../../middleware/auth';
 import { str, num, uid } from './util';
+import { DIDIT_CONFIGURED, getDecision } from '../../services/didit';
 import { missingProviderDocs } from '../../services/providerDocs';
 
 const audit = (req: Request, action: string, targetType: string, targetId: string, detail?: string) =>
@@ -159,7 +160,23 @@ export async function replyTicket(req: Request, res: Response) {
 export async function kycDetail(req: Request, res: Response) {
   const k = await prisma.kycVerification.findUnique({ where: { id: req.params.id }, include: { user: { select: { id: true, name: true, email: true, phone: true, role: true, kycStatus: true, createdAt: true } } } });
   if (!k) throw ApiError.notFound('Verification not found');
-  res.json({ ...k, form: k.provider === 'manual' ? (k.decision as any)?.form || null : null, decision: k.provider === 'manual' ? undefined : k.decision });
+  // Didit photo links expire, so fetch the decision again for fresh ones (falls back to the stored copy)
+  let decision: any = k.decision;
+  if (k.provider !== 'manual' && k.sessionId && DIDIT_CONFIGURED()) decision = (await getDecision(k.sessionId).catch(() => null)) || decision;
+  res.json({ ...k, form: k.provider === 'manual' ? (k.decision as any)?.form || null : null, decision: k.provider === 'manual' ? undefined : decision,
+    files: k.provider === 'manual' ? (k.decision as any)?.form?.files || {} : diditImages(decision) });
+}
+/** Every image/video link in a Didit decision (ID front/back, portrait, selfie, liveness, face match), labelled. */
+function diditImages(d: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (v: any, path: string) => {
+    if (!v || Object.keys(out).length > 30) return;
+    if (typeof v === 'string') { if (/^https?:\/\//.test(v) && /image|video|selfie|portrait|front|back|reference|source|target/i.test(path)) out[path] = v; return; }
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, path + (v.length > 1 ? ' ' + (i + 1) : '')));
+    if (typeof v === 'object') for (const [key, val] of Object.entries(v)) walk(val, (path ? path + ' · ' : '') + key.replace(/_/g, ' '));
+  };
+  walk(d, '');
+  return out;
 }
 
 /** POST /api/admin-ops/kyc/:id/decide { decision: APPROVED|DECLINED, note } - for in-app submissions. */

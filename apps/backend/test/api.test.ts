@@ -1369,5 +1369,10 @@ describe('admin KYC list shows every account', () => {
     expect(all.body.map((x: any) => x.user.id)).toEqual([p.user.id]);
     expect((await request(app).get('/api/admin-ops/kyc?status=none&q=' + encodeURIComponent(p.user.email)).set(t)).body).toEqual([]);
     expect((await request(app).get('/api/admin-ops/stats').set(t)).body.kycToReview).toBeGreaterThan(0);
+    // files stay visible after a decision, for in-app forms and Didit checks alike
+    const m = await prisma.kycVerification.create({ data: { userId: p.user.id, provider: 'manual', status: 'Approved', sessionId: 'man2-' + tag, decision: { form: { files: { idFront: 'https://x.test/uploads/kyc/a.jpg' } } } } as any });
+    expect((await request(app).get('/api/admin-ops/kyc/' + m.id).set(t)).body.files.idFront).toContain('kyc/a.jpg');
+    const d = await prisma.kycVerification.create({ data: { userId: p.user.id, provider: 'didit', status: 'Approved', sessionId: 'did-' + tag, decision: { id_verifications: [{ front_image: 'https://didit.test/f.jpg', full_name: 'X' }], liveness: { reference_image: 'https://didit.test/s.jpg' } } } as any });
+    expect(Object.values((await request(app).get('/api/admin-ops/kyc/' + d.id).set(t)).body.files).sort()).toEqual(['https://didit.test/f.jpg', 'https://didit.test/s.jpg']);
   });
 });
