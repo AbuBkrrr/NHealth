@@ -50,7 +50,7 @@ export function MarketingPage() {
   const [linkId, setLinkId] = useState('');
   const ov = useLoad<any>(`/admin-ops/marketing/overview?days=${days}${linkId ? '&linkId=' + linkId : ''}`, null);
   const links = useLoad<any[]>('/admin-ops/marketing/links', []);
-  const TABS: [string, string][] = [['overview', 'Overview'], ['opens', 'Recent opens'], ['links', 'Links, QR & share kit'], ['leads', 'Enquiries (Talk to our team)'], ['invites', 'Invites'], ['broadcast', 'Broadcast'], ['settings', 'Ads & page settings']];
+  const TABS: [string, string][] = [['overview', 'Overview'], ['devices', 'All devices'], ['opens', 'Recent opens'], ['links', 'Links, QR & share kit'], ['leads', 'Enquiries (Talk to our team)'], ['invites', 'Invites'], ['broadcast', 'Broadcast'], ['settings', 'Ads & page settings']];
   return (
     <div>
       <h1 className="page-title">Marketing</h1>
@@ -65,6 +65,7 @@ export function MarketingPage() {
       )}
       {ov.error && <div className="error-text">{ov.error}</div>}
       {tab === 'overview' && <Overview ov={ov.data} />}
+      {tab === 'devices' && <Devices />}
       {tab === 'opens' && <Opens ov={ov.data} />}
       {tab === 'links' && <Links links={links} />}
       {tab === 'leads' && <Leads ov={ov.data} reload={ov.reload} />}
@@ -126,6 +127,35 @@ function Overview({ ov }: { ov: any }) {
         <Bars title="Top referrers (users inviting users)" rows={ov.topReferrers.map((r: any) => ({ name: `${r.name} (${r.role || ''})`, n: r.referrals }))} />
       </div>
     </>
+  );
+}
+
+function Devices() {
+  const [days, setDays] = useState(30);
+  const [q, setQ] = useState('');
+  const d = useLoad<any>(`/admin-ops/marketing/devices?days=${days}&q=${encodeURIComponent(q)}`, null);
+  const x = d.data;
+  const where = (r: any) => [r.city, r.region, r.country].filter(Boolean).join(', ') || '—';
+  return (
+    <div className="card" style={{ overflowX: 'auto' }}>
+      <h3>Every device that visited the site</h3>
+      <p className="page-subtitle">One row per phone or computer, from any page (not only marketing links), once per browser session. Accounts appear when the person was signed in or signed up on that device. 📍 is exact only when the visitor allowed location; otherwise city-level from the network.</p>
+      <div className="toolbar">{[1, 7, 30, 90, 365].map((n) => <button key={n} className={n === days ? '' : 'outline'} onClick={() => setDays(n)}>{n === 1 ? 'Today' : n + ' days'}</button>)}<input placeholder="Search phone, city, source, account" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      {!x ? <div className="empty-state">Loading…</div> : <>
+        <p className="page-subtitle"><b>{x.total}</b> devices · {x.visits} visits · {x.byType.map(([k, n]: any) => `${k} ${n}`).join(' · ')} · {x.byOs.map(([k, n]: any) => `${k} ${n}`).join(' · ')} · {x.byCountry.map(([k, n]: any) => `${k} ${n}`).join(' · ')}</p>
+        <table><thead><tr><th>#</th><th>Last seen</th><th>Visits</th><th>Phone / browser</th><th>Opened in</th><th>Location</th><th>Language / timezone</th><th>Came from</th><th>Pages</th><th>Account</th><th>First seen</th></tr></thead>
+          <tbody>{x.devices.map((r: any) => (
+            <tr key={r.deviceKey}><td><b>{r.no}</b>{r.idSource === 'signature' && <span className="mk-sub" title="Matched by signature, not ID"> ~</span>}</td><td>{fmt(r.lastSeen)}</td><td>{r.visits}</td>
+              <td>{[r.model, r.os, r.browser].filter(Boolean).join(' · ') || '—'}<div className="mk-sub">{r.deviceType}{r.screen ? ' · ' + r.screen : ''}</div></td>
+              <td>{r.inApp || 'Browser'}</td>
+              <td>{where(r)}{r.lat != null && <div><a href={`https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=18/${r.lat}/${r.lng}`} target="_blank" rel="noreferrer">📍 {r.lat.toFixed(5)}, {r.lng.toFixed(5)}</a> <span className="mk-sub">±{Math.round(r.accuracyM ?? 0)} m</span></div>}</td>
+              <td>{r.language || '—'}<div className="mk-sub">{r.timezone}</div></td><td>{r.sources.join(', ')}</td><td className="mk-sub">{r.pages.join(', ') || '—'}</td>
+              <td>{r.accounts.length ? r.accounts.map((a: any) => <div key={a.id}><Link to={'/users?q=' + encodeURIComponent(a.email)}>{a.name}</Link> <span className="mk-sub">{a.role}</span></div>) : <span className="mk-sub">Not signed in</span>}</td>
+              <td>{fmt(r.firstSeen)}</td></tr>
+          ))}</tbody></table>
+        {!x.devices.length && <div className="empty-state">No visits in this period yet. New visits appear after this update is live.</div>}
+      </>}
+    </div>
   );
 }
 

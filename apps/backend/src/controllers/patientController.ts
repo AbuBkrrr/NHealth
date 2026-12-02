@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { drName } from '../services/professions';
 import { isSupportService, GRADUATE_LIMIT, SUPPORT_SERVICES } from '../services/nurseServices';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
@@ -241,7 +242,7 @@ export async function getPrescriptionPdf(req: Request, res: Response) {
 
   const h = await startDocument('Prescription', `Issued ${prescription.issuedAt.toLocaleDateString()}`);
   drawField(h, 'Patient', prescription.patient.user.name);
-  drawField(h, 'Prescribed by', `Dr. ${prescription.doctor.user.name}`);
+  drawField(h, 'Prescribed by', drName(prescription.doctor.user.name, prescription.doctor.profession));
   drawTable(
     h,
     meds.map((m) => ({ name: m.name, qty: m.dosage, amount: `${m.frequency}, ${m.durationDays}d` })),

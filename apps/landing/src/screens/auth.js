@@ -3,7 +3,7 @@ import { state } from '../lib/store.js';
 import { esc, $, $$, toast, toastErr, field, readForm, formModal, modal, logo } from '../lib/ui.js';
 import { startSession } from '../main.js';
 import { signupAttribution, adEvent } from '../lib/marketing.js';
-import { SPECIALTIES, PROVIDER_ROLES, INSTITUTION_TYPES, COUNTRIES, NG_STATES } from './data.js';
+import { SPECIALTIES, PROFESSIONS, PROVIDER_ROLES, INSTITUTION_TYPES, COUNTRIES, NG_STATES } from './data.js';
 
 // Accounts that can find and claim their facility in the national directory at sign-up.
 const FINDABLE = {
@@ -38,7 +38,10 @@ export function authScreen(el, _params = {}, query = {}) {
       return;
     }
     const provider = s.side === 'PROVIDER';
-    const role = provider ? s.role : 'PATIENT';
+    // allied health specialists (dentists, optometrists, physios…) sign up on the doctor profile with their own profession
+    const allied = provider && s.role === 'SPECIALIST';
+    const role = provider ? (allied ? 'DOCTOR' : s.role) : 'PATIENT';
+    const prof = PROFESSIONS.find((x) => x[0] === s.profession) || PROFESSIONS[0];
     const isInst = role === 'INSTITUTION';
     const login = s.mode === 'login';
     const country = guessCountry();
@@ -73,10 +76,11 @@ export function authScreen(el, _params = {}, query = {}) {
           ${field({ name: 'email', label: 'Email', type: 'email', required: true, autocomplete: 'email' })}
           ${field({ name: 'phone', label: 'Phone', type: 'tel', autocomplete: 'tel', required: provider, placeholder: '+234 801 234 5678' })}
           ${provider ? `
-            ${field({ name: 'specialty', label: role === 'AMBULANCE' ? 'Service level' : role === 'PHARMACY' || role === 'LAB' ? 'Category' : 'Specialty', type: 'select', options: SPECIALTIES[role], required: true })}
+            ${allied ? `<div class="form-group"><label>Profession</label><select id="prof">${PROFESSIONS.map(([k, l, b]) => `<option value="${k}" ${k === prof[0] ? 'selected' : ''}>${l} (${b})</option>`).join('')}</select></div>` : ''}
+            ${field({ name: 'specialty', label: role === 'AMBULANCE' ? 'Service level' : role === 'PHARMACY' || role === 'LAB' ? 'Category' : 'Specialty', type: 'select', options: allied ? prof[3] : SPECIALTIES[role], required: true })}
             ${role === 'NURSE' ? `<label class="check mt8"><input type="checkbox" id="grad" ${s.graduate ? 'checked' : ''}> <span>Fresh graduate? <b>I&#39;m awaiting my NMCN licence</b>. I will offer non-clinical health support only (caregiving, vitals checks, health education, first aid training).</span></label>
             ${s.graduate ? field({ name: 'school', label: 'School of nursing / university', required: true }) + field({ name: 'graduationYear', label: 'Year of graduation', type: 'number', required: true, min: 2000, max: 2100 }) + '<p class="small muted">You will upload your CV and nursing certificate (or statement of result) for verification. Until your licence is verified you cannot offer injections, wound dressing, IV or medication.</p>' : ''}` : ''}
-            ${role === 'NURSE' && s.graduate ? '' : field({ name: 'licenseNumber', label: role === 'AMBULANCE' ? 'Operating licence number' : 'Licence / Registration number', required: true, hint: 'e.g. MDCN, PCN, MLSCN or NMCN number - checked before you can serve patients' })}
+            ${role === 'NURSE' && s.graduate ? '' : field({ name: 'licenseNumber', label: role === 'AMBULANCE' ? 'Operating licence number' : 'Licence / Registration number', required: true, hint: allied ? `Your ${prof[2]} registration number - checked with the board before you can serve patients` : 'e.g. MDCN, PCN, MLSCN or NMCN number - checked before you can serve patients' })}
             ${role === 'AMBULANCE' ? field({ name: 'vehicleNumber', label: 'Vehicle plate number', required: true }) : ''}
             ${role === 'PHARMACY' || role === 'LAB' ? field({ name: 'address', label: 'Address', required: true }) : ''}
           ` : ''}
@@ -92,16 +96,18 @@ export function authScreen(el, _params = {}, query = {}) {
       ${state.config?.googleClientId && (!provider || login) ? `<div class="divider">or</div><div id="gsi" class="center"></div>` : ''}
       <p class="muted center mt12 small">🔒 Your data is encrypted in transit and never sold.</p>
     </div>`;
-    wire(role, login);
+    wire(role, login, allied, prof);
   };
 
-  const wire = (role, login) => {
+  const wire = (role, login, allied, prof) => {
     $('#change', el).onclick = () => { s.side = null; draw(); };
     $$('[data-mode]', el).forEach((c) => (c.onclick = () => { s.mode = c.dataset.mode; draw(); }));
     const pr = $('#prov-role', el);
     if (pr) pr.onchange = () => { s.role = pr.value; s.graduate = false; draw(); };
     const gr = $('#grad', el);
     if (gr) gr.onchange = () => { s.graduate = gr.checked; draw(); };
+    const pf = $('#prof', el);
+    if (pf) pf.onchange = () => { s.profession = pf.value; draw(); };
     $('[data-terms]', el)?.addEventListener('click', (e) => { e.preventDefault(); legal('terms'); });
     $('[data-privacy]', el)?.addEventListener('click', (e) => { e.preventDefault(); legal('privacy'); });
     $('#forgot', el)?.addEventListener('click', forgot);
@@ -153,7 +159,7 @@ export function authScreen(el, _params = {}, query = {}) {
         const c = COUNTRIES.find((x) => x[0] === v.country) || COUNTRIES[0];
         const profile = role === 'INSTITUTION'
           ? { name: v.instName, type: v.instType, licenseNumber: v.licenseNumber, email: v.email, phone: v.phone, address: v.address, state: v.state, country: v.country }
-          : { specialty: v.specialty, licenseNumber: v.licenseNumber, graduate: role === 'NURSE' && !!s.graduate, school: v.school, graduationYear: v.graduationYear, vehicleNumber: v.vehicleNumber, address: v.address, pharmacyName: role === 'PHARMACY' ? v.name : undefined, labName: role === 'LAB' ? v.name : undefined, operatorName: role === 'AMBULANCE' ? v.name : undefined };
+          : { specialty: v.specialty, profession: allied ? prof[0] : undefined, licenseNumber: v.licenseNumber, graduate: role === 'NURSE' && !!s.graduate, school: v.school, graduationYear: v.graduationYear, vehicleNumber: v.vehicleNumber, address: v.address, pharmacyName: role === 'PHARMACY' ? v.name : undefined, labName: role === 'LAB' ? v.name : undefined, operatorName: role === 'AMBULANCE' ? v.name : undefined };
         if (role !== 'PATIENT' && !profile.licenseNumber && !profile.graduate) throw new Error('Licence number is required');
         const consents = await consentSteps({ data: true, provider: role !== 'PATIENT', pharmacy: role === 'PHARMACY', pharmacyName: role === 'PHARMACY' ? v.name : '' });
         const r = await post('/auth/register', {

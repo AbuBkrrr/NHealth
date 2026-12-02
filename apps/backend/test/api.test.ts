@@ -596,7 +596,15 @@ describe('identity form, role changes, blood banks and medicines', () => {
 
     // KYC form: all details and documents required; NIN has 11 digits; then an admin approves
     expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ fullName: 'Ada Obi' })).status).toBe(400);
-    const form = { fullName: 'Ada Obi', dateOfBirth: '1990-04-02', address: '12 Marina', state: 'Lagos', idType: 'NIN', idNumber: '1234', idFront: 'https://f.test/a.jpg', selfie: 'https://f.test/b.jpg', proofOfAddress: 'https://f.test/c.pdf' };
+    const PNG1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const ref = async () => (await request(app).post('/api/uploads').set(auth(pat.token)).send({ dataUri: PNG1, folder: 'kyc' })).body.ref;
+    // a raw link, or someone else's reference, is refused
+    const other = await register('PATIENT');
+    const foreign = (await request(app).post('/api/uploads').set(auth(other.token)).send({ dataUri: PNG1, folder: 'kyc' })).body.ref;
+    const base = { fullName: 'Ada Obi', dateOfBirth: '1990-04-02', address: '12 Marina', state: 'Lagos', idType: 'NIN', idNumber: '12345678901' };
+    expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...base, idFront: 'https://f.test/a.jpg', selfie: await ref(), proofOfAddress: await ref() })).status).toBe(400);
+    expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...base, idFront: foreign, selfie: await ref(), proofOfAddress: await ref() })).status).toBe(400);
+    const form = { ...base, idNumber: '1234', idFront: await ref(), selfie: await ref(), proofOfAddress: await ref() };
     expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send(form)).status).toBe(400);
     const future = await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...form, idNumber: '12345678901', dateOfBirth: '2999-11-30' });
     expect(future.status).toBe(400); expect(future.body.error || future.body.message).toMatch(/future/);
@@ -606,7 +614,7 @@ describe('identity form, role changes, blood banks and medicines', () => {
     expect(sub.body.status).toBe('IN_REVIEW');
     expect((await prisma.user.findUnique({ where: { id: pat.user.id } }))!.kycStatus).toBe('IN_REVIEW');
     const d = await request(app).get('/api/admin-ops/kyc/' + sub.body.id).set(auth(t2));
-    expect(d.body.form).toMatchObject({ fullName: 'Ada Obi', idNumber: '12345678901', files: { idFront: 'https://f.test/a.jpg' } });
+    expect(d.body.form).toMatchObject({ fullName: 'Ada Obi', idNumber: '12345678901', files: { idFront: expect.stringMatching(/\/api\/files\/kyc\/.+\?e=/) } }); // the admin gets a working signed link
     expect((await request(app).post(`/api/admin-ops/kyc/${sub.body.id}/decide`).set(auth(t2)).send({ decision: 'APPROVED' })).status).toBe(200);
     expect((await prisma.user.findUnique({ where: { id: pat.user.id } }))!.kycStatus).toBe('APPROVED');
     // Details given for the identity check fill the profile (no typing them twice)
@@ -1168,9 +1176,14 @@ describe('security hardening', () => {
 
   it('serves identity and health files only through short-lived signed links', async () => {
     const p = await register('PATIENT');
-    const up = await request(app).post('/api/uploads').set(auth(p.token)).send({ dataUri: PNG, folder: 'kyc' });
+    // identity uploads come back as a reference only: the person cannot open their ID or selfie again
+    const idUp = await request(app).post('/api/uploads').set(auth(p.token)).send({ dataUri: PNG, folder: 'kyc' });
+    expect(idUp.status).toBe(201);
+    expect(idUp.body.url).toBeUndefined();
+    expect(JSON.stringify(idUp.body)).not.toMatch(/uploads|api\/files/);
+    const up = await request(app).post('/api/uploads').set(auth(p.token)).send({ dataUri: PNG, folder: 'health' });
     expect(up.status).toBe(201);
-    expect(up.body.url).toMatch(/\/api\/files\/kyc\/.+\?e=\d+&s=/);
+    expect(up.body.url).toMatch(/\/api\/files\/health\/.+\?e=\d+&s=/);
     const signed = pathOf(up.body.url);
     const raw = '/uploads/' + signed.split('/api/files/')[1].split('?')[0];
     expect((await request(app).get(raw)).status).toBe(404);                       // the old public address is closed
@@ -1322,5 +1335,76 @@ describe('graduate nurses awaiting their licence', () => {
     await prisma.providerDocument.create({ data: { userId: r.body.user.id, type: 'LICENSE', title: 'NMCN licence', fileUrl: '/uploads/documents/x.pdf' } });
     expect((await request(app).post(`/api/admin-ops/nurses/${r.body.user.id}/upgrade`).set(t).send({ licenseNumber: 'NMCN-123' })).status).toBe(200);
     expect(await prisma.nurseProfile.findUnique({ where: { userId: r.body.user.id } })).toMatchObject({ tier: 'LICENSED', licenseNumber: 'NMCN-123' });
+  });
+});
+
+describe('allied health specialists', () => {
+  it('sign up as e.g. an optometrist, show without "Dr.", appear under Specialists and cannot issue medicine prescriptions unless allowed', async () => {
+    const tag = uniq();
+    const reg = (profession: string, specialty: string) => request(app).post('/api/auth/register').send({ email: `${profession.toLowerCase()}-${tag}@test.ng`, password: 'Clinic-Pass-2026', name: `${profession} ${tag}`, role: 'DOCTOR',
+      acceptTerms: true, dataConsent: true, providerTerms: true, profile: { profession, specialty, licenseNumber: 'REG-' + tag } });
+    const physio = await reg('PHYSIOTHERAPIST', 'Sports injury');
+    expect(physio.status).toBe(201);
+    expect(await prisma.doctorProfile.findUnique({ where: { userId: physio.body.user.id } })).toMatchObject({ profession: 'PHYSIOTHERAPIST' });
+    const odd = await reg('WIZARD', 'Magic');
+    expect((await prisma.doctorProfile.findUnique({ where: { userId: odd.body.user.id } }))!.profession).toBe('DOCTOR');
+    await prisma.user.updateMany({ where: { id: { in: [physio.body.user.id, odd.body.user.id] } }, data: { verificationStatus: 'VERIFIED' } });
+    const pat = await register('PATIENT');
+    const allied = await request(app).get('/api/directory?type=DOCTOR&profession=ALLIED&q=' + tag).set(auth(pat.token));
+    expect(allied.body.map((x: any) => x.userId)).toEqual([physio.body.user.id]);
+    expect(allied.body[0]).toMatchObject({ profession: 'PHYSIOTHERAPIST', professionLabel: 'Physiotherapist', title: 'Physiotherapist · Sports injury' });
+    const docs = await request(app).get('/api/directory?type=DOCTOR&profession=DOCTOR&q=' + tag).set(auth(pat.token));
+    expect(docs.body.map((x: any) => x.userId)).toEqual([odd.body.user.id]);
+    const { drName, canPrescribe } = await import('../src/services/professions');
+    expect([drName('Ada', 'OPTOMETRIST'), drName('Ada', 'DENTIST'), drName('Ada', null)]).toEqual(['Ada', 'Dr. Ada', 'Dr. Ada']);
+    expect([canPrescribe('PHYSIOTHERAPIST'), canPrescribe('OPTOMETRIST'), canPrescribe('DOCTOR')]).toEqual([false, true, true]);
+    process.env.REQUIRE_PROVIDER_VERIFICATION = '0';
+    const rx = await request(app).post('/api/doctor/prescriptions').set(auth(physio.body.token)).send({ patientId: pat.user?.patientProfile?.id || 'x', medications: [{ name: 'Ibuprofen', dosage: '400mg', frequency: 'tds', duration: '5 days' }] });
+    expect(rx.status).toBe(403);
+    const cfg = await request(app).get('/api/config');
+    expect(cfg.body.professions.find((p: any) => p.key === 'OPTOMETRIST').board).toMatch(/ODORBN/);
+  });
+});
+
+describe('admin KYC list shows every account', () => {
+  it('lists submitted checks by default and users with no submission under status=none', async () => {
+    const tag = uniq();
+    const p = await register('PATIENT');
+    const admin = await prisma.user.create({ data: { email: `kadm-${tag}@test.io`, name: 'A', passwordHash: 'x', role: 'ADMIN' } });
+    const { signToken } = await import('@nhealth/shared-utils');
+    const t = { Authorization: 'Bearer ' + signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: false, tv: 0 } as any, process.env.JWT_SECRET!, '1h') };
+    const none = await request(app).get('/api/admin-ops/kyc?status=none&q=' + encodeURIComponent(p.user.email)).set(t);
+    expect(none.status).toBe(200);
+    expect(none.body.map((x: any) => x.user.id)).toContain(p.user.id);
+    expect(none.body[0].status).toBe('Not submitted');
+    await prisma.kycVerification.create({ data: { userId: p.user.id, provider: 'manual', status: 'In Review', sessionId: 'man-' + tag } as any });
+    const all = await request(app).get('/api/admin-ops/kyc?status=&q=' + encodeURIComponent(p.user.email)).set(t);
+    expect(all.body.map((x: any) => x.user.id)).toEqual([p.user.id]);
+    expect((await request(app).get('/api/admin-ops/kyc?status=none&q=' + encodeURIComponent(p.user.email)).set(t)).body).toEqual([]);
+    expect((await request(app).get('/api/admin-ops/stats').set(t)).body.kycToReview).toBeGreaterThan(0);
+    // files stay visible after a decision, for in-app forms and Didit checks alike
+    const m = await prisma.kycVerification.create({ data: { userId: p.user.id, provider: 'manual', status: 'Approved', sessionId: 'man2-' + tag, decision: { form: { files: { idFront: 'https://x.test/uploads/kyc/a.jpg' } } } } as any });
+    expect((await request(app).get('/api/admin-ops/kyc/' + m.id).set(t)).body.files.idFront).toContain('kyc/a.jpg');
+    const d = await prisma.kycVerification.create({ data: { userId: p.user.id, provider: 'didit', status: 'Approved', sessionId: 'did-' + tag, decision: { id_verifications: [{ front_image: 'https://didit.test/f.jpg', full_name: 'X' }], liveness: { reference_image: 'https://didit.test/s.jpg' } } } as any });
+    expect(Object.values((await request(app).get('/api/admin-ops/kyc/' + d.id).set(t)).body.files).sort()).toEqual(['https://didit.test/f.jpg', 'https://didit.test/s.jpg']);
+  });
+});
+
+describe('marketing: every device that visited the site', () => {
+  it('logs site visits (with the signed-in account) and lists one row per device', async () => {
+    const tag = uniq();
+    const p = await register('PATIENT');
+    const dev = 'dev-' + tag + '-abcdefgh';
+    const ua = 'Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36';
+    expect((await request(app).post('/api/mkt/open').set('User-Agent', ua).send({ deviceId: dev, path: '/home', language: 'en-NG', timezone: 'Africa/Lagos', screen: '412x915' })).status).toBe(200);
+    expect((await request(app).post('/api/mkt/open').set('User-Agent', ua).set(auth(p.token)).send({ deviceId: dev, path: '/patient/home' })).status).toBe(200);
+    const sa = await prisma.user.create({ data: { email: `sa-${tag}@test.io`, name: 'S', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const { signToken } = await import('@nhealth/shared-utils');
+    const t = { Authorization: 'Bearer ' + signToken({ userId: sa.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h') };
+    const r = await request(app).get('/api/admin-ops/marketing/devices?days=1&q=' + encodeURIComponent(p.user.email)).set(t);
+    expect(r.status).toBe(200);
+    const row = r.body.devices.find((d: any) => d.accounts.some((a: any) => a.id === p.user.id));
+    expect(row).toMatchObject({ visits: 2, os: expect.stringMatching(/Android/), language: 'en-NG' });
+    expect(row.pages.sort()).toEqual(['/home', '/patient/home']);
   });
 });

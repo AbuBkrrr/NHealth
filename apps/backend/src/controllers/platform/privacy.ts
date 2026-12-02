@@ -51,7 +51,8 @@ export async function myAccessLog(req: Request, res: Response) {
 
 // ---------- Provider verification documents ----------
 export async function listMyDocuments(req: Request, res: Response) {
-  res.json(await prisma.providerDocument.findMany({ where: { userId: uid(req) }, orderBy: { createdAt: 'desc' } }));
+  // status only: the files themselves are seen by the verification team, not shown back to the person
+  res.json((await prisma.providerDocument.findMany({ where: { userId: uid(req) }, orderBy: { createdAt: 'desc' } })).map(({ fileUrl, fileId, ...d }) => d));
 }
 /** POST /api/verification/documents { type, title, dataUri | fileUrl, expiresAt } */
 export async function uploadProviderDocument(req: Request, res: Response) {
@@ -63,5 +64,6 @@ export async function uploadProviderDocument(req: Request, res: Response) {
   await prisma.user.updateMany({ where: { id: uid(req), verificationStatus: { in: ['UNVERIFIED', 'REJECTED'] } }, data: { verificationStatus: 'PENDING' } });
   const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
   await Promise.all(admins.map((a) => notify(a.id, 'kyc', 'Provider document to review', `${type} uploaded for verification.`, { push: false, data: { userId: uid(req) } })));
-  res.status(201).json(d);
+  const { fileUrl: _u, fileId: _f, ...safe } = d;
+  res.status(201).json(safe);
 }

@@ -76,3 +76,20 @@ export function servePrivateFile(req: Request, res: Response) {
   res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
   res.sendFile(file);
 }
+
+/**
+ * Identity uploads (ID, selfie, proof of address) are handed back to the uploader as an opaque reference, never a
+ * viewable link: once sent, only N-Health's verification team can open them. The reference is only accepted
+ * back from the same account.
+ */
+export function sealUploadRef(url: string, userId: string) {
+  const body = Buffer.from(JSON.stringify({ u: url, o: userId })).toString('base64url');
+  return 'ref.' + body + '.' + crypto.createHmac('sha256', key()).update('ref|' + body).digest('base64url');
+}
+export function openUploadRef(ref: string, userId: string): string | null {
+  const m = /^ref\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(String(ref || ''));
+  if (!m) return null;
+  const want = crypto.createHmac('sha256', key()).update('ref|' + m[1]).digest('base64url');
+  if (want.length !== m[2].length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(m[2]))) return null;
+  try { const v = JSON.parse(Buffer.from(m[1], 'base64url').toString()); return v.o === userId && typeof v.u === 'string' ? v.u : null; } catch { return null; }
+}

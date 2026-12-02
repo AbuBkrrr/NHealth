@@ -1,5 +1,6 @@
 import { attributeSignup } from '../services/marketing';
 import { Request, Response } from 'express';
+import { professionOf } from '../services/professions';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { env } from '../config/env';
@@ -115,6 +116,7 @@ export async function createRoleProfile(userId: string, role: Role, profile: Rec
         data: {
           userId,
           specialty: profile.specialty ?? 'General Practice',
+          profession: professionOf(profile.profession),
           licenseNumber: profile.licenseNumber ?? '',
           hospital: profile.hospital,
           bio: profile.bio,

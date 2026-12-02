@@ -1,3 +1,4 @@
+import { drName } from './professions';
 // "Help someone pay for care": a person offers some of their reward coins towards another person's care.
 // The coins NEVER enter the recipient's balance (that would make coins transferable stored value, which needs a CBN
 // licence). The recipient applies the offer to one of their own unpaid bills; the provider is paid for that part by
@@ -96,7 +97,7 @@ export async function billsForOffer(userId: string) {
     prisma.nurseRequest.findMany({ where: { patientId: p.id, nurseId: { not: null }, status: 'ACCEPTED' }, include: { nurse: { include: { user: { select: { name: true } } } } }, take: 20 }),
   ]);
   const list = [
-    ...appts.map((a) => ({ payableType: 'APPOINTMENT', payableId: a.id, title: 'Appointment with Dr. ' + a.doctor.user.name, total: Number(a.fee) ? Number(a.fee) + Number(a.serviceFee) : Number(a.doctor.consultationFee) })),
+    ...appts.map((a) => ({ payableType: 'APPOINTMENT', payableId: a.id, title: 'Appointment with ' + drName(a.doctor.user.name, a.doctor.profession), total: Number(a.fee) ? Number(a.fee) + Number(a.serviceFee) : Number(a.doctor.consultationFee) })),
     ...orders.map((o) => ({ payableType: 'PHARMACY_ORDER', payableId: o.id, title: 'Order from ' + (o.pharmacy.pharmacyName || 'pharmacy'), total: Number(o.total) })),
     ...tests.map((t) => ({ payableType: 'LAB_TEST', payableId: t.id, title: t.testType + ' at ' + (t.lab.labName || 'diagnostic center'), total: Number(t.fee) })),
     ...nurse.map((n) => ({ payableType: 'NURSE_REQUEST', payableId: n.id, title: 'Home care by ' + (n.nurse?.user.name || 'nurse'), total: Number(n.fee) || Number(n.nurse?.hourlyRate || 0) * (n.durationHours || 1) })),

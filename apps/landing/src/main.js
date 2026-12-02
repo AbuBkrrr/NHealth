@@ -177,6 +177,9 @@ const DEFAULT_CONFIG = { gateways: [], currencies: ['NGN'], rates: { NGN: 1 }, e
     // Invite links: https://www.<domain>/?ref=CODE -> sign-up with the friend's code filled in
     // Members' invite links are tracked in Marketing (opens, devices, shares, sign-ups).
     if (q.get('ref')) import('./lib/marketing.js').then((m) => m.trackOpen('inv-' + q.get('ref').toUpperCase().slice(0, 20))).catch(() => null);
+    // Every other visit: log the device once per browser session (Marketing > Devices), after the page is up so it never slows a 2G load.
+    else if (!pM) setTimeout(() => { try { if (sessionStorage.getItem('nh_seen')) return; sessionStorage.setItem('nh_seen', '1'); } catch { /* */ }
+      import('./lib/marketing.js').then((m) => m.trackOpen(null, (location.hash || '#/').split('?')[0].slice(1, 80))).catch(() => null); }, 4000);
     if (q.get('ref') && !pM) { try { localStorage.setItem('nh_ref', q.get('ref').toUpperCase().slice(0, 20)); } catch { /* */ } history.replaceState(null, '', location.pathname + (state.user ? '' : '#/auth?mode=register')); }
     if (q.get('paid')) { sessionStorage.setItem('nh_paid', q.get('paid')); history.replaceState(null, '', location.pathname + '#/patient/appointments'); }
     if (q.get('settle')) { sessionStorage.setItem('nh_settle', q.get('settle')); history.replaceState(null, '', location.pathname + '#/provider/earnings'); }

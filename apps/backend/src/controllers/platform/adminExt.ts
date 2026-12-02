@@ -1,10 +1,12 @@
 import { syncProfileFromKyc } from '../kycController';
 import { Request, Response } from 'express';
+import { professionOf, PROFESSIONS } from '../../services/professions';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../utils/ApiError';
 import { notify } from '../../services/notify';
 import { invalidateUserState } from '../../middleware/auth';
 import { str, num, uid } from './util';
+import { DIDIT_CONFIGURED, getDecision } from '../../services/didit';
 import { missingProviderDocs } from '../../services/providerDocs';
 
 const audit = (req: Request, action: string, targetType: string, targetId: string, detail?: string) =>
@@ -20,7 +22,7 @@ export async function verificationQueue(req: Request, res: Response) {
     orderBy: { createdAt: 'asc' }, take: 1000,
     select: { id: true, name: true, email: true, phone: true, role: true, kycStatus: true, verificationStatus: true, verificationNote: true, createdAt: true, country: true,
       providerDocuments: true, kycVerifications: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, documentType: true, documentCountry: true, fullName: true, dateOfBirth: true } },
-      doctorProfile: { select: { licenseNumber: true, specialty: true, hospital: true } }, nurseProfile: { select: { licenseNumber: true, specialty: true, tier: true, school: true, graduationYear: true } },
+      doctorProfile: { select: { licenseNumber: true, specialty: true, hospital: true, profession: true } }, nurseProfile: { select: { licenseNumber: true, specialty: true, tier: true, school: true, graduationYear: true } },
       pharmacyProfile: { select: { licenseNumber: true, pharmacyName: true, address: true } }, labProfile: { select: { licenseNumber: true, labName: true, address: true } },
       ambulanceProfile: { select: { licenseNumber: true, vehicleNumber: true } }, institutionProfile: { select: { licenseNumber: true, name: true, type: true, address: true } } },
   });
@@ -28,7 +30,7 @@ export async function verificationQueue(req: Request, res: Response) {
   const listings = await prisma.facilityListing.findMany({ where: { claimedByUserId: { in: users.map((u) => u.id) } }, select: { claimedByUserId: true, name: true, category: true, state: true, lga: true, address: true, nhfrCode: true, source: true } });
   // When each provider was last asked for missing information (Contact button).
   const contacts = await prisma.adminAuditLog.findMany({ where: { action: 'PROVIDER_CONTACTED', targetId: { in: users.map((u) => u.id) } }, orderBy: { createdAt: 'desc' }, select: { targetId: true, createdAt: true } });
-  res.json(users.map((u) => ({ ...u, missingDocuments: missingProviderDocs(u.providerDocuments, u.nurseProfile?.tier === 'GRADUATE'), claimedListing: listings.find((l) => l.claimedByUserId === u.id) || null,
+  res.json(users.map((u) => ({ ...u, ...(u.doctorProfile ? { professionLabel: PROFESSIONS[professionOf(u.doctorProfile.profession)].label, licensingBoard: PROFESSIONS[professionOf(u.doctorProfile.profession)].board } : {}), missingDocuments: missingProviderDocs(u.providerDocuments, u.nurseProfile?.tier === 'GRADUATE'), claimedListing: listings.find((l) => l.claimedByUserId === u.id) || null,
     lastContactedAt: contacts.find((c) => c.targetId === u.id)?.createdAt || null })));
 }
 
@@ -83,12 +85,20 @@ export async function decideCampaign(req: Request, res: Response) {
   res.json(c);
 }
 export async function kycList(req: Request, res: Response) {
-  res.json(await prisma.kycVerification.findMany({ orderBy: { createdAt: 'desc' }, take: 200, where: req.query.status ? { status: String(req.query.status) } : {},
+  const q = req.query.q ? String(req.query.q).slice(0, 80) : '';
+  const userQ = q ? { OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { email: { contains: q, mode: 'insensitive' as const } }] } : {};
+  // ?status=none: every account (patients included) that has not submitted an identity check yet
+  if (req.query.status === 'none') {
+    const users = await prisma.user.findMany({ where: { deletedAt: null, role: { not: 'ADMIN' }, kycVerifications: { none: {} }, ...userQ }, orderBy: { createdAt: 'desc' }, take: 1000,
+      select: { id: true, name: true, email: true, role: true, createdAt: true, kycStatus: true } });
+    return res.json(users.map((u) => ({ id: 'user-' + u.id, provider: null, status: 'Not submitted', createdAt: u.createdAt, user: { id: u.id, name: u.name, email: u.email, role: u.role } })));
+  }
+  res.json(await prisma.kycVerification.findMany({ orderBy: { createdAt: 'desc' }, take: 1000, where: { ...(req.query.status ? { status: String(req.query.status) } : {}), ...(q ? { user: userQ } : {}) },
     select: { id: true, provider: true, status: true, purpose: true, documentType: true, documentCountry: true, fullName: true, createdAt: true, user: { select: { id: true, name: true, email: true, role: true } } } }));
 }
 export async function platformStats(_req: Request, res: Response) {
   const since = new Date(Date.now() - 30 * 86400_000);
-  const [users, byRole, appts, orders, emerg, topups, coinsOut, pendingVerif, pendingCampaigns, openTickets, unverifiedEmails] = await Promise.all([
+  const [users, byRole, appts, orders, emerg, topups, coinsOut, pendingVerif, pendingCampaigns, openTickets, unverifiedEmails, kycToReview] = await Promise.all([
     prisma.user.count({ where: { deletedAt: null } }),
     prisma.user.groupBy({ by: ['role'], _count: true, where: { deletedAt: null } }),
     prisma.appointment.count({ where: { createdAt: { gte: since } } }),
@@ -100,9 +110,10 @@ export async function platformStats(_req: Request, res: Response) {
     prisma.donationCampaign.count({ where: { status: 'PENDING_REVIEW' } }),
     prisma.supportTicket.count({ where: { status: 'open' } }),
     prisma.user.count({ where: { emailVerifiedAt: null, isActive: true, deletedAt: null, role: { not: 'ADMIN' } } }),
+    prisma.kycVerification.count({ where: { status: 'In Review' } }),
   ]);
   res.json({ users, byRole: Object.fromEntries(byRole.map((r) => [r.role, r._count])), last30: { appointments: appts, orders, emergencies: emerg, topups: Number(topups._sum.amount || 0), topupCount: topups._count },
-    outstandingCoins: Number(coinsOut._sum.balance || 0), pendingVerifications: pendingVerif, pendingCampaigns, openTickets, unverifiedEmails });
+    outstandingCoins: Number(coinsOut._sum.balance || 0), pendingVerifications: pendingVerif, pendingCampaigns, openTickets, unverifiedEmails, kycToReview });
 }
 /** Provider payouts owed: confirmed coin payments to providers (settled to their bank account off-platform). */
 export async function payoutsOwed(_req: Request, res: Response) {
@@ -149,7 +160,23 @@ export async function replyTicket(req: Request, res: Response) {
 export async function kycDetail(req: Request, res: Response) {
   const k = await prisma.kycVerification.findUnique({ where: { id: req.params.id }, include: { user: { select: { id: true, name: true, email: true, phone: true, role: true, kycStatus: true, createdAt: true } } } });
   if (!k) throw ApiError.notFound('Verification not found');
-  res.json({ ...k, form: k.provider === 'manual' ? (k.decision as any)?.form || null : null, decision: k.provider === 'manual' ? undefined : k.decision });
+  // Didit photo links expire, so fetch the decision again for fresh ones (falls back to the stored copy)
+  let decision: any = k.decision;
+  if (k.provider !== 'manual' && k.sessionId && DIDIT_CONFIGURED()) decision = (await getDecision(k.sessionId).catch(() => null)) || decision;
+  res.json({ ...k, form: k.provider === 'manual' ? (k.decision as any)?.form || null : null, decision: k.provider === 'manual' ? undefined : decision,
+    files: k.provider === 'manual' ? (k.decision as any)?.form?.files || {} : diditImages(decision) });
+}
+/** Every image/video link in a Didit decision (ID front/back, portrait, selfie, liveness, face match), labelled. */
+function diditImages(d: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (v: any, path: string) => {
+    if (!v || Object.keys(out).length > 30) return;
+    if (typeof v === 'string') { if (/^https?:\/\//.test(v) && /image|video|selfie|portrait|front|back|reference|source|target/i.test(path)) out[path] = v; return; }
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, path + (v.length > 1 ? ' ' + (i + 1) : '')));
+    if (typeof v === 'object') for (const [key, val] of Object.entries(v)) walk(val, (path ? path + ' · ' : '') + key.replace(/_/g, ' '));
+  };
+  walk(d, '');
+  return out;
 }
 
 /** POST /api/admin-ops/kyc/:id/decide { decision: APPROVED|DECLINED, note } - for in-app submissions. */

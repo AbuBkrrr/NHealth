@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { StatTile } from '../components/StatTile';
 
 /** Small hook: load a list from the API and expose reload + error. */
@@ -71,7 +71,7 @@ export function OpsDashboardPage() {
   if (!s) return <div className="empty-state">Loading…</div>;
   // [label, value, where the admin acts on it, link hint]
   const tiles: [string, string | number, string, string][] = [
-    ['Users', s.users, '/users', 'See accounts'], ['Pending verifications', s.pendingVerifications, '/verifications', 'Review'],
+    ['Users', s.users, '/users', 'See accounts'], ['Pending verifications', s.pendingVerifications, '/verifications', 'Review'], ['Identity (KYC) to review', s.kycToReview ?? 0, '/kyc', 'Review IDs'],
     ['Campaigns to review', s.pendingCampaigns, '/campaigns', 'Review'], ['Open tickets', s.openTickets, '/tickets', 'Reply'],
     ['Emails not verified', s.unverifiedEmails ?? 0, '/users?verified=no', 'Send reminders'],
     ['Appointments (30d)', s.last30.appointments, '/activity?kind=appointments', 'View'], ['Orders (30d)', s.last30.orders, '/activity?kind=orders', 'View'],
@@ -122,6 +122,7 @@ export function VerificationsPage() {
                 <h3 style={{ margin: 0 }}>{u.name} <span className="badge badge-role">{u.role}</span></h3>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{u.email} · {u.phone || 'no phone'} · {u.country} · joined {fmt(u.createdAt)}</div>
                 {u.nurseProfile?.tier === 'GRADUATE' && <div style={{ marginTop: 6, fontSize: 13 }}><span className="badge badge-role">🎓 Graduate · licence pending</span> {u.nurseProfile.school || ''}{u.nurseProfile.graduationYear ? ` (${u.nurseProfile.graduationYear})` : ''} • check the CV and certificate • non-clinical support only</div>}
+                {u.licensingBoard && <div style={{ marginTop: 6, fontSize: 13 }}><span className="badge badge-role">{u.professionLabel}</span> Check licence with <b>{u.licensingBoard}</b></div>}
                 <div style={{ marginTop: 6, fontSize: 13 }}>Licence: <b>{prof.licenseNumber || '—'}</b> {prof.specialty || prof.pharmacyName || prof.labName || prof.vehicleNumber || prof.name || ''} {prof.address || prof.hospital || ''}</div>
                 <div style={{ marginTop: 6, fontSize: 13 }}>KYC: <Status text={u.kycStatus} /> {kyc && <span>{kyc.fullName} · {kyc.documentType} · {kyc.documentCountry} · DOB {kyc.dateOfBirth}</span>}</div>
                 {u.verificationNote && <div style={{ fontSize: 12, marginTop: 4 }}>Note: {u.verificationNote}</div>}
@@ -214,8 +215,10 @@ function BrokerCard() {
 
 // ---------------------------------------------------------------------------
 export function KycPage() {
-  const [status, setStatus] = useState('In Review');
-  const { items, error, reload } = useList<any>('/admin-ops/kyc' + (status ? '?status=' + encodeURIComponent(status) : ''));
+  const [sp] = useSearchParams();
+  const [status, setStatus] = useState(sp.get('status') || '');
+  const [q, setQ] = useState(sp.get('q') || '');
+  const { items, error, reload } = useList<any>('/admin-ops/kyc?status=' + encodeURIComponent(status) + (q ? '&q=' + encodeURIComponent(q) : ''));
   const [open, setOpen] = useState<any>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -231,12 +234,13 @@ export function KycPage() {
     <div>
       <h1 className="page-title">Identity verifications (KYC)</h1>
       <p className="page-subtitle">In-app submissions wait here for review: check the name, date of birth and ID number against the photos, and that the selfie matches the ID. Didit checks are decided automatically.</p>
-      <div className="toolbar">{[['In Review', 'To review'], ['Approved', 'Approved'], ['Declined', 'Declined'], ['', 'All']].map(([k, l]) => <button key={l} className={k === status ? '' : 'outline'} onClick={() => setStatus(k)}>{l}</button>)}</div>
+      <div className="toolbar">{[['', 'All submitted'], ['In Review', 'To review'], ['Approved', 'Approved'], ['Declined', 'Declined'], ['none', 'Not submitted yet']].map(([k, l]) => <button key={l} className={k === status ? '' : 'outline'} onClick={() => setStatus(k)}>{l}</button>)}<input placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <p className="page-subtitle">{items.length} shown</p>
       {error && <div className="error-text">{error}</div>}
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
         <table><thead><tr><th>When</th><th>User</th><th>Role</th><th>Method</th><th>Document</th><th>Name on ID</th><th>Status</th><th></th></tr></thead>
-          <tbody>{items.map((k) => <tr key={k.id}><td>{fmt(k.createdAt)}</td><td>{k.user?.name}<br /><small>{k.user?.email}</small></td><td>{k.user?.role}</td><td>{k.provider === 'manual' ? 'Form + documents' : 'Didit'}</td><td>{k.documentType} {k.documentCountry}</td><td>{k.fullName}</td><td><Status text={k.status} /></td>
-            <td>{k.provider === 'manual' && <button className={k.status === 'In Review' ? '' : 'outline'} onClick={() => show(k.id)}>{k.status === 'In Review' ? 'Review' : 'View'}</button>}</td></tr>)}</tbody></table>
+          <tbody>{items.map((k) => <tr key={k.id}><td>{fmt(k.createdAt)}</td><td>{k.user?.name}<br /><small>{k.user?.email}</small></td><td>{k.user?.role}</td><td>{k.provider === 'manual' ? 'Form + documents' : k.provider ? 'Didit' : '—'}</td><td>{k.documentType} {k.documentCountry}</td><td>{k.fullName}</td><td><Status text={k.status} /></td>
+            <td>{k.provider !== 'manual' && k.user && <Link to={'/users?q=' + encodeURIComponent(k.user.email || '')}>Account</Link>}{k.provider && <button className={k.status === 'In Review' && k.provider === 'manual' ? '' : 'outline'} onClick={() => show(k.id)}>{k.status === 'In Review' && k.provider === 'manual' ? 'Review' : 'View files'}</button>}</td></tr>)}</tbody></table>
         {!items.length && <div className="empty-state" style={{ padding: 20 }}>Nothing here.</div>}
       </div>
       {open && (
@@ -254,7 +258,16 @@ export function KycPage() {
                   </a>))}
                 </div>
               </>
-            ) : <p className="page-subtitle">No form data.</p>}
+            ) : (
+              <>
+                <table><tbody>{[['Method', 'Didit (automatic)'], ['Status', open.status], ['Name on ID', open.fullName], ['Date of birth', open.dateOfBirth], ['Document', `${open.documentType || ''} ${open.documentCountry || ''}`], ['Number ends', open.documentLast4]].map(([l, v]) => <tr key={l}><th style={{ textAlign: 'left' }}>{l}</th><td>{v || '—'}</td></tr>)}</tbody></table>
+                <div className="kyc-files">{Object.entries(open.files || {}).map(([l, u]: any) => (
+                  <a key={l} href={u} target="_blank" rel="noreferrer" className="kyc-file">
+                    {/\.(mp4|webm|mov)($|\?)/i.test(u) || /video/i.test(l) ? <div className="kyc-pdf">🎥 Video</div> : /\.pdf($|\?)/i.test(u) ? <div className="kyc-pdf">📄 PDF</div> : <img src={u} alt={l} />}<span>{l}</span>
+                  </a>))}</div>
+                {!Object.keys(open.files || {}).length && <p className="page-subtitle">No photos are stored for this check yet (Didit keeps them; they appear here once Didit sends the decision).</p>}
+              </>
+            )}
             {open.status === 'In Review' ? (
               <>
                 <label style={{ display: 'block', marginTop: 10, fontSize: 13 }}>Note to the person (required when declining)<textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ width: '100%' }} placeholder='e.g. "The ID photo is blurry - please retake it in good light"' /></label>

@@ -280,6 +280,8 @@ model DoctorProfile {
   userId          String  @unique
   user            User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   specialty       String
+  /// DOCTOR, DENTIST or an allied health profession (see services/professions.ts)
+  profession      String  @default("DOCTOR")
   licenseNumber   String
   hospital        String?
   bio             String?
@@ -1633,6 +1635,7 @@ model MarketingVisit {
   accuracyM   Float? // accuracy reported by the phone, in metres
   locatedAt   DateTime?
   userId      String? // set when this device later registered
+  path        String? // page opened (site visits without a marketing link)
   createdAt   DateTime       @default(now())
 
   @@index([linkId, createdAt])

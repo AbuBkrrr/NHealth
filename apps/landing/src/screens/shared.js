@@ -316,7 +316,7 @@ export async function kycScreen(el) {
     $('#kn_' + k, el).textContent = 'Uploading…';
     try {
       const up = await post('/uploads', { dataUri: await fileToDataUri(f), folder: 'kyc', private: true });
-      files[k] = up.url; b.querySelector('.ic').textContent = '✅'; $('#kn_' + k, el).textContent = 'Added';
+      files[k] = up.ref; b.querySelector('.ic').textContent = '✅'; $('#kn_' + k, el).textContent = 'Added';
     } catch (err) { $('#kn_' + k, el).textContent = 'Try again'; toastErr(err); }
   }));
   $('#kycf', el)?.addEventListener('submit', async (e) => {
