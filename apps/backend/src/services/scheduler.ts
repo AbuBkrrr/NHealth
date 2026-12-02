@@ -4,6 +4,7 @@ import { notify } from './notify';
 import { getFinance } from './settings';
 import { runPayouts } from './earnings';
 import { runVerifyReminders } from './verifyReminders';
+import { syncSubaccounts } from './splits';
 
 /**
  * Lightweight in-process scheduler (runs every minute):
@@ -16,6 +17,7 @@ export function startScheduler() {
   if (process.env.SCHEDULER_DISABLED === '1' || process.env.NODE_ENV === 'test') return;
   const tick = () => runOnce().catch((e) => console.error('[scheduler]', e));
   setInterval(tick, 60_000).unref();
+  setTimeout(() => syncSubaccounts().catch((e) => console.error('[scheduler] subaccounts', e)), 30_000).unref(); // soon after each start
   setTimeout(tick, 5_000).unref();
 }
 
@@ -61,6 +63,9 @@ export async function runOnce(now = new Date()) {
 
   // "Confirm your email" reminders, checked once an hour
   if (now.getUTCMinutes() === 17) await runVerifyReminders(now).catch((e) => console.error('[scheduler] verify reminders', e));
+
+  // Providers' bank accounts not yet connected for card split payments (e.g. saved before Paystack went live)
+  if (now.getUTCMinutes() === 37) await syncSubaccounts().catch((e) => console.error('[scheduler] subaccounts', e));
 }
 
 /** Automatic provider payouts on the admin-configured schedule (Africa/Lagos time). Runs once per slot. */

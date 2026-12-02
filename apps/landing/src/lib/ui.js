@@ -235,12 +235,12 @@ export async function busy(btn, fn) {
 }
 
 /** Gets the device position (with a friendly error). */
-export function locate({ timeout = 10000 } = {}) {
+export function locate({ timeout = 10000, fresh = false } = {}) {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error('Location is not supported on this device'));
     navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
       (e) => reject(new Error(e.code === 1 ? 'Location permission denied - enable it in your browser settings' : 'Could not get your location')),
-      { enableHighAccuracy: true, timeout, maximumAge: 30000 });
+      { enableHighAccuracy: true, timeout, maximumAge: fresh ? 0 : 30000 });
   });
 }
 
@@ -276,4 +276,41 @@ export function takeSelfie({ title = '🤳 Take a selfie', hint = 'Hold your ID 
       };
     }, () => { stop(); if (!done) resolve(null); });
   });
+}
+
+/**
+ * Exact position for "Near me": asks for permission (the browser shows its prompt; Android also offers to turn on
+ * GPS / precise location), then keeps listening until the fix is GPS-accurate (<= target metres) or time runs out,
+ * reporting progress. Resolves with the best fix; rejects with a reason the person can act on.
+ */
+export async function locatePrecise({ target = 100, timeout = 25000, onProgress } = {}) {
+  if (!navigator.geolocation) throw new Error('Location is not supported on this device');
+  try {
+    const st = await navigator.permissions?.query({ name: 'geolocation' });
+    if (st?.state === 'denied') throw Object.assign(new Error('denied'), { denied: true });
+  } catch (e) { if (e.denied) throw e; }
+  return new Promise((resolve, reject) => {
+    let best = null, done = false;
+    const finish = (ok, v) => { if (done) return; done = true; navigator.geolocation.clearWatch(id); clearTimeout(t); ok ? resolve(v) : reject(v); };
+    const id = navigator.geolocation.watchPosition((p) => {
+      const fix = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
+      if (!best || fix.accuracy < best.accuracy) best = fix;
+      onProgress?.(best);
+      if (best.accuracy <= target) finish(true, best);
+    }, (e) => {
+      if (e.code === 1) finish(false, Object.assign(new Error('denied'), { denied: true }));
+      else if (!best && e.code !== 3) finish(false, new Error('Could not get your location. Turn on Location (GPS) and try again.'));
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout });
+    const t = setTimeout(() => (best ? finish(true, best) : finish(false, new Error('No location yet. Turn on Location (GPS), step near a window or outside, and try again.'))), timeout);
+  });
+}
+/** How to switch location back on after it was blocked. */
+export function locationHelp() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  modal(`<div class="modal-title">📍 Turn on location</div>
+    <p class="muted small">N-Health needs your exact location to show centers near you. Location is off or blocked for this site.</p>
+    <ol class="small" style="padding-left:18px;line-height:1.6">${ios
+      ? '<li>Open <b>Settings → Privacy &amp; Security → Location Services</b> and turn it <b>on</b>.</li><li>Scroll to <b>Safari Websites</b> (or <b>N-Health</b>) → <b>While Using</b>, and turn on <b>Precise Location</b>.</li><li>Come back and tap <b>📍 Near me</b> again.</li>'
+      : '<li>Pull down the quick settings and turn <b>Location</b> on.</li><li>Tap the <b>🔒 lock</b> beside the web address → <b>Permissions → Location → Allow</b> (in the app: phone <b>Settings → Apps → N-Health → Permissions → Location → Allow, Use precise location</b>).</li><li>Come back and tap <b>📍 Near me</b> again.</li>'}</ol>
+    <button class="btn btn-primary btn-block mt8" data-close>OK</button>`, (box, close) => { box.querySelector('[data-close]').onclick = close; });
 }

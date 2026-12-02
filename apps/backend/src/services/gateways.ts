@@ -26,7 +26,9 @@ export async function initialize(gateway: Gateway, o: { reference: string; amoun
   if (gateway === 'paystack') {
     const r = await http.post('https://api.paystack.co/transaction/initialize', {
       email: o.email, amount: Math.round(o.amount * 100), currency: o.currency, reference: o.reference, callback_url: o.callbackUrl,
-      channels: o.channels || ['card', 'bank', 'ussd', 'bank_transfer', 'mobile_money'], metadata: { name: o.name },
+      // no channel list: Paystack offers every payment method enabled on the account (card, bank transfer, USSD, QR,
+      // pay with bank, Apple Pay, mobile money, OPay...) and new ones appear automatically when Paystack enables them
+      ...(o.channels?.length ? { channels: o.channels } : {}), metadata: { name: o.name },
       ...(o.split?.paystack?.length ? { split: { type: 'flat', bearer_type: 'account', subaccounts: o.split.paystack.map((x) => ({ subaccount: x.subaccount, share: Math.round(x.amount * 100) })) } } : {}),
     }, { headers: { Authorization: `Bearer ${env.raw.PAYSTACK_SECRET_KEY}` } });
     return { checkoutUrl: r.data.data.authorization_url, accessCode: r.data.data.access_code, publicKey: env.raw.PAYSTACK_PUBLIC_KEY };
