@@ -84,12 +84,20 @@ export async function decideCampaign(req: Request, res: Response) {
   res.json(c);
 }
 export async function kycList(req: Request, res: Response) {
-  res.json(await prisma.kycVerification.findMany({ orderBy: { createdAt: 'desc' }, take: 200, where: req.query.status ? { status: String(req.query.status) } : {},
+  const q = req.query.q ? String(req.query.q).slice(0, 80) : '';
+  const userQ = q ? { OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { email: { contains: q, mode: 'insensitive' as const } }] } : {};
+  // ?status=none: every account (patients included) that has not submitted an identity check yet
+  if (req.query.status === 'none') {
+    const users = await prisma.user.findMany({ where: { deletedAt: null, role: { not: 'ADMIN' }, kycVerifications: { none: {} }, ...userQ }, orderBy: { createdAt: 'desc' }, take: 1000,
+      select: { id: true, name: true, email: true, role: true, createdAt: true, kycStatus: true } });
+    return res.json(users.map((u) => ({ id: 'user-' + u.id, provider: null, status: 'Not submitted', createdAt: u.createdAt, user: { id: u.id, name: u.name, email: u.email, role: u.role } })));
+  }
+  res.json(await prisma.kycVerification.findMany({ orderBy: { createdAt: 'desc' }, take: 1000, where: { ...(req.query.status ? { status: String(req.query.status) } : {}), ...(q ? { user: userQ } : {}) },
     select: { id: true, provider: true, status: true, purpose: true, documentType: true, documentCountry: true, fullName: true, createdAt: true, user: { select: { id: true, name: true, email: true, role: true } } } }));
 }
 export async function platformStats(_req: Request, res: Response) {
   const since = new Date(Date.now() - 30 * 86400_000);
-  const [users, byRole, appts, orders, emerg, topups, coinsOut, pendingVerif, pendingCampaigns, openTickets, unverifiedEmails] = await Promise.all([
+  const [users, byRole, appts, orders, emerg, topups, coinsOut, pendingVerif, pendingCampaigns, openTickets, unverifiedEmails, kycToReview] = await Promise.all([
     prisma.user.count({ where: { deletedAt: null } }),
     prisma.user.groupBy({ by: ['role'], _count: true, where: { deletedAt: null } }),
     prisma.appointment.count({ where: { createdAt: { gte: since } } }),
@@ -101,9 +109,10 @@ export async function platformStats(_req: Request, res: Response) {
     prisma.donationCampaign.count({ where: { status: 'PENDING_REVIEW' } }),
     prisma.supportTicket.count({ where: { status: 'open' } }),
     prisma.user.count({ where: { emailVerifiedAt: null, isActive: true, deletedAt: null, role: { not: 'ADMIN' } } }),
+    prisma.kycVerification.count({ where: { status: 'In Review' } }),
   ]);
   res.json({ users, byRole: Object.fromEntries(byRole.map((r) => [r.role, r._count])), last30: { appointments: appts, orders, emergencies: emerg, topups: Number(topups._sum.amount || 0), topupCount: topups._count },
-    outstandingCoins: Number(coinsOut._sum.balance || 0), pendingVerifications: pendingVerif, pendingCampaigns, openTickets, unverifiedEmails });
+    outstandingCoins: Number(coinsOut._sum.balance || 0), pendingVerifications: pendingVerif, pendingCampaigns, openTickets, unverifiedEmails, kycToReview });
 }
 /** Provider payouts owed: confirmed coin payments to providers (settled to their bank account off-platform). */
 export async function payoutsOwed(_req: Request, res: Response) {

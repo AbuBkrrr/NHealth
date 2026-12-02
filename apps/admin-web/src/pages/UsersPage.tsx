@@ -17,7 +17,7 @@ export function UsersPage() {
   const openToWork = params.get('openToWork') === '1';
   const [verified, setVerified] = useState(params.get('verified') || '');
   const [msg, setMsg] = useState('');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(params.get('q') || '');
   const [isActive, setIsActive] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const pageSize = 25;

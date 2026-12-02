@@ -71,7 +71,7 @@ export function OpsDashboardPage() {
   if (!s) return <div className="empty-state">Loading…</div>;
   // [label, value, where the admin acts on it, link hint]
   const tiles: [string, string | number, string, string][] = [
-    ['Users', s.users, '/users', 'See accounts'], ['Pending verifications', s.pendingVerifications, '/verifications', 'Review'],
+    ['Users', s.users, '/users', 'See accounts'], ['Pending verifications', s.pendingVerifications, '/verifications', 'Review'], ['Identity (KYC) to review', s.kycToReview ?? 0, '/kyc', 'Review IDs'],
     ['Campaigns to review', s.pendingCampaigns, '/campaigns', 'Review'], ['Open tickets', s.openTickets, '/tickets', 'Reply'],
     ['Emails not verified', s.unverifiedEmails ?? 0, '/users?verified=no', 'Send reminders'],
     ['Appointments (30d)', s.last30.appointments, '/activity?kind=appointments', 'View'], ['Orders (30d)', s.last30.orders, '/activity?kind=orders', 'View'],
@@ -215,8 +215,9 @@ function BrokerCard() {
 
 // ---------------------------------------------------------------------------
 export function KycPage() {
-  const [status, setStatus] = useState('In Review');
-  const { items, error, reload } = useList<any>('/admin-ops/kyc' + (status ? '?status=' + encodeURIComponent(status) : ''));
+  const [status, setStatus] = useState('');
+  const [q, setQ] = useState('');
+  const { items, error, reload } = useList<any>('/admin-ops/kyc?status=' + encodeURIComponent(status) + (q ? '&q=' + encodeURIComponent(q) : ''));
   const [open, setOpen] = useState<any>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -232,12 +233,13 @@ export function KycPage() {
     <div>
       <h1 className="page-title">Identity verifications (KYC)</h1>
       <p className="page-subtitle">In-app submissions wait here for review: check the name, date of birth and ID number against the photos, and that the selfie matches the ID. Didit checks are decided automatically.</p>
-      <div className="toolbar">{[['In Review', 'To review'], ['Approved', 'Approved'], ['Declined', 'Declined'], ['', 'All']].map(([k, l]) => <button key={l} className={k === status ? '' : 'outline'} onClick={() => setStatus(k)}>{l}</button>)}</div>
+      <div className="toolbar">{[['', 'All submitted'], ['In Review', 'To review'], ['Approved', 'Approved'], ['Declined', 'Declined'], ['none', 'Not submitted yet']].map(([k, l]) => <button key={l} className={k === status ? '' : 'outline'} onClick={() => setStatus(k)}>{l}</button>)}<input placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <p className="page-subtitle">{items.length} shown</p>
       {error && <div className="error-text">{error}</div>}
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
         <table><thead><tr><th>When</th><th>User</th><th>Role</th><th>Method</th><th>Document</th><th>Name on ID</th><th>Status</th><th></th></tr></thead>
-          <tbody>{items.map((k) => <tr key={k.id}><td>{fmt(k.createdAt)}</td><td>{k.user?.name}<br /><small>{k.user?.email}</small></td><td>{k.user?.role}</td><td>{k.provider === 'manual' ? 'Form + documents' : 'Didit'}</td><td>{k.documentType} {k.documentCountry}</td><td>{k.fullName}</td><td><Status text={k.status} /></td>
-            <td>{k.provider === 'manual' && <button className={k.status === 'In Review' ? '' : 'outline'} onClick={() => show(k.id)}>{k.status === 'In Review' ? 'Review' : 'View'}</button>}</td></tr>)}</tbody></table>
+          <tbody>{items.map((k) => <tr key={k.id}><td>{fmt(k.createdAt)}</td><td>{k.user?.name}<br /><small>{k.user?.email}</small></td><td>{k.user?.role}</td><td>{k.provider === 'manual' ? 'Form + documents' : k.provider ? 'Didit' : '—'}</td><td>{k.documentType} {k.documentCountry}</td><td>{k.fullName}</td><td><Status text={k.status} /></td>
+            <td>{k.provider !== 'manual' && k.user && <Link to={'/users?q=' + encodeURIComponent(k.user.email || '')}>Account</Link>}{k.provider === 'manual' && <button className={k.status === 'In Review' ? '' : 'outline'} onClick={() => show(k.id)}>{k.status === 'In Review' ? 'Review' : 'View'}</button>}</td></tr>)}</tbody></table>
         {!items.length && <div className="empty-state" style={{ padding: 20 }}>Nothing here.</div>}
       </div>
       {open && (

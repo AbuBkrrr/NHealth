@@ -1352,3 +1352,22 @@ describe('allied health specialists', () => {
     expect(cfg.body.professions.find((p: any) => p.key === 'OPTOMETRIST').board).toMatch(/ODORBN/);
   });
 });
+
+describe('admin KYC list shows every account', () => {
+  it('lists submitted checks by default and users with no submission under status=none', async () => {
+    const tag = uniq();
+    const p = await register('PATIENT');
+    const admin = await prisma.user.create({ data: { email: `kadm-${tag}@test.io`, name: 'A', passwordHash: 'x', role: 'ADMIN' } });
+    const { signToken } = await import('@nhealth/shared-utils');
+    const t = { Authorization: 'Bearer ' + signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: false, tv: 0 } as any, process.env.JWT_SECRET!, '1h') };
+    const none = await request(app).get('/api/admin-ops/kyc?status=none&q=' + encodeURIComponent(p.user.email)).set(t);
+    expect(none.status).toBe(200);
+    expect(none.body.map((x: any) => x.user.id)).toContain(p.user.id);
+    expect(none.body[0].status).toBe('Not submitted');
+    await prisma.kycVerification.create({ data: { userId: p.user.id, provider: 'manual', status: 'In Review', sessionId: 'man-' + tag } as any });
+    const all = await request(app).get('/api/admin-ops/kyc?status=&q=' + encodeURIComponent(p.user.email)).set(t);
+    expect(all.body.map((x: any) => x.user.id)).toEqual([p.user.id]);
+    expect((await request(app).get('/api/admin-ops/kyc?status=none&q=' + encodeURIComponent(p.user.email)).set(t)).body).toEqual([]);
+    expect((await request(app).get('/api/admin-ops/stats').set(t)).body.kycToReview).toBeGreaterThan(0);
+  });
+});
