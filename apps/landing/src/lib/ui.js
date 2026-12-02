@@ -235,12 +235,12 @@ export async function busy(btn, fn) {
 }
 
 /** Gets the device position (with a friendly error). */
-export function locate({ timeout = 10000 } = {}) {
+export function locate({ timeout = 10000, fresh = false } = {}) {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error('Location is not supported on this device'));
     navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
       (e) => reject(new Error(e.code === 1 ? 'Location permission denied - enable it in your browser settings' : 'Could not get your location')),
-      { enableHighAccuracy: true, timeout, maximumAge: 30000 });
+      { enableHighAccuracy: true, timeout, maximumAge: fresh ? 0 : 30000 });
   });
 }
 

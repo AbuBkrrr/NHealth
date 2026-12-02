@@ -10,7 +10,9 @@ import { BLOOD, ORGANS, GENOTYPES, NG_STATES, drName } from './data.js';
 
 const upcoming = (a) => ['PENDING', 'CONFIRMED', 'IN_PROGRESS'].includes(a.status) && new Date(a.scheduledAt).getTime() > Date.now() - 2 * 3600e3;
 let myPos = null;
-async function pos() { if (myPos) return myPos; try { myPos = await locate({ timeout: 6000 }); } catch { myPos = null; } return myPos; }
+async function pos(fresh = false) { if (myPos && !fresh) return myPos; try { myPos = await locate({ timeout: fresh ? 15000 : 6000, fresh }); } catch { myPos = null; } return myPos; }
+/** Computers and phones with GPS off report a network position (often the internet provider's city, e.g. Lagos), not where the person is. */
+const roughPos = (p) => p && p.accuracy > 3000;
 
 // ================= HOME =================
 export async function homeScreen(el) {
@@ -909,7 +911,7 @@ export async function labsScreen(el, _p, q) {
 // ================= DONATIONS =================
 export async function donationsScreen(el, _p, q) {
   let tab = q.tab || 'blood';
-  let cstate = myPos ? '' : (state.user?.patientProfile?.state || ''), ckind = ''; // without location, start with the person's state
+  let cstate = myPos && !roughPos(myPos) ? '' : (state.user?.patientProfile?.state || ''), ckind = '', nearChosen = false; // without a precise location, start with the person's state
   el.innerHTML = appBar({ title: '❤️ Donations', back: '/patient/home', actions: '<button class="action" id="start">+ Request</button>' }) +
     `<div class="hscroll">${[['blood', '🩸 Blood'], ['organ', '🫀 Organs'], ['fund', '💰 Funds'], ['patients', '🧒 Patients'], ['mine', '📋 My pledges']].map(([k, l]) => `<span class="chip ${k === tab ? 'active' : ''}" data-dt="${k}">${l}</span>`).join('')}</div><div id="tb"></div>`;
   const campaignCard = (c) => {
@@ -922,6 +924,7 @@ export async function donationsScreen(el, _p, q) {
   const draw = async () => {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
     let p = myPos || (tab === 'blood' ? await pos() : null);
+    if (roughPos(p) && !nearChosen && !cstate && state.user?.patientProfile?.state) cstate = state.user.patientProfile.state;
     const ll = p ? `&lat=${p.lat}&lng=${p.lng}` : '';
     if (tab === 'blood') {
       const reqs = await get('/donations/campaigns?type=BLOOD' + ll);
@@ -940,11 +943,13 @@ export async function donationsScreen(el, _p, q) {
         if (!cq && !cstate && !p) { box.innerHTML = '<div class="banner info small">Choose your state, tap 📍 Near me, or search a center by name.</div>'; return; }
         box.innerHTML = skeleton(2);
         const centers = await get('/donations/centers?' + qs.toString()).catch((e) => { toastErr(e); return []; });
-        box.innerHTML = centers.length ? `<div class="small muted mb8">Showing ${centers.length}${ckind === "bank" ? " blood banks" : ""} - nearest or biggest first</div>` + centers.map((c) => `<div class="donation-location"><div class="name">${esc(c.name)}${c.kind === 'hospital' ? ' <span class="badge" style="font-size:10px">hospital</span>' : ' <span class="badge badge-verified" style="font-size:10px">blood bank</span>'}</div><div class="address">${esc(c.address || '')}${c.city ? ', ' + esc(c.city) : ''}${c.state ? ', ' + esc(c.state) : ''}${c.hours ? ' • ' + esc(c.hours) : ''}</div><div class="row between"><span class="distance">${c.distanceKm != null ? c.distanceKm + ' km' : ''}</span><span>${c.phone ? `<a class="link" href="tel:${esc(c.phone)}">📞 Call</a> ` : ''}${c.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}">🧭</a> ` : ''}<button class="link" data-pledge-center="${esc(c.id)}" data-name="${esc(c.name)}">Book visit</button></span></div></div>`).join('') : (ckind === 'bank' ? empty('🩸', 'No blood bank listed here yet. Big hospitals often run their own - tap All or Hospitals.') : empty('📍', 'No centers found - try another name or state'));
+        const near = !cstate && !cq && p;
+        const where = near ? (roughPos(p) ? `<div class="banner warn small mb8">⚠️ Your device only gave an approximate location (about ${Math.round(p.accuracy / 1000)} km off)${centers[0]?.state ? ', near ' + esc(centers[0].state) : ''}. On a computer, or a phone with GPS off, this often comes from your internet provider and can be the wrong city. Turn on GPS and tap 📍 Near me again, or choose your state above.</div>` : `<div class="small muted mb8">📍 Using your location (±${Math.round(p.accuracy || 0)} m)${centers[0]?.state ? ' · ' + esc(centers[0].state) : ''}</div>`) : '';
+        box.innerHTML = centers.length ? where + `<div class="small muted mb8">Showing ${centers.length}${ckind === "bank" ? " blood banks" : ""} - ${near ? 'nearest first' : 'nearest or biggest first'}</div>` + centers.map((c) => `<div class="donation-location"><div class="name">${esc(c.name)}${c.kind === 'hospital' ? ' <span class="badge" style="font-size:10px">hospital</span>' : ' <span class="badge badge-verified" style="font-size:10px">blood bank</span>'}</div><div class="address">${esc(c.address || '')}${c.city ? ', ' + esc(c.city) : ''}${c.state ? ', ' + esc(c.state) : ''}${c.hours ? ' • ' + esc(c.hours) : ''}</div><div class="row between"><span class="distance">${c.distanceKm != null ? c.distanceKm + ' km' : ''}</span><span>${c.phone ? `<a class="link" href="tel:${esc(c.phone)}">📞 Call</a> ` : ''}${c.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}">🧭</a> ` : ''}<button class="link" data-pledge-center="${esc(c.id)}" data-name="${esc(c.name)}">Book visit</button></span></div></div>`).join('') : (ckind === 'bank' ? empty('🩸', 'No blood bank listed here yet. Big hospitals often run their own - tap All or Hospitals.') : empty('📍', 'No centers found - try another name or state'));
       };
       let ct; $('#cq', tb).oninput = () => { clearTimeout(ct); ct = setTimeout(loadCenters, 350); };
       $('#cst', tb).onchange = loadCenters;
-      $('#cloc', tb).onclick = async () => { myPos = null; const np = await pos(); if (!np) return toast('⚠️ Allow location to find centers near you, or choose your state'); p = np; $('#cst', tb).value = ''; loadCenters(); };
+      $('#cloc', tb).onclick = async (e) => { e.target.disabled = true; toast('📍 Finding your location…'); const np = await pos(true); e.target.disabled = false; if (!np) return toast('⚠️ Allow location to find centers near you, or choose your state'); p = np; nearChosen = true; $('#cst', tb).value = ''; loadCenters(); };
       tb.querySelectorAll('[data-ck]').forEach((c) => c.onclick = () => { ckind = c.dataset.ck; tb.querySelectorAll('[data-ck]').forEach((x) => x.classList.toggle('active', x === c)); loadCenters(); });
       loadCenters();
       $('#elig', tb).onclick = () => formModal('🩸 Eligibility check', [
