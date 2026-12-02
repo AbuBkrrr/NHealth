@@ -596,7 +596,15 @@ describe('identity form, role changes, blood banks and medicines', () => {
 
     // KYC form: all details and documents required; NIN has 11 digits; then an admin approves
     expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ fullName: 'Ada Obi' })).status).toBe(400);
-    const form = { fullName: 'Ada Obi', dateOfBirth: '1990-04-02', address: '12 Marina', state: 'Lagos', idType: 'NIN', idNumber: '1234', idFront: 'https://f.test/a.jpg', selfie: 'https://f.test/b.jpg', proofOfAddress: 'https://f.test/c.pdf' };
+    const PNG1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const ref = async () => (await request(app).post('/api/uploads').set(auth(pat.token)).send({ dataUri: PNG1, folder: 'kyc' })).body.ref;
+    // a raw link, or someone else's reference, is refused
+    const other = await register('PATIENT');
+    const foreign = (await request(app).post('/api/uploads').set(auth(other.token)).send({ dataUri: PNG1, folder: 'kyc' })).body.ref;
+    const base = { fullName: 'Ada Obi', dateOfBirth: '1990-04-02', address: '12 Marina', state: 'Lagos', idType: 'NIN', idNumber: '12345678901' };
+    expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...base, idFront: 'https://f.test/a.jpg', selfie: await ref(), proofOfAddress: await ref() })).status).toBe(400);
+    expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...base, idFront: foreign, selfie: await ref(), proofOfAddress: await ref() })).status).toBe(400);
+    const form = { ...base, idNumber: '1234', idFront: await ref(), selfie: await ref(), proofOfAddress: await ref() };
     expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send(form)).status).toBe(400);
     const future = await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...form, idNumber: '12345678901', dateOfBirth: '2999-11-30' });
     expect(future.status).toBe(400); expect(future.body.error || future.body.message).toMatch(/future/);
@@ -606,7 +614,7 @@ describe('identity form, role changes, blood banks and medicines', () => {
     expect(sub.body.status).toBe('IN_REVIEW');
     expect((await prisma.user.findUnique({ where: { id: pat.user.id } }))!.kycStatus).toBe('IN_REVIEW');
     const d = await request(app).get('/api/admin-ops/kyc/' + sub.body.id).set(auth(t2));
-    expect(d.body.form).toMatchObject({ fullName: 'Ada Obi', idNumber: '12345678901', files: { idFront: 'https://f.test/a.jpg' } });
+    expect(d.body.form).toMatchObject({ fullName: 'Ada Obi', idNumber: '12345678901', files: { idFront: expect.stringMatching(/\/api\/files\/kyc\/.+\?e=/) } }); // the admin gets a working signed link
     expect((await request(app).post(`/api/admin-ops/kyc/${sub.body.id}/decide`).set(auth(t2)).send({ decision: 'APPROVED' })).status).toBe(200);
     expect((await prisma.user.findUnique({ where: { id: pat.user.id } }))!.kycStatus).toBe('APPROVED');
     // Details given for the identity check fill the profile (no typing them twice)
@@ -1168,9 +1176,14 @@ describe('security hardening', () => {
 
   it('serves identity and health files only through short-lived signed links', async () => {
     const p = await register('PATIENT');
-    const up = await request(app).post('/api/uploads').set(auth(p.token)).send({ dataUri: PNG, folder: 'kyc' });
+    // identity uploads come back as a reference only: the person cannot open their ID or selfie again
+    const idUp = await request(app).post('/api/uploads').set(auth(p.token)).send({ dataUri: PNG, folder: 'kyc' });
+    expect(idUp.status).toBe(201);
+    expect(idUp.body.url).toBeUndefined();
+    expect(JSON.stringify(idUp.body)).not.toMatch(/uploads|api\/files/);
+    const up = await request(app).post('/api/uploads').set(auth(p.token)).send({ dataUri: PNG, folder: 'health' });
     expect(up.status).toBe(201);
-    expect(up.body.url).toMatch(/\/api\/files\/kyc\/.+\?e=\d+&s=/);
+    expect(up.body.url).toMatch(/\/api\/files\/health\/.+\?e=\d+&s=/);
     const signed = pathOf(up.body.url);
     const raw = '/uploads/' + signed.split('/api/files/')[1].split('?')[0];
     expect((await request(app).get(raw)).status).toBe(404);                       // the old public address is closed

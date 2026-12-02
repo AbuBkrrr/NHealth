@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Request, Response } from 'express';
+import { openUploadRef } from '../services/privateFiles';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import { ApiError } from '../utils/ApiError';
@@ -108,7 +109,7 @@ export async function submitManualKyc(req: Request, res: Response) {
   if (dob > new Date()) throw ApiError.badRequest('Your date of birth is in the future. Check the year.');
   if (new Date().getFullYear() - dob.getFullYear() > 120) throw ApiError.badRequest('Check the year of your date of birth');
   if (b.idExpiry && !isNaN(new Date(String(b.idExpiry)).getTime()) && String(b.idExpiry).slice(0, 10) < new Date().toISOString().slice(0, 10)) throw ApiError.badRequest('This ID has expired. Use an ID that is still valid, or leave the expiry date empty if it has none.');
-  const files = ['idFront', 'idBack', 'selfie', 'proofOfAddress'].reduce((o: any, k) => { const u = strv(b[k], 600); if (u) { if (!/^https?:\/\//.test(u)) throw ApiError.badRequest('Upload the documents again'); o[k] = u; } return o; }, {});
+  const files = ['idFront', 'idBack', 'selfie', 'proofOfAddress'].reduce((o: any, k) => { const r = strv(b[k], 2000); if (r) { const u = openUploadRef(r, req.user!.userId); if (!u) throw ApiError.badRequest('Upload the documents again'); o[k] = u; } return o; }, {});
   const form = {
     fullName: strv(b.fullName, 120), dateOfBirth: dob.toISOString().slice(0, 10), gender: strv(b.gender, 20), phone: strv(b.phone, 30) || user.phone,
     address: strv(b.address, 300), city: strv(b.city, 80), state: strv(b.state, 40), lga: strv(b.lga, 80),

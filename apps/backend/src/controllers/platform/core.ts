@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { sealUploadRef } from '../../services/privateFiles';
 import { drName, professionOf, PROFESSIONS, ALLIED } from '../../services/professions';
 import { SUPPORT_SERVICES, CLINICAL_SERVICES } from '../../services/nurseServices';
 import { prisma } from '../../config/prisma';
@@ -39,6 +40,8 @@ export async function upload(req: Request, res: Response) {
   const folder = ['avatars', 'documents', 'health', 'chat', 'invoices', 'campaigns', 'lab-results', 'kyc'].includes(req.body.folder) ? req.body.folder : 'misc';
   const { buf, mime } = parseDataUri(req.body.dataUri);
   const f = await storeFile(buf, mime, `${folder}/${uid(req)}`, !!req.body.private || ['documents', 'health', 'kyc', 'lab-results', 'chat'].includes(folder));
+  // identity documents: the uploader gets a reference, not a link they could open again
+  if (folder === 'kyc') return res.status(201).json({ ref: sealUploadRef(f.url, uid(req)), mimeType: f.mimeType, bytes: f.bytes });
   res.status(201).json(f);
 }
 
