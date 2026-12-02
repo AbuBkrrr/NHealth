@@ -1,6 +1,6 @@
 import { get, getFresh, post, postLater, patch, del, download } from '../lib/api.js';
 import { state } from '../lib/store.js';
-import { esc, $, $$, appBar, brandTitle, card, cardHead, item, avatar, badge, verifiedBadge, empty, skeleton, tabs, toast, toastErr, modal, formModal, confirmBox, busy, money, coins, dt, relDay, dateOnly, timeOnly, ago, locate, field, readForm, fileToDataUri, pickFile, coinValue, webOrigin } from '../lib/ui.js';
+import { locatePrecise, locationHelp, esc, $, $$, appBar, brandTitle, card, cardHead, item, avatar, badge, verifiedBadge, empty, skeleton, tabs, toast, toastErr, modal, formModal, confirmBox, busy, money, coins, dt, relDay, dateOnly, timeOnly, ago, locate, field, readForm, fileToDataUri, pickFile, coinValue, webOrigin } from '../lib/ui.js';
 import { on } from '../lib/realtime.js';
 import { go } from '../lib/router.js';
 import { createMap } from '../lib/map.js';
@@ -949,7 +949,18 @@ export async function donationsScreen(el, _p, q) {
       };
       let ct; $('#cq', tb).oninput = () => { clearTimeout(ct); ct = setTimeout(loadCenters, 350); };
       $('#cst', tb).onchange = loadCenters;
-      $('#cloc', tb).onclick = async (e) => { e.target.disabled = true; toast('📍 Finding your location…'); const np = await pos(true); e.target.disabled = false; if (!np) return toast('⚠️ Allow location to find centers near you, or choose your state'); p = np; nearChosen = true; $('#cst', tb).value = ''; loadCenters(); };
+      // Near me: ask for exact location (permission prompt / turn on GPS), wait for a GPS-accurate fix, then list
+      $('#cloc', tb).onclick = async (e) => {
+        const btn = e.currentTarget, box = $('#clist', tb); btn.disabled = true;
+        box.innerHTML = '<div class="banner info small">📍 Getting your exact location… Allow location when asked, and turn on GPS if your phone offers.</div>';
+        try {
+          const np = await locatePrecise({ onProgress: (b) => { const m = $('#clist .banner', tb); if (m) m.textContent = `📍 Getting your exact location… ±${b.accuracy < 1000 ? Math.round(b.accuracy) + ' m' : Math.round(b.accuracy / 1000) + ' km'}`; } });
+          myPos = np; p = np; nearChosen = true; $('#cst', tb).value = ''; await loadCenters();
+        } catch (err) {
+          if (err.denied) { box.innerHTML = '<div class="banner warn small">Location is off or blocked. Turn it on to see centers near you, or choose your state.</div>'; locationHelp(); }
+          else box.innerHTML = `<div class="banner warn small">${esc(err.message)}</div>`;
+        } finally { btn.disabled = false; }
+      };
       tb.querySelectorAll('[data-ck]').forEach((c) => c.onclick = () => { ckind = c.dataset.ck; tb.querySelectorAll('[data-ck]').forEach((x) => x.classList.toggle('active', x === c)); loadCenters(); });
       loadCenters();
       $('#elig', tb).onclick = () => formModal('🩸 Eligibility check', [
