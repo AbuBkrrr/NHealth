@@ -20,7 +20,7 @@ export async function verificationQueue(req: Request, res: Response) {
     orderBy: { createdAt: 'asc' }, take: 1000,
     select: { id: true, name: true, email: true, phone: true, role: true, kycStatus: true, verificationStatus: true, verificationNote: true, createdAt: true, country: true,
       providerDocuments: true, kycVerifications: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, documentType: true, documentCountry: true, fullName: true, dateOfBirth: true } },
-      doctorProfile: { select: { licenseNumber: true, specialty: true, hospital: true } }, nurseProfile: { select: { licenseNumber: true, specialty: true } },
+      doctorProfile: { select: { licenseNumber: true, specialty: true, hospital: true } }, nurseProfile: { select: { licenseNumber: true, specialty: true, tier: true, school: true, graduationYear: true } },
       pharmacyProfile: { select: { licenseNumber: true, pharmacyName: true, address: true } }, labProfile: { select: { licenseNumber: true, labName: true, address: true } },
       ambulanceProfile: { select: { licenseNumber: true, vehicleNumber: true } }, institutionProfile: { select: { licenseNumber: true, name: true, type: true, address: true } } },
   });
@@ -28,7 +28,7 @@ export async function verificationQueue(req: Request, res: Response) {
   const listings = await prisma.facilityListing.findMany({ where: { claimedByUserId: { in: users.map((u) => u.id) } }, select: { claimedByUserId: true, name: true, category: true, state: true, lga: true, address: true, nhfrCode: true, source: true } });
   // When each provider was last asked for missing information (Contact button).
   const contacts = await prisma.adminAuditLog.findMany({ where: { action: 'PROVIDER_CONTACTED', targetId: { in: users.map((u) => u.id) } }, orderBy: { createdAt: 'desc' }, select: { targetId: true, createdAt: true } });
-  res.json(users.map((u) => ({ ...u, missingDocuments: missingProviderDocs(u.providerDocuments), claimedListing: listings.find((l) => l.claimedByUserId === u.id) || null,
+  res.json(users.map((u) => ({ ...u, missingDocuments: missingProviderDocs(u.providerDocuments, u.nurseProfile?.tier === 'GRADUATE'), claimedListing: listings.find((l) => l.claimedByUserId === u.id) || null,
     lastContactedAt: contacts.find((c) => c.targetId === u.id)?.createdAt || null })));
 }
 
@@ -58,7 +58,8 @@ export async function decideVerification(req: Request, res: Response) {
   const u = await prisma.user.findUnique({ where: { id: req.params.userId } });
   if (!u) throw ApiError.notFound('User not found');
   if (decision === 'VERIFIED') {
-    const missing = missingProviderDocs(await prisma.providerDocument.findMany({ where: { userId: u.id } }));
+    const np = await prisma.nurseProfile.findUnique({ where: { userId: u.id }, select: { tier: true } });
+    const missing = missingProviderDocs(await prisma.providerDocument.findMany({ where: { userId: u.id } }), np?.tier === 'GRADUATE');
     if (missing.length) throw ApiError.badRequest('Cannot approve yet. Missing or expired: ' + missing.join(', ') + '. Ask the provider to upload them under Profile → Verification.');
   }
   if (decision === 'VERIFIED' && u.kycStatus !== 'APPROVED' && !req.body.overrideKyc) throw ApiError.badRequest('Identity (KYC) must be approved first, or tick override after manual checks');
@@ -219,4 +220,23 @@ export async function activity(req: Request, res: Response) {
     rows = list.map((c) => ({ id: c.id, at: c.updatedAt, status: c.user.role, amount: Number(c.balance), detail: 'Unspent reward coins (last change)', people: [who('Holder', c.user)].filter(Boolean) }));
   } else throw ApiError.badRequest('Unknown activity kind');
   res.json({ kind, days, rows });
+}
+
+/**
+ * POST /admin-ops/nurses/:userId/upgrade { licenseNumber } - a graduate health support worker has received their NMCN
+ * licence: after checking the uploaded licence, they become a licensed nurse and can take clinical requests.
+ */
+export async function upgradeGraduateNurse(req: Request, res: Response) {
+  const licenseNumber = str(req.body.licenseNumber, 60);
+  if (!licenseNumber) throw ApiError.badRequest('Enter the NMCN licence number');
+  const np = await prisma.nurseProfile.findUnique({ where: { userId: req.params.userId } });
+  if (!np) throw ApiError.notFound('Nurse not found');
+  if (np.tier !== 'GRADUATE') throw ApiError.badRequest('This nurse is already licensed');
+  const lic = await prisma.providerDocument.findFirst({ where: { userId: np.userId, type: 'LICENSE', status: { not: 'REJECTED' } } });
+  if (!lic) throw ApiError.badRequest('Ask them to upload their NMCN licence under Profile → Verification first');
+  await prisma.nurseProfile.update({ where: { id: np.id }, data: { tier: 'LICENSED', licenseNumber, specialty: null } });
+  await prisma.providerDocument.update({ where: { id: lic.id }, data: { status: 'APPROVED', reviewedById: uid(req), reviewedAt: new Date() } });
+  await audit(req, 'NURSE_LICENSED', 'User', np.userId, licenseNumber);
+  await notify(np.userId, 'system', '🎉 You are now a licensed nurse on N-Health', 'Your NMCN licence is verified. You can now accept clinical home-care requests.', { email: true });
+  res.json({ ok: true });
 }

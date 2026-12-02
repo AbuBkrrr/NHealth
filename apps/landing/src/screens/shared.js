@@ -251,9 +251,13 @@ const REQUIRED_DOCS = [
   ['PROOF_OF_ADDRESS', 'Proof of address', 'Utility bill, bank statement or tenancy agreement from the last 3 months'],
   ['LICENSE', 'Health / practising licence', 'Your current licence from MDCN, PCN, MLSCN, NMCN or the State Ministry of Health'],
 ];
-const DOC_LABEL = { IDENTITY: 'Government-issued ID', PROOF_OF_ADDRESS: 'Proof of address', LICENSE: 'Health / practising licence', CERTIFICATE: 'Certificate / degree', CAC: 'CAC / business registration', PRACTICE_PERMIT: 'Premises / practice permit', VEHICLE: 'Vehicle documents', INSURANCE: 'Indemnity insurance', OTHER: 'Other' };
+const GRADUATE_DOCS = [REQUIRED_DOCS[0], REQUIRED_DOCS[1],
+  ['CV', 'CV', 'Your current CV with education, internships and clinical placements'],
+  ['CERTIFICATE', 'Nursing certificate / statement of result', 'From your school of nursing or university (or the NMCN exam result)']];
+const DOC_LABEL = { IDENTITY: 'Government-issued ID', PROOF_OF_ADDRESS: 'Proof of address', LICENSE: 'Health / practising licence', CV: 'CV', CERTIFICATE: 'Certificate / degree', CAC: 'CAC / business registration', PRACTICE_PERMIT: 'Premises / practice permit', VEHICLE: 'Vehicle documents', INSURANCE: 'Indemnity insurance', OTHER: 'Other' };
 const docOk = (docs, type) => docs.find((d) => d.type === type && d.status !== 'REJECTED' && (!d.expiresAt || new Date(d.expiresAt) > new Date()));
-const missingCount = (docs) => REQUIRED_DOCS.filter(([t]) => !docOk(docs, t)).length;
+const reqDocs = () => (state.user?.nurseProfile?.tier === 'GRADUATE' ? GRADUATE_DOCS : REQUIRED_DOCS);
+const missingCount = (docs) => reqDocs().filter(([t]) => !docOk(docs, t)).length;
 export async function kycScreen(el) {
   const s = await getFresh('/kyc/status'); // always the latest decision, never a saved copy
   const me = await refreshMe().catch(() => state.user);
@@ -296,9 +300,9 @@ export async function kycScreen(el) {
     (isProvider() ? card(cardHead('⚕️ Verification documents', badge(s.verificationStatus)) + `
       ${s.verificationNote ? `<div class="banner warn">${esc(s.verificationNote)}</div>` : ''}
       <p class="muted mb8">Before your profile goes live, upload these three documents (PDF or photo). An N-Health compliance officer checks them, and your licence with the issuing council (MDCN, PCN, MLSCN, NMCN…).</p>
-      ${REQUIRED_DOCS.map(([type, label, hint]) => { const d = docOk(docs, type); return item({ icon: d ? '✅' : '⬜', title: esc(label), sub: d ? esc(d.title) + ' • ' + dateOnly(d.createdAt) : esc(hint), trailing: d ? badge(d.status) : `<button class="btn btn-primary btn-sm" data-up="${type}">Upload</button>` }); }).join('')}
+      ${reqDocs().map(([type, label, hint]) => { const d = docOk(docs, type); return item({ icon: d ? '✅' : '⬜', title: esc(label), sub: d ? esc(d.title) + ' • ' + dateOnly(d.createdAt) : esc(hint), trailing: d ? badge(d.status) : `<button class="btn btn-primary btn-sm" data-up="${type}">Upload</button>` }); }).join('')}
       ${missingCount(docs) ? `<div class="banner info mt8">📋 ${missingCount(docs)} of 3 required documents still to upload.</div>` : '<div class="banner info mt8">✅ All required documents uploaded. We will review them shortly.</div>'}
-      ${docs.filter((d) => !REQUIRED_DOCS.some(([t]) => t === d.type) || d.status === 'REJECTED').map((d) => item({ icon: '📄', title: esc(d.title), sub: esc(DOC_LABEL[d.type] || d.type) + ' • ' + dateOnly(d.createdAt) + (d.reviewNote ? ' • ' + esc(d.reviewNote) : ''), trailing: badge(d.status) })).join('')}
+      ${docs.filter((d) => !reqDocs().some(([t]) => t === d.type) || d.status === 'REJECTED').map((d) => item({ icon: '📄', title: esc(d.title), sub: esc(DOC_LABEL[d.type] || d.type) + ' • ' + dateOnly(d.createdAt) + (d.reviewNote ? ' • ' + esc(d.reviewNote) : ''), trailing: badge(d.status) })).join('')}
       <button class="btn btn-outline btn-block mt8" data-up="">⬆️ Upload another document</button>`) : '');
   $('#start', el)?.addEventListener('click', (e) => busy(e.target, async () => {
     const r = await post('/kyc/session', { returnUrl: webOrigin() + '/?kyc=done' });

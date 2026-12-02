@@ -381,7 +381,9 @@ export async function labCatalog(el) {
 // =====================================================================
 export async function nurseHome(el) {
   const prof = await get('/provider-profile').catch(() => ({}));
-  el.innerHTML = appBar({ title: brandTitle(), roleCls: 'nurse-title' }) + welcome('Home-care dashboard') + verifyBanner() +
+  const grad = state.user?.nurseProfile?.tier === 'GRADUATE';
+  el.innerHTML = appBar({ title: brandTitle(), roleCls: 'nurse-title' }) + welcome(grad ? 'Health support dashboard' : 'Home-care dashboard') + verifyBanner() +
+    (grad ? `<div class="banner info">🎓 <div><b>Health support worker (licence pending)</b><div class="small">You can offer caregiving, vitals checks, health education and first aid training only. No injections, wound dressing, IV, catheter care or medication until your NMCN licence is verified. Got your licence? Upload it under Profile → Verification and we will upgrade you.</div></div></div>` : '') +
     card(`<div class="row between"><div><b>Availability</b><div class="muted">${prof.isAvailable ? 'You are receiving new requests' : 'You are offline'}</div></div><label class="check" style="margin:0"><input type="checkbox" id="av" ${prof.isAvailable ? 'checked' : ''}> Available</label></div>`) +
     `<div class="provider-stats" id="st"></div><div id="rq">${skeleton(2)}</div>
     <div class="quick-actions"><div class="quick-action nurse-action" data-go="/nurse/requests" tabindex="0"><span class="icon">📋</span><span class="label">Requests</span></div><div class="quick-action nurse-action" data-go="/provider/schedule" tabindex="0"><span class="icon">🗓️</span><span class="label">Schedule</span></div><div class="quick-action nurse-action" data-go="/messages" tabindex="0"><span class="icon">💬</span><span class="label">Messages</span></div><div class="quick-action nurse-action" data-go="/provider/earnings" tabindex="0"><span class="icon">💰</span><span class="label">Earnings</span></div></div>`;

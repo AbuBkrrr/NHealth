@@ -32,11 +32,17 @@ export async function runVerifyReminders(now = new Date()) {
   let sent = 0;
   for (let i = 0; i < AUTO_SCHEDULE_DAYS.length; i++) {
     const due = new Date(now.getTime() - AUTO_SCHEDULE_DAYS[i] * 86400_000);
-    const users = await prisma.user.findMany({
-      where: { ...unverifiedWhere, verifyRemindersSent: i, createdAt: { lte: due }, NOT: { passwordHash: { startsWith: 'GOOGLE_OAUTH_' } } },
-      select: { id: true, email: true, name: true, verifyRemindedAt: true }, take: 100,
-    });
-    for (const u of users) if (await sendVerifyReminder(u, now).catch(() => false)) sent++;
+    const gap = new Date(now.getTime() - MIN_GAP_MS);
+    // in batches until everyone due has had this reminder (each one sent leaves the batch's filter)
+    for (let page = 0; page < 20; page++) {
+      const users = await prisma.user.findMany({
+        where: { ...unverifiedWhere, verifyRemindersSent: i, createdAt: { lte: due }, NOT: { passwordHash: { startsWith: 'GOOGLE_OAUTH_' } }, OR: [{ verifyRemindedAt: null }, { verifyRemindedAt: { lt: gap } }] },
+        select: { id: true, email: true, name: true, verifyRemindedAt: true }, orderBy: { createdAt: 'asc' }, take: 100,
+      });
+      let n = 0;
+      for (const u of users) if (await sendVerifyReminder(u, now).catch(() => false)) { sent++; n++; }
+      if (users.length < 100 || n === 0) break;
+    }
   }
   return sent;
 }
