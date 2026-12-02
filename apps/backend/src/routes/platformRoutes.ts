@@ -42,7 +42,7 @@ r.get('/articles/:slug', h(core.getArticle));
 
 // Marketing (public): pitch-page config, link opens, lead form, unsubscribe
 r.get('/mkt/config', h(mkt.publicConfig));
-r.post('/mkt/open', marketingLimiter, h(mkt.recordOpen));
+r.post('/mkt/open', marketingLimiter, optionalAuth, h(mkt.recordOpen));
 r.post('/mkt/lead', marketingLimiter, h(mkt.createLead));
 r.post('/mkt/locate', marketingLimiter, h(mkt.recordLocation));
 r.get('/mkt/unsubscribe', marketingLimiter, h(mkt.unsubscribe));
@@ -287,6 +287,7 @@ r.get('/admin-ops/tickets/:id/messages', ...A, h(support.ticketThread));
 // Marketing (super admin): links & QR codes, opens per device, leads, broadcasts, pixels
 const SA = [auth, requireRole('ADMIN'), requireSuperAdmin];
 r.get('/admin-ops/marketing/overview', ...SA, h(mkt.overview));
+r.get('/admin-ops/marketing/devices', ...SA, h(mkt.devices));
 r.get('/admin-ops/facilities/coverage', auth, requireRole('ADMIN'), h(fac.coverage));
 r.get('/admin-ops/facilities', auth, requireRole('ADMIN'), h(fac.adminList));
 r.post('/admin-ops/facilities', auth, requireRole('ADMIN'), h(fac.adminCreate));

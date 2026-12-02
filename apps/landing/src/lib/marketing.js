@@ -37,12 +37,12 @@ let lastOpen = null;
 let locationAsked = false;
 
 /** Records one open of a tracking link and remembers it for signup attribution (60 days). */
-export async function trackOpen(slug) {
+export async function trackOpen(slug, path) {
   const q = new URLSearchParams(location.search);
   const id = deviceId();
   const sig = id ? undefined : await signature();
   const r = await post('/mkt/open', {
-    slug: slug || undefined, deviceId: id || undefined, signature: sig,
+    slug: slug || undefined, path: path || undefined, deviceId: id || undefined, signature: sig,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: navigator.language,
     screen: `${screen.width}x${screen.height}`, model: await modelHint(),
     referrer: document.referrer || undefined,

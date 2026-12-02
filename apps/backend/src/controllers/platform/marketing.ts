@@ -54,6 +54,7 @@ export async function recordOpen(req: Request, res: Response) {
       timezone: str(b.timezone, 60), language: str(b.language, 20), screen: str(b.screen, 20),
       referrer: str(b.referrer, 300), utmSource: str(utm.source, 60), utmMedium: str(utm.medium, 60), utmCampaign: str(utm.campaign, 80),
       deviceType: ua.deviceType, os: ua.os, browser: ua.browser, model: ua.model, inApp: ua.inApp,
+      path: str(b.path, 120), userId: (req as any).user?.userId || undefined,
     },
   });
   // Location lookup must not slow the page down.
@@ -399,4 +400,42 @@ export async function inviteReport(req: Request, res: Response) {
   }).filter((r) => r.opens || r.signups).sort((a, b) => b.signups - a.signups || b.opens - a.opens);
   const sum = (k: 'opens' | 'devices' | 'signups' | 'confirmed' | 'coins') => rows.reduce((a, r) => a + (r[k] as number), 0);
   res.json({ days, totals: { inviters: rows.length, opens: sum('opens'), devices: sum('devices'), signups: sum('signups'), confirmed: sum('confirmed'), coins: sum('coins'), shared: rows.filter((r) => r.devices > 1).length }, rows });
+}
+
+/**
+ * GET /admin-ops/marketing/devices?days=30&q=
+ * Every device that opened the site (any page, with or without a marketing link), one row per device:
+ * first/last seen, visits, phone/browser, where, how it arrived, and the account if it signed in or up.
+ */
+export async function devices(req: Request, res: Response) {
+  const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+  const since = new Date(Date.now() - days * 86400_000);
+  const visits = await prisma.marketingVisit.findMany({ where: { createdAt: { gte: since } }, orderBy: { createdAt: 'desc' }, take: 50_000, include: { link: { select: { label: true } } } });
+  const byDevice = new Map<string, any>();
+  for (const v of visits) {
+    let d = byDevice.get(v.deviceKey);
+    if (!d) {
+      // newest visit first, so the first one seen holds the latest device details
+      d = { deviceKey: v.deviceKey, idSource: v.idSource, lastSeen: v.createdAt, firstSeen: v.createdAt, visits: 0, model: v.model, os: v.os, browser: v.browser, deviceType: v.deviceType,
+        screen: v.screen, inApp: v.inApp, language: v.language, timezone: v.timezone, city: v.city, region: v.region, country: v.country, lat: v.lat, lng: v.lng, accuracyM: v.accuracyM,
+        sources: new Set<string>(), pages: new Set<string>(), userIds: new Set<string>() };
+      byDevice.set(v.deviceKey, d);
+    }
+    d.visits++; d.firstSeen = v.createdAt;
+    if (!d.city && v.city) Object.assign(d, { city: v.city, region: v.region, country: v.country });
+    for (const k of ['model', 'os', 'browser', 'deviceType', 'screen', 'inApp', 'language', 'timezone'] as const) if (!d[k] && v[k]) d[k] = v[k];
+    if (d.lat == null && v.lat != null) Object.assign(d, { lat: v.lat, lng: v.lng, accuracyM: v.accuracyM });
+    d.sources.add(v.link?.label || v.utmSource || (v.referrer ? (() => { try { return new URL(v.referrer!).hostname; } catch { return 'referral'; } })() : 'Direct'));
+    if (v.path) d.pages.add(v.path);
+    if (v.userId) d.userIds.add(v.userId);
+  }
+  const allIds = [...new Set([...byDevice.values()].flatMap((d) => [...d.userIds]))] as string[];
+  const users = allIds.length ? await prisma.user.findMany({ where: { id: { in: allIds } }, select: { id: true, name: true, email: true, role: true } }) : [];
+  const uById = new Map(users.map((u) => [u.id, u]));
+  const q = String(req.query.q || '').toLowerCase().trim();
+  let rows = [...byDevice.values()].map((d, i) => ({ ...d, no: byDevice.size - i, sources: [...d.sources].slice(0, 6), pages: [...d.pages].slice(0, 10),
+    accounts: [...d.userIds].map((id) => uById.get(id as string)).filter(Boolean), userIds: undefined }));
+  if (q) rows = rows.filter((d) => JSON.stringify([d.model, d.os, d.browser, d.city, d.region, d.country, d.inApp, d.sources, d.accounts]).toLowerCase().includes(q));
+  const count = (k: string) => Object.entries(rows.reduce((m: any, d: any) => { const v = d[k] || 'Unknown'; m[v] = (m[v] || 0) + 1; return m; }, {})).sort((a: any, b: any) => b[1] - a[1]).slice(0, 8);
+  res.json({ total: rows.length, visits: visits.length, byType: count('deviceType'), byOs: count('os'), byCountry: count('country'), devices: rows.slice(0, 2000) });
 }

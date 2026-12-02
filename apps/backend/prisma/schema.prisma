@@ -1635,6 +1635,7 @@ model MarketingVisit {
   accuracyM   Float? // accuracy reported by the phone, in metres
   locatedAt   DateTime?
   userId      String? // set when this device later registered
+  path        String? // page opened (site visits without a marketing link)
   createdAt   DateTime       @default(now())
 
   @@index([linkId, createdAt])

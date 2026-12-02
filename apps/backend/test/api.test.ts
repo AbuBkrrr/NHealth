@@ -1376,3 +1376,22 @@ describe('admin KYC list shows every account', () => {
     expect(Object.values((await request(app).get('/api/admin-ops/kyc/' + d.id).set(t)).body.files).sort()).toEqual(['https://didit.test/f.jpg', 'https://didit.test/s.jpg']);
   });
 });
+
+describe('marketing: every device that visited the site', () => {
+  it('logs site visits (with the signed-in account) and lists one row per device', async () => {
+    const tag = uniq();
+    const p = await register('PATIENT');
+    const dev = 'dev-' + tag + '-abcdefgh';
+    const ua = 'Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36';
+    expect((await request(app).post('/api/mkt/open').set('User-Agent', ua).send({ deviceId: dev, path: '/home', language: 'en-NG', timezone: 'Africa/Lagos', screen: '412x915' })).status).toBe(200);
+    expect((await request(app).post('/api/mkt/open').set('User-Agent', ua).set(auth(p.token)).send({ deviceId: dev, path: '/patient/home' })).status).toBe(200);
+    const sa = await prisma.user.create({ data: { email: `sa-${tag}@test.io`, name: 'S', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const { signToken } = await import('@nhealth/shared-utils');
+    const t = { Authorization: 'Bearer ' + signToken({ userId: sa.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h') };
+    const r = await request(app).get('/api/admin-ops/marketing/devices?days=1&q=' + encodeURIComponent(p.user.email)).set(t);
+    expect(r.status).toBe(200);
+    const row = r.body.devices.find((d: any) => d.accounts.some((a: any) => a.id === p.user.id));
+    expect(row).toMatchObject({ visits: 2, os: expect.stringMatching(/Android/), language: 'en-NG' });
+    expect(row.pages.sort()).toEqual(['/home', '/patient/home']);
+  });
+});
