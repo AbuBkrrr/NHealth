@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
-import { planFor, Payable } from '../../services/splits';
+import { planFor, Payable, readyForCard } from '../../services/splits';
 import { enabledGateways, initialize, Gateway } from '../../services/gateways';
 import { uid } from './util';
 
@@ -22,7 +22,14 @@ export async function startCardPayment(req: Request, res: Response) {
   if (!gateway) throw ApiError.badRequest('Card payments are not configured yet - pay with coins');
   const paid = await prisma.payment.findFirst({ where: { payableType: payableType as any, payableId, status: 'CONFIRMED' } });
   if (paid) throw ApiError.conflict('This item is already paid');
-  const plan = await planFor(payableType, payableId, uid(req)).catch((e) => { throw new ApiError(e.status || 400, e.message); });
+  let plan = await planFor(payableType, payableId, uid(req)).catch((e) => { throw new ApiError(e.status || 400, e.message); });
+  // A provider whose bank account was saved before card payments went live: connect it now, then plan again.
+  const missing = plan.payees.filter((p) => p.amount > 0 && p.userId && !(gateway === 'paystack' ? p.bank?.paystackSubaccount : p.bank?.flutterwaveSubaccount));
+  if (missing.length) {
+    const accts = await prisma.bankAccount.findMany({ where: { userId: { in: missing.map((p) => p.userId) }, isPrimary: true }, select: { id: true } });
+    for (const a of accts) await readyForCard(a.id).catch(() => null);
+    if (accts.length) plan = await planFor(payableType, payableId, uid(req));
+  }
   const settled: Record<string, boolean> = {};
   const split = { paystack: [] as { subaccount: string; amount: number }[], flutterwave: [] as { id: string; amount: number }[] };
   for (const p of plan.payees) {
@@ -69,7 +76,17 @@ export async function coinPartStatus(req: Request, res: Response) {
   const applied = r ? Number(r.amount) : 0;
   const { coinCap } = await import('../../services/coinParts');
   const lim = await coinCap(payableType, payableId, total);
-  res.json({ maxCoins: Math.floor(lim.cap / COIN_VALUE_NGN), coinNote: lim.note || null, total, applied, appliedCoins: r?.coins || 0, remaining: Math.round((total - applied) * 100) / 100, balanceCoins: Math.floor(Number(ledger?.balance || 0) / COIN_VALUE_NGN), coinValue: COIN_VALUE_NGN });
+  // can this bill be paid by card? (every provider share must settle straight to their own account)
+  let cardReady = false;
+  try {
+    const live = enabledGateways().filter((g) => g === 'paystack' || g === 'flutterwave');
+    if (live.length) {
+      const plan = await planFor(payableType as Payable, payableId, uid(req));
+      cardReady = plan.payees.every((p) => p.amount <= 0 || !!(p.bank?.paystackSubaccount || p.bank?.flutterwaveSubaccount))
+        || (await prisma.bankAccount.count({ where: { userId: { in: plan.payees.map((p) => p.userId).filter(Boolean) }, isPrimary: true } })) >= plan.payees.filter((p) => p.amount > 0).length;
+    }
+  } catch { /* unknown: let the person try */ cardReady = true; }
+  res.json({ cardReady, maxCoins: Math.floor(lim.cap / COIN_VALUE_NGN), coinNote: lim.note || null, total, applied, appliedCoins: r?.coins || 0, remaining: Math.round((total - applied) * 100) / 100, balanceCoins: Math.floor(Number(ledger?.balance || 0) / COIN_VALUE_NGN), coinValue: COIN_VALUE_NGN });
 }
 export async function applyCoinPart(req: Request, res: Response) {
   const { applyCoins } = await import('../../services/coinParts');

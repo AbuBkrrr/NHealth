@@ -149,3 +149,28 @@ export async function donationReceiver(c: { institution?: { userId: string; name
   const b = await prisma.bankAccount.findFirst({ where: { userId: c.institution.userId, isPrimary: true } });
   return { kind: 'HOSPITAL' as const, userId: c.institution.userId as string | null, name: c.institution.name, regNumber: '', bankName: b?.bankName || '', accountNumber: b?.accountNumber || '', accountName: b?.verifiedName || b?.accountName || '', paystackSubaccount: b?.paystackSubaccount || null, flutterwaveSubaccount: b?.flutterwaveSubaccount || null };
 }
+
+/**
+ * Makes a provider's saved bank account ready for card split settlement: verifies the name with the bank if it was
+ * saved before a gateway was live, then creates the gateway subaccounts. Safe to call repeatedly.
+ */
+export async function readyForCard(bankAccountId: string) {
+  let b = await prisma.bankAccount.findUnique({ where: { id: bankAccountId } });
+  if (!b) return null;
+  if (!b.isVerified && env.raw.PAYSTACK_SECRET_KEY && b.bankCode && /^\d{10}$/.test(b.accountNumber)) {
+    const { resolveAccount } = await import('./transfers');
+    const name = await resolveAccount('paystack' as any, b.accountNumber, b.bankCode).catch(() => null);
+    if (name) b = await prisma.bankAccount.update({ where: { id: b.id }, data: { verifiedName: name, isVerified: true } });
+  }
+  if (b.isVerified && ((env.raw.PAYSTACK_SECRET_KEY && !b.paystackSubaccount) || (env.raw.FLUTTERWAVE_SECRET_KEY && !b.flutterwaveSubaccount))) await ensureSubaccounts(b.id);
+  return prisma.bankAccount.findUnique({ where: { id: b.id } });
+}
+/** Backfill: every primary payout account without a gateway subaccount (e.g. saved before Paystack went live). */
+export async function syncSubaccounts(limit = 50) {
+  if (!env.raw.PAYSTACK_SECRET_KEY && !env.raw.FLUTTERWAVE_SECRET_KEY) return 0;
+  const todo = await prisma.bankAccount.findMany({ where: { isPrimary: true, ...(env.raw.PAYSTACK_SECRET_KEY ? { paystackSubaccount: null } : { flutterwaveSubaccount: null }) }, take: limit, select: { id: true } });
+  let ok = 0;
+  for (const t of todo) { const b = await readyForCard(t.id).catch(() => null); if (b?.paystackSubaccount || b?.flutterwaveSubaccount) ok++; }
+  if (todo.length) console.log(`[subaccounts] ${ok}/${todo.length} payout accounts ready for card payments`);
+  return ok;
+}

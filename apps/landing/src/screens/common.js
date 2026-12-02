@@ -26,7 +26,9 @@ export function payModal({ payableType, payableId, amount, title = 'Complete pay
       const owed = Math.max(0, total - applied); // left after coins already applied
       const myCoins = Math.floor((bal || 0) / cv);
       const cash = state.config?.cashEnabled && coinable;
-      const card = coinable && (state.config?.gateways || []).some((g) => g === 'paystack' || g === 'flutterwave');
+      // card only when the provider's own account can receive it (split settlement); otherwise cash / coins
+      const card = coinable && (state.config?.gateways || []).some((g) => g === 'paystack' || g === 'flutterwave') && bill?.cardReady !== false;
+      const cardSoon = coinable && (state.config?.gateways || []).length && bill?.cardReady === false;
       // Coins for part of the bill: at most what they have, leaving at least ₦1 to pay by card or cash.
       const capCoins = bill?.maxCoins ?? Infinity; // pharmacy orders: delivery fee + over-the-counter items only
       const maxPart = Math.min(myCoins, capCoins, Math.ceil(owed / cv) - 1);
@@ -57,6 +59,7 @@ export function payModal({ payableType, payableId, amount, title = 'Complete pay
           if (!opts.some((o) => o[0] === m)) m = opts[0]?.[0];
           $('#pm', box).innerHTML = opts.map(([key, i, n, d]) => `<div class="payment-method ${key === m ? 'selected' : ''}" data-m="${key}"><div class="icon">${i}</div><div class="name">${n}</div><div class="desc">${d}</div></div>`).join('')
             || '<div class="banner warn">Payment isn\'t available for this provider yet. Please contact them.</div>';
+          if (cardSoon) $('#pm', box).insertAdjacentHTML('beforeend', '<div class="small muted mt8">💳 Card payment isn\'t available for this provider yet: they haven\'t added the bank account card payments are paid into.</div>');
           $('#paynow', box).disabled = !opts.length;
           if (k) $('#topay', box).textContent = `${k} coins (−${naira(k * cv)}) • you pay ${naira(left)} by ${m === 'cash' ? 'cash' : 'card'}`;
           else if (!applied) $('#topay', box).textContent = '';
