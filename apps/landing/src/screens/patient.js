@@ -744,12 +744,13 @@ export async function providerDetailScreen(el, { userId }) {
     (d.catalog?.length ? card(cardHead('🧪 Tests offered') + d.catalog.map((c) => item({ icon: '🧪', title: esc(c.name), sub: `${money(c.price)} • ⏱️ ${c.turnaroundHours}h${c.sampleType ? ' • ' + esc(c.sampleType) : ''}`, attrs: `data-go="/patient/labs?lab=${d.profileId}"` })).join('')) : '') +
     card(cardHead('⭐ Reviews') + (d.reviews?.length ? d.reviews.map((rv) => item({ icon: '⭐'.repeat(rv.rating).slice(0, 10), title: esc(rv.author?.name || 'Patient'), sub: esc(rv.comment || '') + ' • ' + ago(rv.createdAt) })).join('') : empty('⭐', 'No reviews yet')));
   $('#nurse', el)?.addEventListener('click', () => formModal('🩺 Request home care', [
-    { name: 'serviceType', label: 'Service', type: 'select', options: ['Home nursing visit', 'Wound dressing', 'Injection / IV therapy', 'Post-surgery care', 'Elderly care', 'Newborn & mother care', 'Vital signs check', 'Other'] },
+    // health support workers (graduates awaiting their licence) only offer non-clinical support
+    { name: 'serviceType', label: 'Service', type: 'select', options: d.tier === 'GRADUATE' ? (state.config?.nurseServices?.support || ['Elderly care & companionship', 'Vital signs check']) : [...(state.config?.nurseServices?.clinical || ['Home nursing visit', 'Wound dressing', 'Injection / IV therapy', 'Post-surgery care']), ...(state.config?.nurseServices?.support || [])] },
     { name: 'scheduledAt', label: 'When', type: 'datetime-local', required: true },
     { name: 'durationHours', label: 'Hours needed', type: 'number', value: 1, min: 1 },
     { name: 'address', label: 'Address', value: state.user.patientProfile?.address || '', required: true },
     { name: 'notes', label: 'Notes for the nurse', type: 'textarea' },
-  ], { submit: 'Send request', onSubmit: async (v) => { await post('/patient/nurse-requests', { nurseId: d.profileId, serviceType: v.serviceType, scheduledAt: new Date(v.scheduledAt).toISOString(), notes: v.notes || undefined, address: v.address, durationHours: v.durationHours }); toast('✅ Request sent - the nurse will confirm'); } }));
+  ], { intro: d.tier === 'GRADUATE' ? '<p class="small muted">This is a health support worker awaiting their nursing licence: caregiving, vitals and health education only. For injections, wound dressing or medication, book a licensed nurse.</p>' : undefined, submit: 'Send request', onSubmit: async (v) => { await post('/patient/nurse-requests', { nurseId: d.profileId, serviceType: v.serviceType, scheduledAt: new Date(v.scheduledAt).toISOString(), notes: v.notes || undefined, address: v.address, durationHours: v.durationHours }); toast('✅ Request sent - the nurse will confirm'); } }));
   $('#docs', el)?.addEventListener('click', () => modal('<div class="modal-title">👨‍⚕️ Doctors</div>' + d.doctors.map((x) => item({ avatarHtml: avatar('DOCTOR', x.user.avatarUrl), title: 'Dr. ' + esc(x.user.name), sub: esc(x.specialty), attrs: `data-go="/book/${x.user.id}"` })).join('')));
 }
 

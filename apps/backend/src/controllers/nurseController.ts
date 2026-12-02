@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { isSupportService, GRADUATE_LIMIT, SUPPORT_SERVICES } from '../services/nurseServices';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
 import { ApiError } from '../utils/ApiError';
@@ -51,7 +52,7 @@ export async function getStats(req: Request, res: Response) {
 
   const [awaitingCount, activeCount, completedRequests] = await Promise.all([
     prisma.nurseRequest.count({
-      where: { status: 'REQUESTED', OR: [{ nurseId: null }, { nurseId: nurse.id }] },
+      where: { status: 'REQUESTED', OR: [{ nurseId: null }, { nurseId: nurse.id }], ...((nurse as any).tier === 'GRADUATE' ? { serviceType: { in: SUPPORT_SERVICES } } : {}) },
     }),
     prisma.nurseRequest.count({ where: { nurseId: nurse.id, status: 'IN_PROGRESS' } }),
     prisma.nurseRequest.findMany({ where: { nurseId: nurse.id, status: 'COMPLETED' }, select: { createdAt: true } }),
@@ -72,7 +73,7 @@ export async function listAvailableRequests(req: Request, res: Response) {
   // Requests that need this nurse's action: broadcast (unclaimed) requests,
   // plus any request a patient specifically targeted at this nurse.
   const requests = await prisma.nurseRequest.findMany({
-    where: { status: 'REQUESTED', OR: [{ nurseId: null }, { nurseId: nurse.id }] },
+    where: { status: 'REQUESTED', OR: [{ nurseId: null }, { nurseId: nurse.id }], ...((nurse as any).tier === 'GRADUATE' ? { serviceType: { in: SUPPORT_SERVICES } } : {}) },
     include: { patient: { include: { user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
     orderBy: { createdAt: 'asc' },
   });
@@ -122,6 +123,7 @@ export async function acceptRequest(req: Request, res: Response) {
   const request = await prisma.nurseRequest.findUnique({ where: { id: req.params.id } });
   if (!request) throw ApiError.notFound('Request not found');
   if (request.status !== 'REQUESTED') throw ApiError.conflict(`This request is already ${request.status.toLowerCase()}`);
+  if ((nurse as any).tier === 'GRADUATE' && !isSupportService(request.serviceType)) throw ApiError.forbidden(GRADUATE_LIMIT);
 
   if (request.nurseId && request.nurseId !== nurse.id) {
     throw ApiError.forbidden('This request was sent to another nurse');

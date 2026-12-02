@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { isSupportService, GRADUATE_LIMIT, SUPPORT_SERVICES } from '../services/nurseServices';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
 import { ApiError } from '../utils/ApiError';
@@ -381,6 +382,10 @@ const nurseRequestSchema = z.object({
 
 export async function requestNurse(req: Request, res: Response) {
   const data = nurseRequestSchema.parse(req.body);
+  if (data.nurseId) {
+    const target = await prisma.nurseProfile.findUnique({ where: { id: data.nurseId }, select: { tier: true } });
+    if (target?.tier === 'GRADUATE' && !isSupportService(data.serviceType)) throw ApiError.badRequest(GRADUATE_LIMIT);
+  }
   const patient = await getPatientProfile(req.user!.userId);
   const request = await prisma.nurseRequest.create({
     data: {

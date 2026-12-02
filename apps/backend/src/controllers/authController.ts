@@ -159,8 +159,12 @@ export async function createRoleProfile(userId: string, role: Role, profile: Rec
       return prisma.nurseProfile.create({
         data: {
           userId,
-          licenseNumber: profile.licenseNumber ?? '',
-          specialty: profile.specialty,
+          licenseNumber: profile.graduate ? (profile.licenseNumber || 'PENDING') : (profile.licenseNumber ?? ''),
+          // fresh graduate awaiting the NMCN licence: verified on CV + certificate, non-clinical support only
+          tier: profile.graduate ? 'GRADUATE' : 'LICENSED',
+          school: profile.school ? String(profile.school).slice(0, 160) : undefined,
+          graduationYear: Number(profile.graduationYear) > 1950 ? Number(profile.graduationYear) : undefined,
+          specialty: profile.graduate ? 'Health support (licence pending)' : profile.specialty,
           hourlyRate: profile.hourlyRate ?? 0,
         },
       });

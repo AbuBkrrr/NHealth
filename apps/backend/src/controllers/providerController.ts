@@ -55,7 +55,7 @@ export async function listAvailableAmbulances(req: Request, res: Response) {
 export async function listAvailableNurses(req: Request, res: Response) {
   const nurses = await prisma.nurseProfile.findMany({
     where: { isAvailable: true },
-    include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+    include: { user: { select: { id: true, name: true, avatarUrl: true } } }, // includes tier: GRADUATE = health support worker, licence pending
   });
   res.json(nurses);
 }

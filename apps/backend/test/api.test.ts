@@ -1291,3 +1291,36 @@ describe('email verification reminders', () => {
     expect((await prisma.user.findUnique({ where: { id: old.user.id } }))!.verifyRemindersSent).toBe(1);
   });
 });
+
+describe('graduate nurses awaiting their licence', () => {
+  it('sign up without a licence, are verified on CV + certificate, and can only take non-clinical support', async () => {
+    const tag = uniq();
+    const r = await request(app).post('/api/auth/register').send({ email: `grad-${tag}@test.ng`, password: 'Clinic-Pass-2026', name: 'Grad Nurse', role: 'NURSE', acceptTerms: true, dataConsent: true, providerTerms: true,
+      profile: { graduate: true, school: 'ABU School of Nursing', graduationYear: 2026 } });
+    expect(r.status).toBe(201);
+    const np = await prisma.nurseProfile.findUnique({ where: { userId: r.body.user.id } });
+    expect(np).toMatchObject({ tier: 'GRADUATE', licenseNumber: 'PENDING', school: 'ABU School of Nursing', graduationYear: 2026 });
+    const { missingProviderDocs } = await import('../src/services/providerDocs');
+    expect(missingProviderDocs([], true)).toEqual(['Government-issued ID', 'Proof of address', 'CV', 'Nursing certificate / statement of result']);
+    const pat = await register('PATIENT');
+    const clinical = await request(app).post('/api/patient/nurse-requests').set(auth(pat.token)).send({ nurseId: np!.id, serviceType: 'Injection / IV therapy' });
+    expect(clinical.status).toBe(400);
+    const support = await request(app).post('/api/patient/nurse-requests').set(auth(pat.token)).send({ nurseId: np!.id, serviceType: 'Vital signs check' });
+    expect(support.status).toBe(201);
+    // an open clinical request is neither listed for nor acceptable by the graduate
+    const open = await request(app).post('/api/patient/nurse-requests').set(auth(pat.token)).send({ serviceType: 'Wound dressing' });
+    process.env.REQUIRE_PROVIDER_VERIFICATION = '0';
+    await prisma.user.update({ where: { id: r.body.user.id }, data: { verificationStatus: 'VERIFIED' } });
+    const list = await request(app).get('/api/nurse/requests/available').set(auth(r.body.token));
+    expect((list.body || []).map((x: any) => x.id)).not.toContain(open.body.id);
+    expect((await request(app).post(`/api/nurse/requests/${open.body.id}/accept`).set(auth(r.body.token))).status).toBe(403);
+    // admin upgrade after the licence arrives
+    const admin = await prisma.user.create({ data: { email: `gadm-${tag}@test.io`, name: 'A', passwordHash: 'x', role: 'ADMIN' } });
+    const { signToken } = await import('@nhealth/shared-utils');
+    const t = { Authorization: 'Bearer ' + signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: false, tv: 0 } as any, process.env.JWT_SECRET!, '1h') };
+    expect((await request(app).post(`/api/admin-ops/nurses/${r.body.user.id}/upgrade`).set(t).send({ licenseNumber: 'NMCN-123' })).status).toBe(400); // no licence uploaded yet
+    await prisma.providerDocument.create({ data: { userId: r.body.user.id, type: 'LICENSE', title: 'NMCN licence', fileUrl: '/uploads/documents/x.pdf' } });
+    expect((await request(app).post(`/api/admin-ops/nurses/${r.body.user.id}/upgrade`).set(t).send({ licenseNumber: 'NMCN-123' })).status).toBe(200);
+    expect(await prisma.nurseProfile.findUnique({ where: { userId: r.body.user.id } })).toMatchObject({ tier: 'LICENSED', licenseNumber: 'NMCN-123' });
+  });
+});

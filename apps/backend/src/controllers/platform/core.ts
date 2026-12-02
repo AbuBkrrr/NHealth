@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { SUPPORT_SERVICES, CLINICAL_SERVICES } from '../../services/nurseServices';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
@@ -23,6 +24,7 @@ export async function config(_req: Request, res: Response) {
     gateways: enabledGateways(), escrow: !!process.env.PAYSCROW_API_KEY, kyc: DIDIT_CONFIGURED(), vapidPublicKey: vapidPublicKey(),
     currencies: SUPPORTED_CURRENCIES, rates: await ratesPerNgn(), baseCurrency: 'NGN', serviceFeePercent: fin.patientServiceFeePercent,
     posTaxPercent: fin.posTaxPercent, coinValue: COIN_VALUE_NGN, coinSales: env.raw.COIN_TOPUP_ENABLED === 'true',
+    nurseServices: { support: SUPPORT_SERVICES, clinical: CLINICAL_SERVICES },
     company: { name: env.raw.COMPANY_LEGAL_NAME, rc: env.raw.COMPANY_RC_NUMBER || null, address: env.raw.COMPANY_ADDRESS || null, dpoEmail: env.raw.DPO_EMAIL, supportEmail: env.raw.SUPPORT_EMAIL },
     whatsapp: !!(env.raw.WHATSAPP_TOKEN && env.raw.WHATSAPP_PHONE_NUMBER_ID),
     support: { email: env.raw.SUPPORT_EMAIL, whatsapp: env.raw.SUPPORT_WHATSAPP ? env.raw.SUPPORT_WHATSAPP.replace(/\D/g, '') : null }, inviteRewardCoins: INVITE_REWARD_COINS, googleClientId: process.env.GOOGLE_CLIENT_ID || null,
@@ -75,7 +77,7 @@ function flatten(u: any) {
   const d = u.doctorProfile, n = u.nurseProfile, p = u.pharmacyProfile, l = u.labProfile, a = u.ambulanceProfile, i = u.institutionProfile;
   const base = { userId: u.id, role: u.role, name: u.name, avatarUrl: u.avatarUrl, icon: ROLE_ICON[u.role] || '👤', verified: u.verificationStatus === 'VERIFIED', phone: u.phone, email: u.email };
   if (d) return { ...base, profileId: d.id, title: d.specialty, location: d.hospital || d.city || '', city: d.city, fee: Number(d.consultationFee), rating: d.rating, reviewCount: d.reviewCount, experience: d.yearsExperience, qualifications: d.qualifications, languages: d.languages, bio: d.bio, lat: d.lat, lng: d.lng, homeVisit: d.homeVisit, institutionId: d.institutionId };
-  if (n) return { ...base, profileId: n.id, title: n.specialty || 'General Nursing', location: n.city || '', city: n.city, fee: Number(n.hourlyRate), rating: n.rating, reviewCount: n.reviewCount, experience: n.yearsExperience, bio: n.bio, available: n.isAvailable, lat: n.lat, lng: n.lng };
+  if (n) return { ...base, profileId: n.id, tier: n.tier, title: n.tier === 'GRADUATE' ? 'Health support worker · licence pending' : (n.specialty || 'General Nursing'), location: n.city || '', city: n.city, fee: Number(n.hourlyRate), rating: n.rating, reviewCount: n.reviewCount, experience: n.yearsExperience, bio: n.bio, available: n.isAvailable, lat: n.lat, lng: n.lng };
   if (p) return { ...base, profileId: p.id, name: p.pharmacyName || u.name, title: 'Pharmacy', location: p.address || '', city: p.city, rating: p.rating, reviewCount: p.reviewCount, hours: p.operatingHours, homeDelivery: p.homeDelivery, lat: p.lat, lng: p.lng };
   if (l) return { ...base, profileId: l.id, name: l.labName || u.name, title: 'Diagnostic Center', location: l.address || '', city: l.city, rating: l.rating, reviewCount: l.reviewCount, hours: l.operatingHours, homeCollection: l.homeCollection, lat: l.lat, lng: l.lng };
   if (a) return { ...base, profileId: a.id, name: a.operatorName || u.name, title: (a.vehicleType || 'Ambulance') + ' • ' + a.vehicleNumber, location: '', fee: Number(a.baseFee), rating: a.rating, available: a.isAvailable, lat: a.currentLat, lng: a.currentLng };
