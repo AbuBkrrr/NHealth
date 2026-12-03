@@ -668,6 +668,7 @@ model Donation {
   currency    String            @default("NGN")
   reference   String?           @unique
   allocations DonationAllocation[]
+  transferSentAt DateTime? // the donor said they sent a bank transfer
 }
 
 model InsurancePolicy {

@@ -1039,7 +1039,7 @@ function payDonation(r, after) {
       sessionStorage.setItem('nh_paid', p.internalRef);
       if (p.checkoutUrl) location.href = p.checkoutUrl; else throw new Error('Checkout unavailable');
     }));
-    $('#dsent', box)?.addEventListener('click', () => { close(); toast('💚 Thank you! It will show once the receiver confirms it.'); after?.(); });
+    $('#dsent', box)?.addEventListener('click', (e) => busy(e.target, async () => { await post('/donations/' + r.donationId + '/sent'); close(); toast('💚 Thank you! It will show once the receiver confirms it.'); after?.(); }));
   });
 }
 async function createCampaign(after) {

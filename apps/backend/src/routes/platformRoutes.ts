@@ -173,6 +173,8 @@ r.post('/cases/:id/vote', auth, requireRole('DOCTOR', 'INSTITUTION'), sensitiveL
 r.post('/donations/campaigns/:id/donate', auth, requireRole('PATIENT'), sensitiveLimiter, h(don.donate));
 r.get('/donations/campaigns/:id/pledges', auth, h(don.campaignPledges));
 r.get('/donations/campaigns/:id/transfers', auth, h(don.pendingTransfers));
+r.post('/donations/:donationId/sent', auth, requireRole('PATIENT'), h(don.markSent));
+r.post('/admin-ops/donations/:donationId/discard', auth, requireRole('ADMIN'), h(don.discardDonation));
 r.post('/donations/:donationId/received', auth, requireRole('INSTITUTION', 'ADMIN'), h(don.confirmTransfer));
 r.post('/donations/eligibility', auth, h(don.bloodEligibility));
 r.get('/donations/pledges', auth, h(don.myPledges));

@@ -1503,3 +1503,34 @@ describe('Paystack split shapes', () => {
     expect(paystackSplit([], 10000)).toEqual({});
   });
 });
+
+describe('one donation, one record', () => {
+  it('reuses the unpaid donation when the donor tries again, and lists only transfers the donor says they sent', async () => {
+    const { signToken } = await import('../src/utils/jwt');
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const { saveDonationPartner } = await import('../src/services/settings');
+    await saveDonationPartner({ enabled: true, name: 'Care Foundation', regNumber: 'IT-1', bankName: 'Access Bank', accountNumber: '0099887766', accountName: 'Care Foundation', paystackSubaccount: 'ACCT_ngo' }, admin.id);
+    try {
+      const donor = await register('PATIENT');
+      const gf = (await request(app).get('/api/donations/general').set(auth(donor.token))).body;
+      const a = await request(app).post(`/api/donations/campaigns/${gf.id}/donate`).set(auth(donor.token)).send({ amount: 100 });
+      const b = await request(app).post(`/api/donations/campaigns/${gf.id}/donate`).set(auth(donor.token)).send({ amount: 100 });
+      expect(b.body.reference).toBe(a.body.reference);
+      let list = (await request(app).get('/api/admin-ops/donations/pending').set(auth(adminTok))).body.filter((d: any) => d.reference === a.body.reference);
+      expect(list).toHaveLength(1);
+      expect(list[0].transferSentAt).toBeNull();
+      await request(app).post(`/api/donations/${a.body.donationId}/sent`).set(auth(donor.token)).expect(200);
+      list = (await request(app).get('/api/admin-ops/donations/pending').set(auth(adminTok))).body.filter((d: any) => d.reference === a.body.reference);
+      expect(list[0].transferSentAt).toBeTruthy();
+      // After saying it was sent, a new gift gets a new reference.
+      const c = await request(app).post(`/api/donations/campaigns/${gf.id}/donate`).set(auth(donor.token)).send({ amount: 100 });
+      expect(c.body.reference).not.toBe(a.body.reference);
+      await request(app).post(`/api/admin-ops/donations/${c.body.donationId}/discard`).set(auth(adminTok)).expect(200);
+      expect((await prisma.donation.findUnique({ where: { id: c.body.donationId } }))!.status).toBe('FAILED');
+      await request(app).post(`/api/donations/${a.body.donationId}/sent`).set(auth((await register('PATIENT')).token)).expect(404);
+    } finally {
+      await saveDonationPartner({ enabled: false }, admin.id);
+    }
+  });
+});
