@@ -1408,3 +1408,88 @@ describe('marketing: every device that visited the site', () => {
     expect(row.pages.sort()).toEqual(['/home', '/patient/home']);
   });
 });
+
+describe('general health care fund and treatment requests (offers + anonymous peer vote)', () => {
+  it('vets a request, lets verified providers discuss, offer and vote anonymously, then tells donors what their money paid for', async () => {
+    const { signToken } = await import('../src/utils/jwt');
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const { saveDonationPartner } = await import('../src/services/settings');
+    await saveDonationPartner({ enabled: true, name: 'Care Foundation', regNumber: 'IT-777', bankName: 'Access Bank', accountNumber: '0099887766', accountName: 'Care Foundation', paystackSubaccount: 'ACCT_ngo' }, admin.id);
+    try {
+      const org = await register('PATIENT');
+      const donor = await register('PATIENT');
+      const docA = await register('DOCTOR', { specialty: 'Cardiology', licenseNumber: 'MD-' + uniq(), yearsExperience: 12 });
+      const hospB = await register('INSTITUTION', { name: 'Unity Hospital ' + uniq(), type: 'HOSPITAL', licenseNumber: 'H-' + uniq() });
+      const docC = await register('DOCTOR', { specialty: 'Cardiology', licenseNumber: 'MD-' + uniq() });
+      const docD = await register('DOCTOR', { specialty: 'Cardiology', licenseNumber: 'MD-' + uniq() }); // not verified
+      await prisma.user.updateMany({ where: { id: { in: [docA.user.id, hospB.user.id, docC.user.id] } }, data: { verificationStatus: 'VERIFIED' } });
+
+      // The patient asks for help; sharing the case with providers needs consent.
+      const ask = { type: 'PATIENT_CASE', title: 'Heart valve surgery for Musa', description: 'Severe mitral stenosis, needs valve replacement', condition: 'Mitral valve replacement', specialty: 'Cardiology', tender: true };
+      expect((await request(app).post('/api/donations/campaigns').set(auth(org.token)).send(ask)).status).toBe(400);
+      const c = (await request(app).post('/api/donations/campaigns').set(auth(org.token)).send({ ...ask, consent: true })).body;
+      expect(c).toMatchObject({ status: 'PENDING_REVIEW', tender: true });
+      expect((await request(app).get('/api/cases/' + c.id).set(auth(docA.token))).status).toBe(404); // not vetted yet
+
+      // N-Health vets it: verified providers are alerted and offers open.
+      const opened = await request(app).post('/api/admin-ops/campaigns/' + c.id).set(auth(adminTok)).send({ status: 'ACTIVE' });
+      expect(opened.body.status).toBe('BIDDING');
+      expect(await prisma.notification.count({ where: { userId: docA.user.id, type: 'case' } })).toBe(1);
+      expect((await request(app).get('/api/cases').set(auth(docD.token))).status).toBe(403);
+      expect((await request(app).get('/api/cases/' + c.id).set(auth(docD.token))).status).toBe(404);
+      expect((await request(app).get('/api/cases').set(auth(docA.token))).body.map((x: any) => x.id)).toContain(c.id);
+
+      // Discussion and offers
+      expect((await request(app).post(`/api/cases/${c.id}/notes`).set(auth(docA.token)).send({ body: 'Is there a recent echo report?' })).status).toBe(201);
+      expect((await request(app).post(`/api/cases/${c.id}/notes`).set(auth(org.token)).send({ body: 'Yes, from last week.' })).status).toBe(201);
+      expect((await request(app).post(`/api/cases/${c.id}/bids`).set(auth(docA.token)).send({ amount: 4_500_000, successRate: 92, casesDone: 80, plan: 'Valve replacement, 7 days in ward' })).status).toBe(201);
+      const bB = await request(app).post(`/api/cases/${c.id}/bids`).set(auth(hospB.token)).send({ amount: 3_800_000, successRate: 95, casesDone: 200, yearsExperience: 20, plan: 'Surgery + 10 days care', timeline: 'Within 3 weeks' });
+      expect(bB.status).toBe(201);
+      expect((await request(app).post(`/api/cases/${c.id}/vote`).set(auth(docC.token)).send({ bidId: bB.body.id })).status).toBe(400); // voting not open
+
+      // The room shows offers by letter only: no names, no vote counts.
+      const room = (await request(app).get('/api/cases/' + c.id).set(auth(docC.token))).body;
+      expect(room.offers.map((o: any) => o.label)).toEqual(['Offer A', 'Offer B']);
+      expect(room.offers.every((o: any) => o.provider === undefined && o.votes === undefined && o.score > 0)).toBe(true);
+      expect(room.discussion).toHaveLength(2);
+      expect(room.can).toMatchObject({ offer: true, vote: false, discuss: true });
+
+      // Voting: anonymous, never for your own offer, offers closed.
+      await request(app).post(`/api/admin-ops/campaigns/${c.id}/advance`).set(auth(adminTok)).send({ to: 'VOTING' }).expect(200);
+      expect((await request(app).post(`/api/cases/${c.id}/bids`).set(auth(docC.token)).send({ amount: 3_000_000, plan: 'x' })).status).toBe(400);
+      expect((await request(app).post(`/api/cases/${c.id}/vote`).set(auth(hospB.token)).send({ bidId: bB.body.id })).status).toBe(400);
+      expect((await request(app).post(`/api/cases/${c.id}/vote`).set(auth(docC.token)).send({ bidId: bB.body.id })).status).toBe(200);
+      expect((await request(app).post(`/api/cases/${c.id}/vote`).set(auth(docA.token)).send({ bidId: bB.body.id })).status).toBe(200);
+      const { advanceCases } = await import('../src/controllers/platform/cases');
+      await advanceCases(new Date(Date.now() + 1000 * 3600_000));
+      const won = await prisma.donationCampaign.findUnique({ where: { id: c.id } });
+      expect(won).toMatchObject({ status: 'ACTIVE', awardedBidId: bB.body.id });
+      expect(Number(won!.goalAmount)).toBe(3_800_000);
+      const pub = (await request(app).get('/api/donations/campaigns/' + c.id).set(auth(donor.token))).body;
+      expect(pub.awardedTo.name).toMatch(/Unity Hospital/);
+      expect((await request(app).get('/api/cases/' + c.id).set(auth(docC.token))).body.offers.find((o: any) => o.id === bB.body.id)).toMatchObject({ votes: 2, provider: expect.stringMatching(/Unity/) });
+
+      // The general fund: donors give to the NGO, then learn exactly what their money paid for.
+      const gf = (await request(app).get('/api/donations/general').set(auth(donor.token))).body;
+      const g = await request(app).post(`/api/donations/campaigns/${gf.id}/donate`).set(auth(donor.token)).send({ amount: 3000 });
+      expect(g.body).toMatchObject({ receiver: { kind: 'NGO', name: 'Care Foundation' } });
+      await request(app).post(`/api/donations/${g.body.donationId}/received`).set(auth(adminTok)).expect(200);
+      expect((await request(app).post('/api/admin-ops/disbursements').set(auth(adminTok)).send({ campaignId: gf.id, amount: 1_000_000, payee: 'Unity Hospital', purpose: 'Surgery' })).status).toBe(400);
+      // Spend everything left in the fund (it may hold earlier gifts): oldest gifts are used first, so ours is fully used.
+      const left = (await request(app).get('/api/donations/general').set(auth(donor.token))).body.available;
+      const out = await request(app).post('/api/admin-ops/disbursements').set(auth(adminTok)).send({ campaignId: gf.id, caseId: c.id, amount: left, payee: 'Unity Hospital', purpose: "Musa's heart valve surgery" });
+      expect(out.status).toBe(201);
+      expect(out.body.donorsAlerted).toBeGreaterThanOrEqual(1);
+      expect(Number((await prisma.donationCampaign.findUnique({ where: { id: c.id } }))!.raisedAmount)).toBe(left);
+      const alert = await prisma.notification.findFirst({ where: { userId: donor.user.id, title: { contains: 'was used' } } });
+      expect(alert?.body).toMatch(/3,000.*heart valve surgery.*Unity Hospital/);
+      const mine = (await request(app).get('/api/donations/mine').set(auth(donor.token))).body;
+      expect(mine.find((d: any) => d.id === g.body.donationId)).toMatchObject({ used: 3000, uses: [expect.objectContaining({ payee: 'Unity Hospital' })] });
+      expect((await request(app).get('/api/donations/general').set(auth(donor.token))).body.available).toBe(0);
+      expect((await request(app).get('/api/donations/general').set(auth(donor.token))).body).toMatchObject({ used: expect.any(Number), uses: expect.arrayContaining([expect.objectContaining({ purpose: "Musa's heart valve surgery" })]) });
+    } finally {
+      await saveDonationPartner({ enabled: false }, admin.id);
+    }
+  });
+});

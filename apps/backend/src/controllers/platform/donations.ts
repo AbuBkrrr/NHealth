@@ -9,6 +9,7 @@ import { distanceKm } from '../../utils/geo';
 import { donationReceiver } from '../../services/splits';
 import { getDonationPartner } from '../../services/settings';
 import { uid, str, num, date, patientOf } from './util';
+import { drName } from '../../services/professions';
 
 const TYPES = ['FUND', 'PATIENT_CASE', 'BLOOD', 'ORGAN'];
 
@@ -18,6 +19,9 @@ export async function listCampaigns(req: Request, res: Response) {
   if (req.query.mine === '1') { delete where.status; where.organizerId = uid(req); }
   const type = str(req.query.type)?.toUpperCase();
   if (type && TYPES.includes(type)) where.type = type;
+  else where.type = { not: 'GENERAL' };
+  // Treatment requests being reviewed by specialists show too, so the public can follow them.
+  if (type === 'PATIENT_CASE' && where.status === 'ACTIVE') where.status = { in: ['ACTIVE', 'BIDDING', 'VOTING'] };
   if (req.query.bloodType) where.bloodType = String(req.query.bloodType);
   const items = await prisma.donationCampaign.findMany({ where, orderBy: [{ urgency: 'desc' }, { createdAt: 'desc' }], take: 100,
     include: { institution: { select: { name: true } }, organizer: { select: { name: true, verificationStatus: true } } } });
@@ -29,7 +33,16 @@ export async function getCampaign(req: Request, res: Response) {
     donations: { where: { status: 'COMPLETED' }, orderBy: { createdAt: 'desc' }, take: 20, select: { amount: true, anonymous: true, message: true, createdAt: true, patient: { select: { user: { select: { name: true } } } } } } } });
   if (!c) throw ApiError.notFound('Campaign not found');
   const donations = c.donations.map((d) => ({ amount: d.amount, message: d.message, createdAt: d.createdAt, donor: d.anonymous ? 'Anonymous' : d.patient.user.name }));
-  res.json({ ...c, donations });
+  // Treatment requests: who was chosen to treat (by an anonymous vote of verified specialists) and how many offered.
+  let awardedTo: any = null, offers = 0;
+  if (c.tender) {
+    offers = await prisma.caseBid.count({ where: { campaignId: c.id, status: { not: 'WITHDRAWN' } } });
+    const w = c.awardedBidId ? await prisma.caseBid.findUnique({ where: { id: c.awardedBidId } }) : null;
+    const u = w ? await prisma.user.findUnique({ where: { id: w.bidderId }, select: { id: true, name: true, doctorProfile: { select: { specialty: true, profession: true } }, institutionProfile: { select: { name: true } } } }) : null;
+    if (w && u) awardedTo = { userId: u.id, name: u.institutionProfile?.name || drName(u.name, u.doctorProfile?.profession), specialty: u.doctorProfile?.specialty || null, amount: w.amount, plan: w.plan, timeline: w.timeline, successRate: w.successRate };
+  }
+  const uses = await prisma.fundDisbursement.findMany({ where: { OR: [{ campaignId: c.id }, { caseId: c.id }] }, orderBy: { createdAt: 'desc' }, take: 20, select: { amount: true, payee: true, purpose: true, createdAt: true, campaignId: true } });
+  res.json({ ...c, donations, awardedTo, offers, uses: uses.map((x) => ({ ...x, fromGeneralFund: x.campaignId !== c.id })) });
 }
 /** POST /api/donations/campaigns - anyone can request; goes live after admin review (fraud protection). */
 export async function createCampaign(req: Request, res: Response) {
@@ -37,19 +50,23 @@ export async function createCampaign(req: Request, res: Response) {
   const type = String(b.type || '').toUpperCase();
   if (!TYPES.includes(type)) throw ApiError.badRequest('Type must be FUND, PATIENT_CASE, BLOOD or ORGAN');
   if (!str(b.title) || !str(b.description)) throw ApiError.badRequest('Title and description are required');
-  if ((type === 'FUND' || type === 'PATIENT_CASE') && !(num(b.goalAmount)! > 0)) throw ApiError.badRequest('Set a goal amount');
   const own = await prisma.institutionProfile.findUnique({ where: { userId: uid(req) } });
+  // A patient's treatment request can go to verified providers, who offer to treat and then vote on the best offer.
+  const tender = type === 'PATIENT_CASE' && !own && !!b.tender;
+  if (tender && !b.consent) throw ApiError.badRequest('Agree to share your case with verified doctors and hospitals');
+  if ((type === 'FUND' || type === 'PATIENT_CASE') && !tender && !(num(b.goalAmount)! > 0)) throw ApiError.badRequest('Set a goal amount');
   // Money raised goes straight to the treating hospital (never through N-Health), so money campaigns need one.
   let inst = own;
   if (!own && b.hospitalId) inst = await prisma.institutionProfile.findFirst({ where: { id: String(b.hospitalId), user: { verificationStatus: 'VERIFIED', isActive: true } } });
   const ngo = await getDonationPartner();
-  if ((type === 'FUND' || type === 'PATIENT_CASE') && !inst && !ngo.enabled) throw ApiError.badRequest('Choose the hospital treating the patient: donations are paid straight to the hospital');
+  if ((type === 'FUND' || type === 'PATIENT_CASE') && !inst && !ngo.enabled && !tender) throw ApiError.badRequest('Choose the hospital treating the patient: donations are paid straight to the hospital');
   const c = await prisma.donationCampaign.create({ data: {
     type, title: str(b.title, 160)!, description: str(b.description, 5000)!, beneficiaryName: str(b.beneficiaryName, 120), organizerId: uid(req), institutionId: inst?.id,
     goalAmount: num(b.goalAmount) || 0, currency: str(b.currency, 3)?.toUpperCase() || 'NGN', bloodType: str(b.bloodType, 5), organ: str(b.organ, 40), unitsNeeded: num(b.unitsNeeded),
     urgency: ['NORMAL', 'URGENT', 'CRITICAL'].includes(b.urgency) ? b.urgency : 'NORMAL', location: str(b.location, 300), lat: num(b.lat), lng: num(b.lng),
     contactName: str(b.contactName, 120), contactPhone: str(b.contactPhone, 30), contactEmail: str(b.contactEmail, 120), imageUrl: str(b.imageUrl, 2000), deadline: date(b.deadline),
     status: own ? 'ACTIVE' : 'PENDING_REVIEW',
+    tender, condition: str(b.condition, 200), specialty: str(b.specialty, 80),
   } });
   if (inst && !own) await notify(inst.userId, 'donation', 'Fundraising for one of your patients', `"${c.title}" was created for a patient at your hospital. Donations are paid straight to ${ngo.enabled ? ngo.name + ' (our registered NGO partner)' : 'your hospital\'s account'}. N-Health will review it before it goes live.`, { email: true, data: { campaignId: c.id } });
   res.status(201).json(c);
@@ -63,7 +80,7 @@ export async function donate(req: Request, res: Response) {
   const amount = Math.round(Number(req.body.amount));
   if (!(amount >= 100)) throw ApiError.badRequest('Minimum donation is ₦100');
   const c = await prisma.donationCampaign.findUnique({ where: { id: req.params.id }, include: { institution: true } });
-  if (!c || c.status !== 'ACTIVE' || !['FUND', 'PATIENT_CASE'].includes(c.type)) throw ApiError.badRequest('This campaign is not accepting money');
+  if (!c || c.status !== 'ACTIVE' || !['FUND', 'PATIENT_CASE', 'GENERAL'].includes(c.type)) throw ApiError.badRequest('This campaign is not accepting money');
   const rcv = await donationReceiver(c);
   if (!rcv) throw ApiError.badRequest('This campaign has no receiving hospital yet');
   const p = await patientOf(uid(req));

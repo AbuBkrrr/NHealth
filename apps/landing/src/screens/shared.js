@@ -40,6 +40,7 @@ export async function notificationsScreen(el) {
     if (t === 'payment') return go(r === 'PATIENT' ? '/patient/wallet' : '/provider/earnings');
     if (t === 'kyc') return go('/kyc');
     if (t === 'support' && d.ticketId) return go('/support/ticket/' + d.ticketId);
+    if (t === 'case' && d.caseId) return go('/cases/' + d.caseId);
     if (t === 'donation') return go(d.campaignId ? '/donations/campaign/' + d.campaignId : '/patient/donations');
     if (t === 'reminder') return go('/patient/records?tab=reminders');
     if (t === 'gig' && d.gigId) return go('/jobs/' + d.gigId); // employers see an 'Applicants' button there

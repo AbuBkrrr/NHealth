@@ -66,6 +66,9 @@ export async function runOnce(now = new Date()) {
 
   // Providers' bank accounts not yet connected for card split payments (e.g. saved before Paystack went live)
   if (now.getUTCMinutes() === 37) await syncSubaccounts().catch((e) => console.error('[scheduler] subaccounts', e));
+
+  // Treatment requests: close offers / voting when their time is up
+  if (now.getUTCMinutes() % 5 === 0) await import('../controllers/platform/cases').then((m) => m.advanceCases(now)).catch((e) => console.error('[scheduler] cases', e));
 }
 
 /** Automatic provider payouts on the admin-configured schedule (Africa/Lagos time). Runs once per slot. */

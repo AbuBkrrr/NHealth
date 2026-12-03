@@ -23,6 +23,7 @@ export async function doctorHome(el) {
       <div class="quick-action doctor-action" data-go="/doctor/schedule" tabindex="0"><span class="icon">🗓️</span><span class="label">My calendar</span></div>
       <div class="quick-action doctor-action" data-go="/doctor/lab-results" tabindex="0"><span class="icon">🔬</span><span class="label">Test results</span></div>
       <div class="quick-action doctor-action" data-go="/referrals" tabindex="0"><span class="icon">↗️</span><span class="label">Referrals</span></div>
+      <div class="quick-action doctor-action" data-go="/cases" tabindex="0"><span class="icon">🩺</span><span class="label">Treatment requests</span></div>
       <div class="quick-action doctor-action" data-go="/messages" tabindex="0"><span class="icon">💬</span><span class="label">Messages</span></div>
       <div class="quick-action doctor-action" data-go="/provider/earnings" tabindex="0"><span class="icon">💰</span><span class="label">Earnings</span></div>
       <div class="quick-action emergency" data-go="/doctor/emergencies" tabindex="0"><span class="icon">🚨</span><span class="label">Emergencies</span></div>
@@ -493,6 +494,7 @@ export async function institutionHome(el) {
       <div class="quick-action institution-action" data-go="/institution/staff" tabindex="0"><span class="icon">👥</span><span class="label">Staff</span></div>
       <div class="quick-action institution-action" data-go="/institution/patients" tabindex="0"><span class="icon">🛏️</span><span class="label">Patients</span></div>
       <div class="quick-action institution-action" data-go="/institution/reports" tabindex="0"><span class="icon">📊</span><span class="label">Reports</span></div>
+      <div class="quick-action institution-action" data-go="/cases" tabindex="0"><span class="icon">🩺</span><span class="label">Treatment requests</span></div>
       <div class="quick-action institution-action" data-go="/patient/donations?tab=mine" tabindex="0"><span class="icon">❤️</span><span class="label">Campaigns</span></div>
       <div class="quick-action institution-action" data-go="/messages" tabindex="0"><span class="icon">💬</span><span class="label">Messages</span></div>
       <div class="quick-action institution-action" data-go="/institution/profile" tabindex="0"><span class="icon">⚙️</span><span class="label">Facility info</span></div>
