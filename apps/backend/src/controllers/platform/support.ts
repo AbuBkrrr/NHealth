@@ -21,9 +21,14 @@ async function thread(t: NonNullable<Ticket>) {
 }
 const view = async (t: NonNullable<Ticket>) => ({ id: t.id, status: t.status, subject: t.subject, messages: await thread(t) });
 
-async function tellStaff(t: NonNullable<Ticket>, body: string) {
+/**
+ * Alerts every admin about a support message. A new ticket, or a message on a ticket that was waiting on the
+ * person (answered/closed), is also emailed so nobody has to keep the console open; replies in a live chat that
+ * staff are already in stay in-app only.
+ */
+export async function tellStaff(t: NonNullable<Ticket>, body: string, email = false) {
   const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
-  await Promise.all(admins.map((a) => notify(a.id, 'support', `💬 ${t.userName}: ${t.subject}`, body.slice(0, 160), { data: { ticketId: t.id } }).catch(() => null)));
+  await Promise.all(admins.map((a) => notify(a.id, 'support', `💬 ${t.userName}: ${t.subject}`, body.slice(0, 160), { email, data: { ticketId: t.id } }).catch(() => null)));
   getIo()?.to('role:ADMIN').emit('support:message', { ticketId: t.id });
 }
 
@@ -49,7 +54,7 @@ export async function postChat(req: Request, res: Response) {
     if (!t) {
       const u = await prisma.user.findUnique({ where: { id: me }, select: { name: true, email: true } });
       t = await prisma.supportTicket.create({ data: { userId: me, userName: u!.name, userEmail: u!.email, subject: 'Live chat', category: 'chat', channel: 'chat', message, lastMessageAt: new Date() } });
-      await tellStaff(t, message);
+      await tellStaff(t, message, true);
       return res.status(201).json(await view(t));
     }
   } else {
@@ -60,13 +65,14 @@ export async function postChat(req: Request, res: Response) {
       if (!name || !email || !/^\S+@\S+\.\S+$/.test(email)) throw ApiError.badRequest('Add your name and email so we can reply');
       token = crypto.randomBytes(24).toString('hex');
       t = await prisma.supportTicket.create({ data: { userName: name, userEmail: email, subject: 'Live chat (visitor)', category: 'chat', channel: 'chat', guestToken: token, message, lastMessageAt: new Date() } });
-      await tellStaff(t, message);
+      await tellStaff(t, message, true);
       return res.status(201).json({ ...(await view(t)), token });
     }
   }
+  const wasWaiting = t!.status !== 'open';
   await prisma.supportMessage.create({ data: { ticketId: t!.id, authorId: me, body: message } });
   t = await prisma.supportTicket.update({ where: { id: t!.id }, data: { status: 'open', lastMessageAt: new Date() } });
-  await tellStaff(t, message);
+  await tellStaff(t, message, wasWaiting);
   res.status(201).json({ ...(await view(t)), token });
 }
 
@@ -139,6 +145,6 @@ export async function replyMyTicket(req: Request, res: Response) {
   if (!message) throw ApiError.badRequest('Type a message');
   await prisma.supportMessage.create({ data: { ticketId: t0.id, authorId: uid(req), fromStaff: false, body: message } });
   const t = await prisma.supportTicket.update({ where: { id: t0.id }, data: { status: 'open', closedAt: null, lastMessageAt: new Date() } });
-  await tellStaff(t, message);
+  await tellStaff(t, message, t0.status !== 'open');
   res.status(201).json(await view(t));
 }

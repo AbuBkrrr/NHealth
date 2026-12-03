@@ -28,4 +28,11 @@ echo "==> Restarting (runs migrations)"
 systemctl restart nhealth-api
 for i in $(seq 1 60); do curl -fsS http://127.0.0.1:$PORT/health >/dev/null 2>&1 && break; sleep 2; done
 curl -fsS http://127.0.0.1:$PORT/health && echo && echo "✔ Updated to $(git -C "$APP_DIR" rev-parse --short HEAD)" || { journalctl -u nhealth-api -n 50 --no-pager; exit 1; }
+# Older installs: make browsers re-check index.html (else a phone keeps an old page whose files were deleted -> blank screen)
+CONF=/etc/nginx/sites-available/nhealth.conf
+if [ -f "$CONF" ] && grep -q 'location / { try_files \$uri \$uri/ /index.html; }' "$CONF"; then
+  cp "$CONF" "$CONF.bak"
+  sed -i 's|location / { try_files \$uri \$uri/ /index.html; }|location / { expires epoch; try_files $uri $uri/ /index.html; }|' "$CONF"
+  nginx -t 2>/dev/null || { echo "nginx rejected the cache fix; keeping the old config"; mv "$CONF.bak" "$CONF"; }
+fi
 systemctl reload nginx

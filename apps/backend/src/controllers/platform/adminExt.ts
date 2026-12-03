@@ -157,7 +157,8 @@ export async function setRate(req: Request, res: Response) {
   res.json(await prisma.currencyRate.upsert({ where: { code }, create: { code, perNgn }, update: { perNgn } }));
 }
 export async function listTickets(req: Request, res: Response) {
-  res.json(await prisma.supportTicket.findMany({ where: req.query.status ? { status: String(req.query.status) } : {}, orderBy: { createdAt: 'desc' }, take: 200 }));
+  // Newest activity first, so a new message on an older chat comes to the top instead of being buried.
+  res.json(await prisma.supportTicket.findMany({ where: req.query.status ? { status: String(req.query.status) } : {}, orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 200 }));
 }
 export async function replyTicket(req: Request, res: Response) {
   const t = await prisma.supportTicket.update({ where: { id: req.params.id }, data: { adminReply: str(req.body.reply, 5000), repliedById: uid(req), repliedAt: new Date(), status: req.body.close ? 'closed' : 'answered', closedAt: req.body.close ? new Date() : undefined } });

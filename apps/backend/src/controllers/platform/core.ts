@@ -224,7 +224,10 @@ export async function createTicket(req: Request, res: Response) {
   const u = await prisma.user.findUnique({ where: { id: uid(req) } });
   const subject = str(req.body.subject, 200), message = str(req.body.message, 5000);
   if (!subject || !message) throw ApiError.badRequest('Subject and message are required');
-  const t = await prisma.supportTicket.create({ data: { userId: u!.id, userName: u!.name, userEmail: u!.email, subject, message, category: str(req.body.category, 50) || 'general', priority: req.body.priority === 'high' ? 'high' : 'normal' } });
+  const t = await prisma.supportTicket.create({ data: { userId: u!.id, userName: u!.name, userEmail: u!.email, subject, message, category: str(req.body.category, 50) || 'general', priority: req.body.priority === 'high' ? 'high' : 'normal', lastMessageAt: new Date() } });
+  // Staff are alerted (in the console and by email) - before, a ticket from the support form reached nobody.
+  const { tellStaff } = await import('./support');
+  await tellStaff(t, message, true);
   res.status(201).json(t);
 }
 export async function myTickets(req: Request, res: Response) {

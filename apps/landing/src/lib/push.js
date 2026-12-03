@@ -10,6 +10,7 @@ export async function registerSW() {
     const check = () => navigator.onLine && reg.update().catch(() => null);
     setInterval(check, 30 * 60 * 1000);
     window.addEventListener('online', check);
+    import('./updates.js').then((m) => { m.watchUpdates(reg); m.showWhatsNew(/whatsnew=1/.test(location.hash)); }).catch(() => null);
     return reg;
   } catch { return null; }
 }
