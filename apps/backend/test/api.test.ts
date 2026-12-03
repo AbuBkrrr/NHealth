@@ -1534,3 +1534,21 @@ describe('one donation, one record', () => {
     }
   });
 });
+
+describe('support reaches staff', () => {
+  it('alerts admins about a ticket from the support form, and lists the latest activity first', async () => {
+    const { signToken } = await import('../src/utils/jwt');
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN' } });
+    const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const u = await register('PATIENT');
+    const old = await request(app).post('/api/support/tickets').set(auth(u.token)).send({ subject: 'Old question', message: 'Hello' });
+    expect(old.status).toBe(201);
+    expect(await prisma.notification.count({ where: { userId: admin.id, type: 'support', data: { path: ['ticketId'], equals: old.body.id } } })).toBe(1);
+    const other = await register('PATIENT');
+    await request(app).post('/api/support/tickets').set(auth(other.token)).send({ subject: 'Newer question', message: 'Hi' }).expect(201);
+    // A new message on the older ticket brings it back to the top.
+    await request(app).post(`/api/support/tickets/${old.body.id}/messages`).set(auth(u.token)).send({ message: 'Any update?' }).expect(201);
+    const list = (await request(app).get('/api/admin-ops/tickets?status=open').set(auth(adminTok))).body;
+    expect(list[0].id).toBe(old.body.id);
+  });
+});
