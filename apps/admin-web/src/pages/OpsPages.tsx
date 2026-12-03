@@ -435,13 +435,29 @@ function FundUse() {
 /** Bank-transfer donations waiting to be matched against the receiver's statement. */
 function PendingDonations() {
   const { items, reload } = useList<any>('/admin-ops/donations/pending');
-  const confirm = async (id: string) => { try { await api.post('/donations/' + id + '/received'); reload(); } catch (e) { alert(getErrorMessage(e)); } };
+  const [showTries, setShowTries] = useState(false);
+  const act = async (id: string, path: string, ask?: string) => {
+    if (ask && !window.confirm(ask)) return;
+    try { await api.post(path.replace(':id', id)); reload(); } catch (e) { alert(getErrorMessage(e)); }
+  };
+  const sent = items.filter((d) => d.transferSentAt), tries = items.filter((d) => !d.transferSentAt);
   if (!items.length) return null;
+  const table = (rows: any[], tried: boolean) => (
+    <table><thead><tr><th>Reference</th><th>Amount</th><th>Campaign</th><th>Donor</th><th>{tried ? 'Started' : 'Sent'}</th><th /></tr></thead>
+      <tbody>{rows.map((d) => <tr key={d.id}><td>{d.reference}</td><td>{naira(d.amount)}</td><td>{d.campaign}</td><td>{d.patient?.user?.name}</td><td>{new Date(d.transferSentAt || d.createdAt).toLocaleString()}</td>
+        <td style={{ whiteSpace: 'nowrap' }}><button onClick={() => act(d.id, '/donations/:id/received', 'Confirm this money reached the account? The donor is thanked and it counts towards the campaign.')}>Received</button>{' '}
+          <button className="outline" onClick={() => act(d.id, '/admin-ops/donations/:id/discard', tried ? 'Remove this unpaid attempt?' : 'Mark as not received? The donor is told we could not find the transfer.')}>{tried ? 'Remove' : 'Not received'}</button></td></tr>)}</tbody></table>
+  );
   return (
     <div className="card" style={{ padding: 0 }}>
-      <h3 style={{ margin: 12 }}>Bank transfers to confirm</h3>
-      <table><thead><tr><th>Reference</th><th>Amount</th><th>Campaign</th><th>Donor</th><th>Date</th><th /></tr></thead>
-        <tbody>{items.map((d) => <tr key={d.id}><td>{d.reference}</td><td>{naira(d.amount)}</td><td>{d.campaign}</td><td>{d.patient?.user?.name}</td><td>{new Date(d.createdAt).toLocaleDateString()}</td><td><button onClick={() => confirm(d.id)}>Received</button></td></tr>)}</tbody></table>
+      <h3 style={{ margin: 12 }}>Bank transfers to confirm ({sent.length})</h3>
+      <p style={{ margin: '0 12px 8px', fontSize: 13 }}>The donor tapped "I've sent it". Match the reference on the account statement, then confirm. Card payments confirm themselves.</p>
+      {sent.length ? table(sent, false) : <p style={{ margin: '0 12px 12px', fontSize: 13 }}>None waiting.</p>}
+      {tries.length > 0 && <div style={{ margin: 12 }}>
+        <button className="outline" onClick={() => setShowTries(!showTries)}>{showTries ? 'Hide' : 'Show'} {tries.length} unpaid attempt{tries.length === 1 ? '' : 's'}</button>
+        <p style={{ fontSize: 12, margin: '6px 0' }}>Started a donation but never paid by card or said they sent a transfer (e.g. closed the payment window). Confirm only if the money shows on the statement; otherwise remove.</p>
+        {showTries && table(tries, true)}
+      </div>}
     </div>
   );
 }

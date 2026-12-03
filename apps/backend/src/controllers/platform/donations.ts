@@ -84,7 +84,11 @@ export async function donate(req: Request, res: Response) {
   const rcv = await donationReceiver(c);
   if (!rcv) throw ApiError.badRequest('This campaign has no receiving hospital yet');
   const p = await patientOf(uid(req));
-  const d = await prisma.donation.create({ data: { patientId: p.id, campaign: c.title, campaignId: c.id, amount, anonymous: !!req.body.anonymous, message: str(req.body.message, 300), currency: c.currency, reference: 'DN-' + crypto.randomBytes(6).toString('hex') } });
+  // Trying again (e.g. after a failed card attempt) reuses the same unpaid donation and reference: one gift, one record.
+  const open = await prisma.donation.findFirst({ where: { patientId: p.id, campaignId: c.id, amount, status: 'PENDING', transferSentAt: null, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } }, orderBy: { createdAt: 'desc' } });
+  const fields = { anonymous: !!req.body.anonymous, message: str(req.body.message, 300) };
+  const d = open ? await prisma.donation.update({ where: { id: open.id }, data: fields })
+    : await prisma.donation.create({ data: { patientId: p.id, campaign: c.title, campaignId: c.id, amount, ...fields, currency: c.currency, reference: 'DN-' + crypto.randomBytes(6).toString('hex') } });
   res.status(201).json({
     donationId: d.id, reference: d.reference, amount, receiver: { kind: rcv.kind, name: rcv.name, regNumber: rcv.regNumber || null }, hospital: c.institution?.name || null,
     card: !!(rcv.paystackSubaccount || rcv.flutterwaveSubaccount),
@@ -92,11 +96,37 @@ export async function donate(req: Request, res: Response) {
   });
 }
 
+/** POST /api/donations/:donationId/sent - the donor says they sent the bank transfer; the receiver can now match it. */
+export async function markSent(req: Request, res: Response) {
+  const p = await patientOf(uid(req));
+  const d = await prisma.donation.findFirst({ where: { id: req.params.donationId, patientId: p.id } });
+  if (!d) throw ApiError.notFound('Donation not found');
+  if (d.status !== 'PENDING') return res.json({ ok: true });
+  await prisma.donation.update({ where: { id: d.id }, data: { transferSentAt: new Date() } });
+  const ngo = await getDonationPartner();
+  const c = d.campaignId ? await prisma.donationCampaign.findUnique({ where: { id: d.campaignId }, include: { institution: true } }) : null;
+  const who = ngo.enabled || !c?.institution ? (await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } })).map((a) => a.id) : [c.institution.userId];
+  await Promise.all(who.map((id) => notify(id, 'donation', 'Bank transfer to confirm', `A donor says they sent ₦${Number(d.amount).toLocaleString()} for "${d.campaign}" (reference ${d.reference}). Check the account statement and confirm it.`, { data: { campaignId: d.campaignId } })));
+  res.json({ ok: true });
+}
+
+/** POST /api/admin-ops/donations/:donationId/discard - an unpaid attempt or a transfer that never arrived. */
+export async function discardDonation(req: Request, res: Response) {
+  const d = await prisma.donation.findUnique({ where: { id: req.params.donationId } });
+  if (!d || d.status !== 'PENDING') throw ApiError.notFound('Pending donation not found');
+  await prisma.donation.update({ where: { id: d.id }, data: { status: 'FAILED' } });
+  if (d.transferSentAt) {
+    const donor = await prisma.patientProfile.findUnique({ where: { id: d.patientId } });
+    if (donor) await notify(donor.userId, 'donation', 'Transfer not found', `We could not find your transfer of ₦${Number(d.amount).toLocaleString()} (reference ${d.reference}) for "${d.campaign}". If you sent it, contact support with your receipt.`);
+  }
+  res.json({ ok: true });
+}
+
 /** GET /api/donations/campaigns/:id/transfers - the receiving hospital sees bank-transfer donations to confirm. */
 export async function pendingTransfers(req: Request, res: Response) {
   const c = await prisma.donationCampaign.findUnique({ where: { id: req.params.id }, include: { institution: true } });
   if (!c || ((req as any).user?.role !== 'ADMIN' && c.institution?.userId !== uid(req) && c.organizerId !== uid(req))) throw ApiError.notFound('Campaign not found');
-  res.json(await prisma.donation.findMany({ where: { campaignId: c.id, status: 'PENDING' }, orderBy: { createdAt: 'desc' }, take: 200,
+  res.json(await prisma.donation.findMany({ where: { campaignId: c.id, status: 'PENDING', transferSentAt: { not: null } }, orderBy: { createdAt: 'desc' }, take: 200,
     select: { id: true, amount: true, reference: true, anonymous: true, createdAt: true, patient: { select: { user: { select: { name: true } } } } } }));
 }
 
@@ -262,8 +292,9 @@ export async function putPartner(req: Request, res: Response) {
 }
 /** GET /api/admin-ops/donations/pending - bank-transfer donations waiting to be confirmed against the receiver's statement. */
 export async function adminPendingDonations(_req: Request, res: Response) {
-  res.json(await prisma.donation.findMany({ where: { status: 'PENDING', campaignId: { not: null } }, orderBy: { createdAt: 'desc' }, take: 500,
-    select: { id: true, amount: true, reference: true, createdAt: true, campaign: true, campaignId: true, patient: { select: { user: { select: { name: true, email: true } } } } } }));
+  // Donor-confirmed transfers first; unpaid attempts (e.g. a card checkout that was abandoned) after them.
+  res.json(await prisma.donation.findMany({ where: { status: 'PENDING', campaignId: { not: null } }, orderBy: [{ transferSentAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 500,
+    select: { id: true, amount: true, reference: true, createdAt: true, transferSentAt: true, campaign: true, campaignId: true, patient: { select: { user: { select: { name: true, email: true } } } } } }));
 }
 
 /** GET/PUT /api/admin-ops/insurance-broker - the licensed broker that receives enrolment requests. */
