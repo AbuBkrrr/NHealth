@@ -22,15 +22,38 @@ export interface InitResult { checkoutUrl?: string; accessCode?: string; publicK
 /** Per-payee shares settled straight to their subaccounts (flat amounts in NGN). The main account keeps the rest. */
 export interface SplitShares { paystack?: { subaccount: string; amount: number }[]; flutterwave?: { id: string; amount: number }[] }
 
+/**
+ * How the money is shared at payment time.
+ * - One receiver gets everything (e.g. a donation to the partner NGO): send it to that subaccount with no N-Health
+ *   charge, and the receiver bears Paystack's fee (N-Health's share is 0, so it can't bear it - Paystack rejects that).
+ * - Several receivers and nothing left for N-Health: fees are shared in proportion.
+ * - Otherwise N-Health keeps the remainder (commission + booking fee) and bears the fees.
+ */
+export function paystackSplit(shares: { subaccount: string; amount: number }[], kobo: number): Record<string, any> {
+  const subs = shares.map((x) => ({ subaccount: x.subaccount, share: Math.round(x.amount * 100) })).filter((x) => x.share > 0);
+  if (!subs.length) return {};
+  const total = subs.reduce((t, x) => t + x.share, 0);
+  if (subs.length === 1 && subs[0].share >= kobo) return { subaccount: subs[0].subaccount, transaction_charge: 0, bearer: 'subaccount' };
+  return { split: { type: 'flat', bearer_type: total >= kobo ? 'all-proportional' : 'account', subaccounts: subs } };
+}
+
+/** Turns a gateway's refusal into a clear message (its own reason), and logs it for the server admin. */
+function gatewayError(name: string, e: any) {
+  const why = e?.response?.data?.message || e?.message || 'unknown error';
+  console.error(`[${name}] initialize failed`, e?.response?.status, JSON.stringify(e?.response?.data || {}).slice(0, 500));
+  return Object.assign(new Error(`${name} could not start the payment: ${why}`), { status: e?.response?.status && e.response.status < 500 ? 400 : 502 });
+}
+
 export async function initialize(gateway: Gateway, o: { reference: string; amount: number; currency: string; email: string; name: string; callbackUrl: string; channels?: string[]; split?: SplitShares; description?: string }): Promise<InitResult> {
   if (gateway === 'paystack') {
+    const kobo = Math.round(o.amount * 100);
     const r = await http.post('https://api.paystack.co/transaction/initialize', {
-      email: o.email, amount: Math.round(o.amount * 100), currency: o.currency, reference: o.reference, callback_url: o.callbackUrl,
+      email: o.email, amount: kobo, currency: o.currency, reference: o.reference, callback_url: o.callbackUrl,
       // no channel list: Paystack offers every payment method enabled on the account (card, bank transfer, USSD, QR,
       // pay with bank, Apple Pay, mobile money, OPay...) and new ones appear automatically when Paystack enables them
       ...(o.channels?.length ? { channels: o.channels } : {}), metadata: { name: o.name },
-      ...(o.split?.paystack?.length ? { split: { type: 'flat', bearer_type: 'account', subaccounts: o.split.paystack.map((x) => ({ subaccount: x.subaccount, share: Math.round(x.amount * 100) })) } } : {}),
-    }, { headers: { Authorization: `Bearer ${env.raw.PAYSTACK_SECRET_KEY}` } });
+      ...paystackSplit(o.split?.paystack || [], kobo),
+    }, { headers: { Authorization: `Bearer ${env.raw.PAYSTACK_SECRET_KEY}` } }).catch((e) => { throw gatewayError('Paystack', e); });
     return { checkoutUrl: r.data.data.authorization_url, accessCode: r.data.data.access_code, publicKey: env.raw.PAYSTACK_PUBLIC_KEY };
   }
   if (gateway === 'flutterwave') {
@@ -39,7 +62,7 @@ export async function initialize(gateway: Gateway, o: { reference: string; amoun
       customer: { email: o.email, name: o.name }, payment_options: 'card,banktransfer,ussd,account,mobilemoneyghana,mpesa',
       customizations: { title: 'N-Health', description: o.description || 'N-Health coins top-up' },
       ...(o.split?.flutterwave?.length ? { subaccounts: o.split.flutterwave.map((x) => ({ id: x.id, transaction_charge_type: 'flat_subaccount', transaction_charge: Math.round(x.amount * 100) / 100 })) } : {}),
-    }, { headers: { Authorization: `Bearer ${env.raw.FLUTTERWAVE_SECRET_KEY}` } });
+    }, { headers: { Authorization: `Bearer ${env.raw.FLUTTERWAVE_SECRET_KEY}` } }).catch((e) => { throw gatewayError('Flutterwave', e); });
     return { checkoutUrl: r.data.data.link, publicKey: env.raw.FLUTTERWAVE_PUBLIC_KEY };
   }
   throw Object.assign(new Error(gateway + ' checkout is handled by its own inline widget'), { status: 400 });
