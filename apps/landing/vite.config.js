@@ -29,7 +29,11 @@ function precacheManifest() {
   };
 }
 
+// Newest release in public/whats-new.json: the app compares it with the published notes to offer "Update now".
+const RELEASE = (() => { try { return JSON.parse(fs.readFileSync(path.resolve('public/whats-new.json'), 'utf8'))[0]?.version || '0'; } catch { return '0'; } })();
+
 export default defineConfig({
+  define: { __RELEASE__: JSON.stringify(RELEASE) },
   build: { outDir: 'dist', sourcemap: false, target: 'es2019', chunkSizeWarningLimit: 900 },
   server: { port: 5173 },
   plugins: [precacheManifest()],

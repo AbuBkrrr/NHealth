@@ -142,7 +142,7 @@ function warmUp() {
 }
 subscribe((_s, p) => { if ('unread' in p) { const c = document.querySelector('.bell .count'); const bell = document.querySelector('.bell'); if (bell) { if (c) c.remove(); if (state.unread > 0) bell.insertAdjacentHTML('beforeend', `<span class="count">${state.unread > 99 ? '99+' : state.unread}</span>`); } } });
 
-navigator.serviceWorker?.addEventListener?.('message', (e) => { if (e.data?.type === 'open-notifications') go('/notifications'); });
+navigator.serviceWorker?.addEventListener?.('message', (e) => { if (e.data?.type === 'open-notifications') go('/notifications'); if (e.data?.type === 'apply-update') import('./lib/updates.js').then((m) => m.openUpdate()); });
 
 // ---------- Boot ----------
 // The app opens straight away from what is saved on the phone; fresh data follows in the background.

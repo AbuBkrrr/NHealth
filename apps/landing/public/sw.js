@@ -79,10 +79,12 @@ self.addEventListener('push', (e) => {
     renotify: true, silent: false, requireInteraction: d.type === 'emergency', // sound + vibration on every new one, even with the same tag
   }));
 });
+self.addEventListener('message', (e) => { if (e.data?.type === 'SKIP_WAITING') self.skipWaiting(); });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const update = e.notification.tag === 'update'; // "New update" -> install it / show what's new
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => {
-    for (const c of list) { if ('focus' in c) { c.postMessage({ type: 'open-notifications' }); return c.focus(); } }
-    return self.clients.openWindow('/#/notifications');
+    for (const c of list) { if ('focus' in c) { c.postMessage({ type: update ? 'apply-update' : 'open-notifications' }); return c.focus(); } }
+    return self.clients.openWindow(update ? '/#/?whatsnew=1' : '/#/notifications');
   }));
 });
