@@ -667,6 +667,7 @@ model Donation {
   message     String?
   currency    String            @default("NGN")
   reference   String?           @unique
+  allocations DonationAllocation[]
 }
 
 model InsurancePolicy {
@@ -1415,6 +1416,17 @@ model DonationCampaign {
   donations Donation[]
   pledges   DonorPledge[]
 
+  // Treatment requests ("tender"): verified providers discuss the case, make offers, then vote anonymously
+  tender        Boolean            @default(false)
+  condition     String?
+  specialty     String?
+  biddingEndsAt DateTime?
+  votingEndsAt  DateTime?
+  awardedBidId  String?
+  bids          CaseBid[]
+  caseNotes     CaseNote[]
+  disbursements FundDisbursement[]
+
   @@index([type, status])
 }
 
@@ -1866,4 +1878,76 @@ model CoinSponsorship {
 
   @@index([fromUserId, createdAt])
   @@index([toUserId, status])
+}
+
+// ============ TREATMENT REQUESTS (offers + anonymous peer vote) & FUND USE ============
+
+model CaseBid {
+  id              String           @id @default(uuid())
+  campaignId      String
+  campaign        DonationCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  bidderId        String // the doctor's or institution's user id
+  amount          Decimal
+  successRate     Int? // % success claimed for similar cases
+  casesDone       Int?
+  yearsExperience Int              @default(0)
+  plan            String
+  timeline        String?
+  status          String           @default("SUBMITTED") // SUBMITTED | WITHDRAWN | WON | LOST
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  votes           CaseVote[]
+
+  @@unique([campaignId, bidderId])
+}
+
+model CaseVote {
+  id         String   @id @default(uuid())
+  campaignId String
+  bidId      String
+  bid        CaseBid  @relation(fields: [bidId], references: [id], onDelete: Cascade)
+  voterId    String
+  createdAt  DateTime @default(now())
+
+  @@unique([campaignId, voterId])
+}
+
+model CaseNote {
+  id         String           @id @default(uuid())
+  campaignId String
+  campaign   DonationCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  authorId   String
+  body       String
+  createdAt  DateTime         @default(now())
+
+  @@index([campaignId, createdAt])
+}
+
+/// Money the partner NGO paid out of a fund or campaign; donors are told what their money paid for.
+model FundDisbursement {
+  id           String               @id @default(uuid())
+  campaignId   String
+  campaign     DonationCampaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  caseId       String? // a treatment request the general fund sponsored
+  amount       Decimal
+  payee        String
+  purpose      String
+  reference    String?
+  recordedById String
+  createdAt    DateTime             @default(now())
+  allocations  DonationAllocation[]
+
+  @@index([campaignId, createdAt])
+}
+
+model DonationAllocation {
+  id             String           @id @default(uuid())
+  donationId     String
+  donation       Donation         @relation(fields: [donationId], references: [id], onDelete: Cascade)
+  disbursementId String
+  disbursement   FundDisbursement @relation(fields: [disbursementId], references: [id], onDelete: Cascade)
+  amount         Decimal
+
+  @@index([donationId])
+  @@index([disbursementId])
 }

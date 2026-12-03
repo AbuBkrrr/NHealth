@@ -6,7 +6,7 @@ import { go } from '../lib/router.js';
 import { createMap } from '../lib/map.js';
 import { t } from '../lib/i18n.js';
 import { loadBalance, payModal, reviewModal, emergencyNumbers, inviteCard, loadInviteStats } from './common.js';
-import { BLOOD, ORGANS, GENOTYPES, NG_STATES, drName } from './data.js';
+import { BLOOD, ORGANS, GENOTYPES, NG_STATES, SPECIALTIES, drName } from './data.js';
 
 const upcoming = (a) => ['PENDING', 'CONFIRMED', 'IN_PROGRESS'].includes(a.status) && new Date(a.scheduledAt).getTime() > Date.now() - 2 * 3600e3;
 let myPos = null;
@@ -913,13 +913,13 @@ export async function donationsScreen(el, _p, q) {
   let tab = q.tab || 'blood';
   let cstate = myPos && !roughPos(myPos) ? '' : (state.user?.patientProfile?.state || ''), ckind = '', nearChosen = false; // without a precise location, start with the person's state
   el.innerHTML = appBar({ title: '❤️ Donations', back: '/patient/home', actions: '<button class="action" id="start">+ Request</button>' }) +
-    `<div class="hscroll">${[['blood', '🩸 Blood'], ['organ', '🫀 Organs'], ['fund', '💰 Funds'], ['patients', '🧒 Patients'], ['mine', '📋 My pledges']].map(([k, l]) => `<span class="chip ${k === tab ? 'active' : ''}" data-dt="${k}">${l}</span>`).join('')}</div><div id="tb"></div>`;
+    `<div class="hscroll">${[['blood', '🩸 Blood'], ['organ', '🫀 Organs'], ['fund', '💰 Funds'], ['patients', '🧒 Patients'], ['mine', '📋 My giving']].map(([k, l]) => `<span class="chip ${k === tab ? 'active' : ''}" data-dt="${k}">${l}</span>`).join('')}</div><div id="tb"></div>`;
   const campaignCard = (c) => {
     const pct = Number(c.goalAmount) ? Math.min(100, Math.round((Number(c.raisedAmount) / Number(c.goalAmount)) * 100)) : 0;
     if (c.type === 'BLOOD' || c.type === 'ORGAN') return `<div class="blood-request-item" data-go="/donations/campaign/${c.id}"><div class="header"><span class="patient-name">${esc(c.title)}</span><span class="blood-type">${esc(c.bloodType || c.organ || '')}</span></div><div class="muted small">${esc(c.location || '')}${c.distanceKm != null ? ' • ' + c.distanceKm + ' km' : ''} • ${c.unitsPledged}/${c.unitsNeeded || '?'} pledged</div>${c.urgency !== 'NORMAL' ? badge('FAILED', c.urgency.toLowerCase()) : ''}</div>`;
     return card(`<div class="row between"><b style="font-size:14px">${esc(c.title)}</b>${c.urgency !== 'NORMAL' ? badge('FAILED', c.urgency.toLowerCase()) : ''}</div><div class="muted small">${esc(c.beneficiaryName || c.institution?.name || c.organizer?.name || '')}</div>
-      <div class="progress-bar mt8"><div class="fill ${pct >= 100 ? 'success' : 'primary'}" style="width:${pct}%"></div></div><div class="row between small mt8"><span><b>${money(c.raisedAmount)}</b> raised</span><span class="muted">of ${money(c.goalAmount)} • ${c.donorCount} donors</span></div>
-      <div class="row mt8"><button class="btn btn-primary btn-sm grow" data-don="${c.id}" data-title="${esc(c.title)}">❤️ Donate</button><button class="btn btn-outline btn-sm grow" data-go="/donations/campaign/${c.id}">Details</button></div>`, 'style="cursor:default"');
+      ${c.status === 'BIDDING' || c.status === 'VOTING' ? `<div class="banner info small mt8">🩺 ${c.status === 'BIDDING' ? 'Verified hospitals and specialists are reviewing this case and making offers to treat.' : 'Specialists are voting anonymously for the best offer.'} Donations open once the care team is chosen.</div>` : `<div class="progress-bar mt8"><div class="fill ${pct >= 100 ? 'success' : 'primary'}" style="width:${pct}%"></div></div><div class="row between small mt8"><span><b>${money(c.raisedAmount)}</b> raised</span><span class="muted">of ${money(c.goalAmount)} • ${c.donorCount} donors</span></div>`}
+      <div class="row mt8">${c.status === 'ACTIVE' ? `<button class="btn btn-primary btn-sm grow" data-don="${c.id}" data-title="${esc(c.title)}">❤️ Donate</button>` : ''}<button class="btn btn-outline btn-sm grow" data-go="/donations/campaign/${c.id}">Details</button></div>`, 'style="cursor:default"');
   };
   const draw = async () => {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
@@ -980,11 +980,14 @@ export async function donationsScreen(el, _p, q) {
       ], { submit: 'Save', onSubmit: async (v) => { await post('/donations/organ-registry', { organs: ORGANS.filter((o) => v['o_' + o]), livingDonor: v.livingDonor, nextOfKinName: v.nextOfKinName, nextOfKinPhone: v.nextOfKinPhone, consent: v.consent }); toast('💚 Registered'); draw(); } });
       $('#orgw', tb)?.addEventListener('click', async () => { if (await confirmBox('Withdraw from the organ donor registry?', { danger: true, ok: 'Withdraw' })) { await del('/donations/organ-registry'); draw(); } });
     } else if (tab === 'fund' || tab === 'patients') {
-      const list = await get('/donations/campaigns?type=' + (tab === 'fund' ? 'FUND' : 'PATIENT_CASE'));
-      tb.innerHTML = list.length ? list.map(campaignCard).join('') : empty(tab === 'fund' ? '💰' : '🧒', 'No active campaigns');
+      const [list, gf] = await Promise.all([get('/donations/campaigns?type=' + (tab === 'fund' ? 'FUND' : 'PATIENT_CASE')), state.config?.donationPartner ? get('/donations/general').catch(() => null) : null]);
+      tb.innerHTML = (gf ? generalFundCard(gf, tab === 'patients') : '') +
+        (tab === 'patients' ? `<div class="banner info small">🩺 Need treatment you can't afford? Tap <b>+ Request</b>. N-Health checks your case, verified hospitals and specialists offer to treat you, and they vote anonymously for the best offer.</div>` : '') +
+        (list.length ? list.map(campaignCard).join('') : empty(tab === 'fund' ? '💰' : '🧒', 'No active campaigns'));
+      $('#gfgive', tb)?.addEventListener('click', () => donateModal({ id: gf.id, title: gf.title, type: 'GENERAL' }, draw));
     } else {
-      const [pl, mine] = await Promise.all([get('/donations/pledges'), get('/donations/campaigns?mine=1')]);
-      tb.innerHTML = card(cardHead('🗓️ My pledges & appointments') + (pl.length ? pl.map((x) => `${item({ icon: x.type === 'BLOOD' ? '🩸' : '🫀', title: esc(x.campaign?.title || x.centerName || 'Donation'), sub: (x.scheduledAt ? dt(x.scheduledAt) : 'Time to be arranged') + (x.campaign?.contactPhone ? ' • 📞 ' + esc(x.campaign.contactPhone) : ''), trailing: badge(x.status) })}${x.status === 'SCHEDULED' ? `<div class="row mb8">${x.campaign?.organizerId ? `<button class="btn btn-outline btn-sm grow" data-go="/chat/${x.campaign.organizerId}">💬 Contact</button>` : ''}<button class="btn btn-outline btn-sm grow" data-plc="${x.id}">Cancel</button></div>` : ''}`).join('') : empty('🗓️', 'No pledges yet'))) +
+      const [pl, mine, given] = await Promise.all([get('/donations/pledges'), get('/donations/campaigns?mine=1'), get('/donations/mine').catch(() => [])]);
+      tb.innerHTML = card(cardHead('💚 My donations & what they paid for') + (given.length ? given.map((d) => `${item({ icon: d.type === 'GENERAL' ? '💚' : '❤️', title: money(d.amount) + ' • ' + esc(d.campaign || 'Donation'), sub: ago(d.createdAt) + (d.status !== 'COMPLETED' ? ' • waiting for confirmation' : Number(d.used) > 0 ? ` • ${money(d.used)} used so far` : ' • not used yet: we will tell you when it is'), trailing: badge(d.status), attrs: d.campaignId ? `data-go="/donations/campaign/${d.campaignId}"` : '' })}${d.uses.map((u) => `<div class="small" style="margin:-4px 0 8px 44px">✅ ${money(u.amount)} paid for <b>${esc(u.purpose)}</b> (to ${esc(u.payee)}) • ${dateOnly(u.at)}</div>`).join('')}`).join('') : empty('💚', 'No donations yet'))) + card(cardHead('🗓️ My pledges & appointments') + (pl.length ? pl.map((x) => `${item({ icon: x.type === 'BLOOD' ? '🩸' : '🫀', title: esc(x.campaign?.title || x.centerName || 'Donation'), sub: (x.scheduledAt ? dt(x.scheduledAt) : 'Time to be arranged') + (x.campaign?.contactPhone ? ' • 📞 ' + esc(x.campaign.contactPhone) : ''), trailing: badge(x.status) })}${x.status === 'SCHEDULED' ? `<div class="row mb8">${x.campaign?.organizerId ? `<button class="btn btn-outline btn-sm grow" data-go="/chat/${x.campaign.organizerId}">💬 Contact</button>` : ''}<button class="btn btn-outline btn-sm grow" data-plc="${x.id}">Cancel</button></div>` : ''}`).join('') : empty('🗓️', 'No pledges yet'))) +
         card(cardHead('📣 Campaigns I started') + (mine.length ? mine.map((c) => item({ icon: '📣', title: esc(c.title), sub: esc(c.type) + ' • ' + money(c.raisedAmount) + ' • ' + c.unitsPledged + ' pledges', trailing: badge(c.status), attrs: `data-go="/donations/campaign/${c.id}"` })).join('') : empty('📣', 'None')));
     }
   };
@@ -992,11 +995,20 @@ export async function donationsScreen(el, _p, q) {
   $('#start', el).onclick = () => createCampaign(draw);
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-don],[data-pledge-center],[data-plc]'); if (!b) return;
-    if (b.dataset.don) donateModal(b.dataset.don, b.dataset.title, draw);
+    if (b.dataset.don) donateModal({ id: b.dataset.don, title: b.dataset.title }, draw);
     if (b.dataset.pledgeCenter) formModal('🩸 Book a donation visit', [{ name: 'scheduledAt', label: 'Date & time', type: 'datetime-local', required: true }], { intro: `<p class="muted mb8">${esc(b.dataset.name)}</p>`, submit: 'Book', onSubmit: async (v) => { const r = await post('/donations/pledges', { type: 'BLOOD', centerId: b.dataset.pledgeCenter, centerName: b.dataset.name, scheduledAt: new Date(v.scheduledAt).toISOString() }); toast('✅ Booked' + (r.contact?.phone ? ' • Contact ' + r.contact.phone : '')); } });
     if (b.dataset.plc) { await patch('/donations/pledges/' + b.dataset.plc, { status: 'CANCELLED' }).catch(toastErr); draw(); }
   });
   draw();
+}
+/** The general health care fund: no single patient; donors are told what their money paid for. */
+function generalFundCard(gf, compact) {
+  const uses = (gf.uses || []).slice(0, compact ? 0 : 3);
+  return card(`<div class="row between"><b style="font-size:15px">💚 General health care fund</b><span class="badge badge-verified">NGO</span></div>
+    <p class="small muted" style="margin:6px 0">Help any patient who can't afford care. Your gift goes to ${receiverText(null)}, and we tell you exactly what it paid for.</p>
+    <div class="row between small"><span><b>${money(gf.raised)}</b> given • ${gf.donorCount} donors</span><span class="muted">${money(gf.used)} already used</span></div>
+    ${uses.length ? '<div class="mt8">' + uses.map((u) => `<div class="small">✅ ${money(u.amount)} • ${esc(u.purpose)} <span class="muted">(${esc(u.payee)}, ${dateOnly(u.createdAt)})</span></div>`).join('') + '</div>' : ''}
+    <button class="btn btn-success btn-block mt8" id="gfgive">💚 Donate to general health care</button>`, 'style="cursor:default;border:1px solid var(--success,#2e7d32)"');
 }
 /** Who receives donations: the partner NGO when set, otherwise the campaign's hospital. */
 const receiverText = (c) => { const ngo = state.config?.donationPartner; return ngo ? `${esc(ngo.name)}${ngo.regNumber ? ' (registered NGO, ' + esc(ngo.regNumber) + ')' : ' (registered NGO)'}` : esc(c?.institution?.name || 'the hospital'); };
@@ -1035,7 +1047,8 @@ async function createCampaign(after) {
   const ngo = state.config?.donationPartner;
   const hospitals = state.user.role === 'PATIENT' ? await get('/directory?type=INSTITUTION&q=&sort=rating').catch(() => []) : [];
   formModal('📣 Request donations', [
-    { name: 'type', label: 'Type', type: 'select', options: [['BLOOD', '🩸 Blood request'], ['ORGAN', '🫀 Organ request'], ['PATIENT_CASE', '🧒 Patient medical bill'], ['FUND', '💰 Community fund']] },
+    { name: 'type', label: 'Type', type: 'select', options: [...(state.user.role === 'PATIENT' ? [['TREATMENT', '🩺 Help paying for treatment (surgery etc.)']] : []), ['BLOOD', '🩸 Blood request'], ['ORGAN', '🫀 Organ request'], ['PATIENT_CASE', '🧒 Patient medical bill (hospital already chosen)'], ['FUND', '💰 Community fund']] },
+    ...(state.user.role === 'PATIENT' ? [{ name: 'condition', label: 'Treatment needed - for treatment requests', placeholder: 'e.g. Hernia repair, heart valve surgery' }, { name: 'specialty', label: 'Kind of specialist (if known)', type: 'select', options: [['', 'Not sure'], ...SPECIALTIES.DOCTOR] }, { name: 'consent', label: 'Treatment requests: I agree to share this story with verified doctors and hospitals on N-Health so they can offer to treat me (not my health records)', type: 'checkbox' }] : []),
     { name: 'title', label: 'Title', required: true, placeholder: 'e.g. O- blood needed for surgery at LUTH' },
     { name: 'description', label: 'Story / details', type: 'textarea', rows: 4, required: true },
     { name: 'beneficiaryName', label: 'Beneficiary' },
@@ -1044,8 +1057,14 @@ async function createCampaign(after) {
     { name: 'unitsNeeded', label: 'Units / donors needed', type: 'number' }, { name: 'goalAmount', label: 'Goal amount (₦) - for money campaigns', type: 'number' },
     { name: 'urgency', label: 'Urgency', type: 'select', options: ['NORMAL', 'URGENT', 'CRITICAL'] }, { name: 'location', label: 'Hospital / location' },
     { name: 'contactName', label: 'Contact person' }, { name: 'contactPhone', label: 'Contact phone', type: 'tel' }, { name: 'deadline', label: 'Needed by', type: 'date' },
-  ], { submit: 'Submit for review', intro: `<div class="banner info">To protect donors, campaigns are reviewed by N-Health before going live (usually within 24h). Institutions go live instantly.<br>Money donations are paid straight to ${ngo ? esc(ngo.name) + ' (our registered NGO partner)' : 'the treating hospital'}, never to individuals or N-Health. Blood and organs are never bought or sold.</div>`, onSubmit: async (v) => {
+  ], { submit: 'Submit for review', intro: `${state.user.role === 'PATIENT' ? '<div class="banner info">🩺 <b>Help paying for treatment:</b> N-Health checks your case, then verified hospitals and specialists discuss it and offer to treat you (cost, success rate, experience). They vote anonymously for the best offer, and donations pay that care team through our NGO partner.</div>' : ''}<div class="banner info">To protect donors, campaigns are reviewed by N-Health before going live (usually within 24h). Institutions go live instantly.<br>Money donations are paid straight to ${ngo ? esc(ngo.name) + ' (our registered NGO partner)' : 'the treating hospital'}, never to individuals or N-Health. Blood and organs are never bought or sold.</div>`, onSubmit: async (v) => {
     const b = { ...v }; Object.keys(b).forEach((k) => b[k] === '' && delete b[k]);
+    if (b.type === 'TREATMENT') {
+      // Verified hospitals and specialists offer to treat; the cost comes from the chosen offer.
+      if (!b.condition) throw new Error('Say what treatment is needed');
+      if (!b.consent) throw new Error('Tick the box to share your case with verified doctors and hospitals');
+      Object.assign(b, { type: 'PATIENT_CASE', tender: true, consent: true });
+    } else delete b.consent;
     if (b.deadline) b.deadline = new Date(b.deadline).toISOString();
     const p = await pos(); if (p) Object.assign(b, { lat: p.lat, lng: p.lng });
     const c = await post('/donations/campaigns', b); toast(c.status === 'ACTIVE' ? '✅ Campaign is live' : '✅ Submitted for review'); after?.();
@@ -1055,15 +1074,19 @@ export async function campaignScreen(el, { id }) {
   const c = await get('/donations/campaigns/' + id);
   const mine = c.organizerId === state.user.id;
   const pct = Number(c.goalAmount) ? Math.min(100, Math.round((Number(c.raisedAmount) / Number(c.goalAmount)) * 100)) : 0;
-  const money_ = c.type === 'FUND' || c.type === 'PATIENT_CASE';
+  const money_ = c.type === 'FUND' || c.type === 'PATIENT_CASE' || c.type === 'GENERAL';
+  const tenderInfo = !c.tender ? '' : c.awardedTo
+    ? `<div class="banner success small">🩺 <b>Care team: ${esc(c.awardedTo.name)}</b>${c.awardedTo.specialty ? ' (' + esc(c.awardedTo.specialty) + ')' : ''} at ${money(c.awardedTo.amount)}${c.awardedTo.successRate != null ? ' • ' + c.awardedTo.successRate + '% success in similar cases' : ''}. Chosen from ${c.offers} offer${c.offers === 1 ? '' : 's'} by an anonymous vote of verified specialists.</div>`
+    : ['BIDDING', 'VOTING', 'PENDING_REVIEW'].includes(c.status) ? `<div class="banner info small">🩺 ${c.status === 'PENDING_REVIEW' ? 'N-Health is checking this request.' : c.status === 'BIDDING' ? `Verified hospitals and specialists are reviewing the case (${c.offers} offer${c.offers === 1 ? '' : 's'} so far).` : 'Specialists are voting anonymously for the best offer.'} Donations open once the care team is chosen.</div>${mine && c.status !== 'PENDING_REVIEW' ? `<button class="btn btn-outline btn-block btn-sm mb8" data-go="/cases/${c.id}">💬 Answer specialists' questions</button>` : ''}` : '';
+  const usesHtml = (c.uses || []).length ? card(cardHead('✅ What the money paid for') + c.uses.map((u) => item({ icon: '✅', title: money(u.amount) + ' • ' + esc(u.purpose), sub: 'Paid to ' + esc(u.payee) + (u.fromGeneralFund ? ' from the general health care fund' : '') + ' • ' + dateOnly(u.createdAt) })).join('')) : '';
   el.innerHTML = appBar({ title: '❤️ ' + esc(c.type.replace('_', ' ').toLowerCase()), back: '/patient/donations' }) + card(`${c.imageUrl ? `<img src="${esc(c.imageUrl)}" style="width:100%;border-radius:12px;margin-bottom:8px" alt="">` : ''}<h3 style="font-size:16px">${esc(c.title)}</h3><div class="muted">${esc(c.beneficiaryName || '')} ${c.institution ? '• ' + esc(c.institution.name) : ''} ${badge(c.status)} ${c.urgency !== 'NORMAL' ? badge('FAILED', c.urgency) : ''}</div>
-    <p style="font-size:13px;line-height:1.6;margin:8px 0">${esc(c.description)}</p>
+    <p style="font-size:13px;line-height:1.6;margin:8px 0">${esc(c.description)}</p>${tenderInfo}
     ${money_ ? `<div class="banner info small">💚 Donations go straight to ${receiverText(c)}. N-Health takes no fee and never holds the money.</div>` : '<div class="banner info small">🩸 Donating blood or organs is always free: never pay or accept money for them.</div>'}
-    ${money_ ? `<div class="progress-bar"><div class="fill primary" style="width:${pct}%"></div></div><div class="row between small mt8"><b>${money(c.raisedAmount)} raised</b><span class="muted">of ${money(c.goalAmount)} • ${c.donorCount} donors</span></div>` : `<div class="kv"><span class="k">Needed</span><span class="v">${esc(c.bloodType || c.organ || '')} • ${c.unitsPledged}/${c.unitsNeeded || '?'} pledged</span></div>`}
+    ${money_ && (!c.tender || c.status === 'ACTIVE' || c.status === 'COMPLETED') ? `<div class="progress-bar"><div class="fill primary" style="width:${pct}%"></div></div><div class="row between small mt8"><b>${money(c.raisedAmount)} raised</b><span class="muted">of ${money(c.goalAmount)} • ${c.donorCount} donors</span></div>` : money_ ? '' : `<div class="kv"><span class="k">Needed</span><span class="v">${esc(c.bloodType || c.organ || '')} • ${c.unitsPledged}/${c.unitsNeeded || '?'} pledged</span></div>`}
     ${c.location ? `<div class="kv"><span class="k">Location</span><span class="v">${esc(c.location)}</span></div>` : ''}${c.deadline ? `<div class="kv"><span class="k">Needed by</span><span class="v">${dateOnly(c.deadline)}</span></div>` : ''}
     <div class="kv"><span class="k">Contact</span><span class="v">${esc(c.contactName || c.organizer?.name || '')} ${c.contactPhone || c.organizer?.phone ? `• <a href="tel:${esc(c.contactPhone || c.organizer.phone)}">${esc(c.contactPhone || c.organizer.phone)}</a>` : ''}</span></div>
     <div class="row mt12">${c.status === 'ACTIVE' && !mine ? (money_ ? '<button class="btn btn-primary grow" id="give">❤️ Donate</button>' : '<button class="btn btn-danger grow" id="pledge">🩸 I can donate</button>') : ''}${!mine ? `<button class="btn btn-outline grow" data-go="/chat/${c.organizerId}">💬 Contact</button>` : ''}<button class="btn btn-outline" id="share">↗️</button></div>`) +
-    (money_ && c.institution?.userId === state.user.id && !state.config?.donationPartner ? '<div id="tr"></div>' : '') +
+    (money_ && c.institution?.userId === state.user.id && !state.config?.donationPartner ? '<div id="tr"></div>' : '') + usesHtml +
     (c.donations?.length ? card(cardHead('💚 Recent donations') + c.donations.map((d) => item({ icon: '💚', title: esc(d.donor) + ' • ' + money(d.amount), sub: esc(d.message || '') + ' ' + ago(d.createdAt) })).join('')) : '') + (mine ? '<div id="pl"></div>' : '');
   $('#give', el)?.addEventListener('click', () => donateModal(c, () => campaignScreen(el, { id })));
   $('#pledge', el)?.addEventListener('click', () => formModal('🩸 Pledge to donate', [{ name: 'scheduledAt', label: 'When can you come?', type: 'datetime-local', required: true }], { submit: 'Pledge', onSubmit: async (v) => { const r = await post('/donations/pledges', { type: c.type, campaignId: c.id, scheduledAt: new Date(v.scheduledAt).toISOString() }); modal(`<div class="eligibility-result success"><div class="icon">💚</div><div class="title">Thank you!</div><div class="details">Contact <b>${esc(r.contact?.name || '')}</b>${r.contact?.phone ? ` on <a href="tel:${esc(r.contact.phone)}">${esc(r.contact.phone)}</a>` : ''} at ${esc(r.contact?.location || '')} to confirm.</div></div>`); } }));

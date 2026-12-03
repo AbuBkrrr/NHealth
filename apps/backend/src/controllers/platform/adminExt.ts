@@ -79,6 +79,15 @@ export async function campaignQueue(req: Request, res: Response) {
 export async function decideCampaign(req: Request, res: Response) {
   const status = String(req.body.status || '').toUpperCase();
   if (!['ACTIVE', 'REJECTED', 'CLOSED', 'COMPLETED'].includes(status)) throw ApiError.badRequest('Invalid status');
+  const before = await prisma.donationCampaign.findUnique({ where: { id: req.params.id } });
+  if (!before) throw ApiError.notFound('Campaign not found');
+  // A vetted treatment request first goes to verified providers for offers and an anonymous vote.
+  if (status === 'ACTIVE' && before.tender && before.status === 'PENDING_REVIEW') {
+    const { openBidding } = await import('./cases');
+    const opened = await openBidding(before.id);
+    await audit(req, 'CAMPAIGN_BIDDING', 'DonationCampaign', before.id);
+    return res.json(opened);
+  }
   const c = await prisma.donationCampaign.update({ where: { id: req.params.id }, data: { status } });
   await audit(req, 'CAMPAIGN_' + status, 'DonationCampaign', c.id);
   await notify(c.organizerId, 'donation', 'Campaign ' + status.toLowerCase(), `"${c.title}" is now ${status.toLowerCase()}.`, { email: true });

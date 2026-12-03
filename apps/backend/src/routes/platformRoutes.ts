@@ -6,6 +6,7 @@ import * as core from '../controllers/platform/core';
 import * as sched from '../controllers/platform/schedule';
 import * as health from '../controllers/platform/health';
 import * as don from '../controllers/platform/donations';
+import * as cases from '../controllers/platform/cases';
 import * as inst from '../controllers/platform/institution';
 import * as er from '../controllers/platform/er';
 import * as fac from '../controllers/platform/facilities';
@@ -159,7 +160,16 @@ r.post('/health/emergency-card/rotate', auth, requireRole('PATIENT'), h(health.r
 // Donations: funds, patient cases, blood & organ
 r.get('/donations/campaigns', auth, h(don.listCampaigns));
 r.post('/donations/campaigns', auth, sensitiveLimiter, h(don.createCampaign));
+r.get('/donations/general', auth, h(cases.getGeneral));
+r.get('/donations/mine', auth, h(cases.myDonations));
 r.get('/donations/campaigns/:id', auth, h(don.getCampaign));
+// Treatment requests: verified providers discuss, offer to treat, then vote anonymously
+r.get('/cases', auth, h(cases.listCases));
+r.get('/cases/:id', auth, h(cases.getCase));
+r.post('/cases/:id/notes', auth, sensitiveLimiter, h(cases.addNote));
+r.post('/cases/:id/bids', auth, requireRole('DOCTOR', 'INSTITUTION'), sensitiveLimiter, h(cases.placeBid));
+r.delete('/cases/:id/bids/mine', auth, requireRole('DOCTOR', 'INSTITUTION'), h(cases.withdrawBid));
+r.post('/cases/:id/vote', auth, requireRole('DOCTOR', 'INSTITUTION'), sensitiveLimiter, h(cases.vote));
 r.post('/donations/campaigns/:id/donate', auth, requireRole('PATIENT'), sensitiveLimiter, h(don.donate));
 r.get('/donations/campaigns/:id/pledges', auth, h(don.campaignPledges));
 r.get('/donations/campaigns/:id/transfers', auth, h(don.pendingTransfers));
@@ -272,6 +282,11 @@ r.post('/admin-ops/nurses/:userId/upgrade', ...A, h(adm.upgradeGraduateNurse));
 r.post('/admin-ops/verifications/:userId/contact', ...A, sensitiveLimiter, h(adm.contactProvider));
 r.get('/admin-ops/campaigns', ...A, h(adm.campaignQueue));
 r.post('/admin-ops/campaigns/:id', ...A, h(adm.decideCampaign));
+r.get('/admin-ops/campaigns/:id/bids', ...A, h(cases.adminBids));
+r.post('/admin-ops/campaigns/:id/advance', ...A, h(cases.adminAdvance));
+// Money the partner NGO paid out of a fund; donors are told what their donation paid for
+r.get('/admin-ops/disbursements', ...A, h(cases.listDisbursements));
+r.post('/admin-ops/disbursements', ...A, h(cases.recordDisbursement));
 r.get('/admin-ops/kyc', ...A, h(adm.kycList));
 r.get('/admin-ops/kyc/:id', ...A, h(adm.kycDetail));
 r.post('/admin-ops/kyc/:id/decide', ...A, h(adm.kycDecide));

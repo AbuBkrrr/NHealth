@@ -21,6 +21,7 @@ export const P = lazyModule(() => import('./patient.js'));
 export const V = lazyModule(() => import('./providers.js'));
 export const G = lazyModule(() => import('./gigs.js'));
 const F = lazyModule(() => import('./flyer.js'));
+const K = lazyModule(() => import('./cases.js'));
 const C = lazyModule(() => import('./common.js'));
 /** Provider home pages end with the invite card (patients have it inside their home). */
 const withInvite = (screen) => async (el, ...a) => {
@@ -78,6 +79,8 @@ route('/provider/schedule', S.scheduleScreen, { roles: ['DOCTOR', 'NURSE', 'LAB'
 route('/provider/earnings', S.earningsScreen, { roles: PROVIDERS });
 route('/provider/:userId', P.providerDetailScreen);
 route('/donations/campaign/:id', P.campaignScreen);
+route('/cases', K.casesScreen, { roles: ['DOCTOR', 'INSTITUTION', 'ADMIN'] });
+route('/cases/:id', K.caseScreen);
 
 // Patient
 route('/patient/home', P.homeScreen, { roles: PATIENT });

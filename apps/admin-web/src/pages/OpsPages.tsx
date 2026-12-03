@@ -293,20 +293,23 @@ export function CampaignsPage() {
       <DonationPartnerCard />
       <CoinDonations />
       <PendingDonations />
+      <FundUse />
       <QuestsCard />
-      <div className="toolbar">{['PENDING_REVIEW', 'ACTIVE', 'COMPLETED', 'REJECTED', 'CLOSED'].map((s) => <button key={s} className={s === status ? '' : 'outline'} onClick={() => setStatus(s)}>{s}</button>)}</div>
+      <div className="toolbar">{[['PENDING_REVIEW', 'To review'], ['BIDDING', 'Taking offers'], ['VOTING', 'Voting'], ['ACTIVE', 'Live'], ['COMPLETED', 'Funded'], ['REJECTED', 'Rejected'], ['CLOSED', 'Closed']].map(([s, l]) => <button key={s} className={s === status ? '' : 'outline'} onClick={() => setStatus(s)}>{l}</button>)}</div>
       {error && <div className="error-text">{error}</div>}
       {items.length === 0 ? <div className="card empty-state">Nothing here.</div> : items.map((c) => (
         <div className="card" key={c.id}>
-          <h3 style={{ margin: 0 }}>{c.title} <span className="badge badge-role">{c.type}</span> {c.urgency !== 'NORMAL' && <span className="badge badge-inactive">{c.urgency}</span>}</h3>
+          <h3 style={{ margin: 0 }}>{c.title} <span className="badge badge-role">{c.tender ? 'TREATMENT REQUEST' : c.type}</span> {c.urgency !== 'NORMAL' && <span className="badge badge-inactive">{c.urgency}</span>}</h3>
+          {c.tender && <div style={{ fontSize: 13 }}>Treatment: <b>{c.condition || '—'}</b> · Specialist: {c.specialty || 'any'}{c.biddingEndsAt && status === 'BIDDING' ? ' · Offers close ' + new Date(c.biddingEndsAt).toLocaleString() : ''}{c.votingEndsAt && status === 'VOTING' ? ' · Voting closes ' + new Date(c.votingEndsAt).toLocaleString() : ''}</div>}
           <p style={{ whiteSpace: 'pre-wrap' }}>{c.description}</p>
           <div style={{ fontSize: 13 }}>Organizer: {c.organizer?.name} ({c.organizer?.email}, {c.organizer?.phone}) · KYC {c.organizer?.kycStatus}</div>
           <div style={{ fontSize: 13 }}>Beneficiary: {c.beneficiaryName || '—'} · Location: {c.location || '—'} · Goal: {naira(c.goalAmount)} · Raised: {naira(c.raisedAmount)} · Needs: {c.bloodType || c.organ || '—'} x{c.unitsNeeded || '—'}</div>
           <div className="row-actions" style={{ marginTop: 10 }}>
-            {status !== 'ACTIVE' && <button onClick={() => decide(c.id, 'ACTIVE')}>Approve & publish</button>}
+            {status !== 'ACTIVE' && !['BIDDING', 'VOTING'].includes(status) && <button onClick={() => decide(c.id, 'ACTIVE')}>{c.tender && status === 'PENDING_REVIEW' ? 'Approve & send to doctors and hospitals' : 'Approve & publish'}</button>}
             {status === 'PENDING_REVIEW' && <button className="outline" onClick={() => decide(c.id, 'REJECTED')}>Reject</button>}
-            {status === 'ACTIVE' && <button className="outline" onClick={() => decide(c.id, 'CLOSED')}>Close</button>}
+            {['ACTIVE', 'BIDDING', 'VOTING'].includes(status) && <button className="outline" onClick={() => decide(c.id, 'CLOSED')}>Close</button>}
           </div>
+          {c.tender && ['BIDDING', 'VOTING', 'ACTIVE', 'COMPLETED'].includes(status) && <CaseBids id={c.id} status={status} onChange={reload} />}
         </div>
       ))}
     </div>
@@ -367,6 +370,64 @@ function QuestsCard() {
         {q.quests.map((d: any) => <label className="field" key={d.key}>{d.icon} {d.title} ({d.repeat === 'daily' ? 'daily' : d.repeat === 'each' ? 'each time' : 'once'})<input type="number" min={0} value={q.coins[d.key]} onChange={(e) => setQ({ ...q, coins: { ...q.coins, [d.key]: e.target.value } })} /></label>)}
       </div>
       <div className="row-actions"><button onClick={save}>Save</button> <span>{msg}</span></div>
+    </div>
+  );
+}
+
+/** Offers on a treatment request: admins see who offered and the votes, and can move the case on. */
+function CaseBids({ id, status, onChange }: { id: string; status: string; onChange: () => void }) {
+  const { items, reload } = useList<any>('/admin-ops/campaigns/' + id + '/bids');
+  const advance = async (to: string, bidId?: string) => {
+    if (to === 'AWARD' && !window.confirm('Choose this care team now? Normally the vote decides.')) return;
+    try { await api.post('/admin-ops/campaigns/' + id + '/advance', { to, bidId }); reload(); onChange(); } catch (e) { alert(getErrorMessage(e)); }
+  };
+  return (
+    <div style={{ marginTop: 10 }}>
+      <b>Offers ({items.length})</b>
+      {items.length > 0 && <table><thead><tr><th>Provider</th><th>Cost</th><th>Success</th><th>Cases</th><th>Years</th><th>Votes</th><th>Status</th><th /></tr></thead>
+        <tbody>{items.map((b) => <tr key={b.id} title={b.plan}><td>{b.bidder}<div style={{ fontSize: 11, color: '#666' }}>{b.email}</div></td><td>{naira(b.amount)}</td><td>{b.successRate ?? '—'}%</td><td>{b.casesDone ?? '—'}</td><td>{b.yearsExperience}</td><td>{b.votes}</td><td>{b.status}</td>
+          <td>{['BIDDING', 'VOTING'].includes(status) && b.status === 'SUBMITTED' && <button className="outline" onClick={() => advance('AWARD', b.id)}>Choose</button>}</td></tr>)}</tbody></table>}
+      <div className="row-actions" style={{ marginTop: 6 }}>
+        {status === 'BIDDING' && <button className="outline" onClick={() => advance('VOTING')}>Close offers & start voting now</button>}
+        {status === 'VOTING' && <button className="outline" onClick={() => advance('AWARD')}>Close voting now (winner by votes)</button>}
+      </div>
+    </div>
+  );
+}
+
+/** What the partner NGO paid for: each payout is matched to donations and every donor is told. */
+function FundUse() {
+  const [data, setData] = useState<any>({ funds: [], recent: [] });
+  const [f, setF] = useState<any>({ campaignId: '', caseId: '', amount: '', payee: '', purpose: '', reference: '' });
+  const [msg, setMsg] = useState('');
+  const load = useCallback(() => { api.get('/admin-ops/disbursements').then((r) => setData(r.data)).catch((e) => setMsg(getErrorMessage(e))); }, []);
+  useEffect(load, [load]);
+  const src = data.funds.find((x: any) => x.id === f.campaignId);
+  const save = async () => {
+    setMsg('');
+    try {
+      const r = await api.post('/admin-ops/disbursements', { ...f, caseId: f.caseId || undefined, amount: Number(f.amount) });
+      setMsg(`Recorded. ${r.data.donorsAlerted} donor(s) told what their money paid for.`);
+      setF({ campaignId: f.campaignId, caseId: '', amount: '', payee: '', purpose: '', reference: '' }); load();
+    } catch (e) { setMsg(getErrorMessage(e)); }
+  };
+  return (
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>Fund use (what donations paid for)</h3>
+      <p style={{ fontSize: 13, marginTop: 0 }}>When the NGO pays a hospital or buys care from the general health care fund or a campaign, record it here. The payout is matched to donations (oldest first) and each donor gets an alert saying what their money paid for.</p>
+      <div className="mk-form">
+        <label className="field">Paid from<select value={f.campaignId} onChange={(e) => setF({ ...f, campaignId: e.target.value })}><option value="">Choose…</option>
+          {data.funds.map((x: any) => <option key={x.id} value={x.id}>{x.type === 'GENERAL' ? '💚 ' : ''}{x.title} — {naira(x.available)} left</option>)}</select></label>
+        {src?.type === 'GENERAL' && <label className="field">Sponsoring a treatment request (optional)<select value={f.caseId} onChange={(e) => setF({ ...f, caseId: e.target.value })}><option value="">— none —</option>
+          {data.funds.filter((x: any) => x.type !== 'GENERAL' && x.status === 'ACTIVE').map((x: any) => <option key={x.id} value={x.id}>{x.title} ({naira(x.raisedAmount)} of {naira(x.goalAmount)})</option>)}</select></label>}
+        <label className="field">Amount (₦)<input type="number" min={1} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <label className="field">Paid to<input value={f.payee} placeholder="e.g. Unity Hospital, Kano" onChange={(e) => setF({ ...f, payee: e.target.value })} /></label>
+        <label className="field">What it paid for (donors see this)<input value={f.purpose} placeholder="e.g. Musa's heart valve surgery" onChange={(e) => setF({ ...f, purpose: e.target.value })} /></label>
+        <label className="field">Bank/transfer reference (internal)<input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></label>
+      </div>
+      <div className="row-actions"><button onClick={save} disabled={!f.campaignId || !f.amount || !f.payee || !f.purpose}>Record payout & alert donors</button> <span>{msg}</span></div>
+      {data.recent.length > 0 && <table style={{ marginTop: 10 }}><thead><tr><th>Date</th><th>From</th><th>Amount</th><th>Paid to</th><th>For</th><th>Donors</th></tr></thead>
+        <tbody>{data.recent.map((d: any) => <tr key={d.id}><td>{new Date(d.createdAt).toLocaleDateString()}</td><td>{d.campaign?.title}</td><td>{naira(d.amount)}</td><td>{d.payee}</td><td>{d.purpose}</td><td>{d._count?.allocations}</td></tr>)}</tbody></table>}
     </div>
   );
 }
