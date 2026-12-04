@@ -1882,3 +1882,20 @@ describe('email confirmation for new sign-ups', () => {
     await request(app).post('/api/auth/verify-email/confirm').set(auth(u.token)).send({ code }).expect(200);
   });
 });
+
+describe('admin KYC reminders', () => {
+  it('reminds people who have not verified, at most once a day', async () => {
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const tok = (await import('../src/utils/jwt')).signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const p = await register('PATIENT');
+    const r1 = await request(app).post('/api/admin-ops/kyc/remind').set(auth(tok)).send({ userIds: [p.user.id] }).expect(200);
+    expect(r1.body.sent).toBe(1);
+    expect(await prisma.notification.count({ where: { userId: p.user.id, type: 'kyc' } })).toBe(1);
+    const r2 = await request(app).post('/api/admin-ops/kyc/remind').set(auth(tok)).send({ userIds: [p.user.id] }).expect(200);
+    expect(r2.body).toMatchObject({ sent: 0, skipped: 1 });
+    const list = await request(app).get('/api/admin-ops/kyc?status=none&q=' + encodeURIComponent(p.email)).set(auth(tok)).expect(200);
+    expect(list.body[0].remindedAt).toBeTruthy();
+    // Patients can't send reminders.
+    expect((await request(app).post('/api/admin-ops/kyc/remind').set(auth(p.token)).send({ all: true })).status).toBe(403);
+  });
+});

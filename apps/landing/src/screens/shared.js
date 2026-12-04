@@ -596,6 +596,8 @@ async function twoFactorSettings(after) {
 
 // ================= ONE SUPPORT TICKET (conversation with the team) =================
 export async function ticketScreen(el, { id }) {
+  // Admins open other people's chats (from the "💬 Name: Live chat" alert) and answer them here as N-Health support.
+  if (state.user?.role === 'ADMIN') return staffTicketScreen(el, id);
   const draw = async () => {
     const t = await getFresh('/support/tickets/' + id).catch((e) => { toastErr(e); return null; });
     if (!t) { el.innerHTML = appBar({ title: '🎫 Support', back: '/support', roleCls: roleCls() }) + empty('🎫', 'Ticket not found'); return; }
@@ -610,6 +612,33 @@ export async function ticketScreen(el, { id }) {
       const b = e.target.querySelector('button'); b.disabled = true;
       try { await post('/support/tickets/' + id + '/messages', { message: v }); await draw(); } catch (err) { toastErr(err); b.disabled = false; }
     };
+  };
+  await draw();
+  return on('support:message', (d) => { if (!d?.ticketId || d.ticketId === id) draw(); });
+}
+
+/** Support staff view of one chat/ticket: read the conversation, reply (also emailed to the person) or close it. */
+async function staffTicketScreen(el, id) {
+  const draw = async () => {
+    const t = await getFresh('/admin-ops/tickets/' + id + '/messages').catch((e) => { toastErr(e); return null; });
+    if (!t) { el.innerHTML = appBar({ title: '💬 Support', back: '/notifications', roleCls: roleCls() }) + empty('🎫', 'Ticket not found'); return; }
+    el.innerHTML = appBar({ title: '💬 ' + esc(t.userName || 'Support'), back: '/notifications', roleCls: roleCls() }) +
+      `<div class="small muted center mt8">${badge(t.status === 'open' ? 'PENDING' : t.status === 'answered' ? 'CONFIRMED' : 'COMPLETED', t.status)} • ${esc(t.subject)} • ${esc(t.userEmail || '')}</div>
+      <div class="chat" id="tchat">${t.messages.map((m) => `<div class="bubble ${m.fromStaff ? 'me' : 'them'}">${m.fromStaff ? '' : `<div class="small" style="font-weight:600">${esc(t.userName || 'Visitor')}</div>`}${esc(m.body).replace(/\n/g, '<br>')}<div class="time">${dt(m.createdAt)}</div></div>`).join('')}</div>
+      ${t.status === 'closed' ? '' : '<div class="center mt8"><button class="btn btn-outline btn-sm" id="tclose">✓ Close chat</button></div>'}
+      <form class="composer" id="tcomp"><input type="text" id="tmsg" placeholder="Reply as N-Health support…" autocomplete="off" maxlength="5000"><button type="submit" aria-label="Send">➤</button></form>`;
+    const c = $('#tchat', el); c.scrollTop = c.scrollHeight;
+    const send = async (body, btn) => {
+      btn.disabled = true;
+      try { await post('/admin-ops/tickets/' + id + '/reply', body); await draw(); } catch (err) { toastErr(err); btn.disabled = false; }
+    };
+    $('#tcomp', el).onsubmit = (e) => {
+      e.preventDefault();
+      const v = $('#tmsg', el).value.trim(); if (!v) return;
+      send({ reply: v }, e.target.querySelector('button'));
+    };
+    const cl = $('#tclose', el);
+    if (cl) cl.onclick = () => send({ close: true }, cl);
   };
   await draw();
   return on('support:message', (d) => { if (!d?.ticketId || d.ticketId === id) draw(); });

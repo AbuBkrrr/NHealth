@@ -100,11 +100,48 @@ export async function kycList(req: Request, res: Response) {
   if (req.query.status === 'none') {
     const users = await prisma.user.findMany({ where: { deletedAt: null, role: { not: 'ADMIN' }, kycVerifications: { none: {} }, ...userQ }, orderBy: { createdAt: 'desc' }, take: 1000,
       select: { id: true, name: true, email: true, role: true, createdAt: true, kycStatus: true } });
-    return res.json(users.map((u) => ({ id: 'user-' + u.id, provider: null, status: 'Not submitted', createdAt: u.createdAt, user: { id: u.id, name: u.name, email: u.email, role: u.role } })));
+    const last = await lastKycReminders(users.map((u) => u.id));
+    return res.json(users.map((u) => ({ id: 'user-' + u.id, provider: null, status: 'Not submitted', createdAt: u.createdAt, remindedAt: last.get(u.id) || null, user: { id: u.id, name: u.name, email: u.email, role: u.role } })));
   }
   res.json(await prisma.kycVerification.findMany({ orderBy: { createdAt: 'desc' }, take: 1000, where: { ...(req.query.status ? { status: String(req.query.status) } : {}), ...(q ? { user: userQ } : {}) },
     select: { id: true, provider: true, status: true, purpose: true, documentType: true, documentCountry: true, fullName: true, createdAt: true, user: { select: { id: true, name: true, email: true, role: true } } } }));
 }
+/** When each person was last reminded to verify their identity. */
+async function lastKycReminders(ids: string[]) {
+  const rows = ids.length ? await prisma.adminAuditLog.findMany({ where: { action: 'KYC_REMINDED', targetId: { in: ids } }, orderBy: { createdAt: 'desc' }, select: { targetId: true, createdAt: true } }) : [];
+  const m = new Map<string, Date>();
+  for (const r of rows) if (r.targetId && !m.has(r.targetId)) m.set(r.targetId, r.createdAt);
+  return m;
+}
+
+/**
+ * POST /api/admin-ops/kyc/remind { userIds } or { all: true } - reminds people to verify their identity (in the app,
+ * by push and by email). Only people still without an approved or pending check; anyone reminded in the last 24 hours
+ * is skipped so nobody gets spammed.
+ */
+export async function kycRemind(req: Request, res: Response) {
+  const ids: string[] = Array.isArray(req.body?.userIds) ? req.body.userIds.map(String).slice(0, 1000) : [];
+  if (!req.body?.all && !ids.length) throw ApiError.badRequest('Choose who to remind');
+  const users = await prisma.user.findMany({
+    where: { deletedAt: null, isActive: true, role: { not: 'ADMIN' }, kycStatus: { in: ['NOT_STARTED', 'DECLINED', 'EXPIRED'] }, ...(req.body?.all ? {} : { id: { in: ids } }) },
+    select: { id: true, kycStatus: true }, take: 5000,
+  });
+  const last = await lastKycReminders(users.map((u) => u.id));
+  const dayAgo = Date.now() - 86400_000;
+  let sent = 0, skipped = 0;
+  for (const u of users) {
+    if ((last.get(u.id)?.getTime() || 0) > dayAgo) { skipped++; continue; }
+    const again = u.kycStatus !== 'NOT_STARTED';
+    await notify(u.id, 'kyc', again ? '🪪 Please verify your identity again' : '🪪 Verify your identity',
+      again ? 'Your last documents could not be accepted. Open N-Health and send them again - it only takes a few minutes.'
+        : 'Verify your identity on N-Health to unlock emergency dispatch, insurance, donations and payouts. It only takes a few minutes.',
+      { email: true }).catch(() => null);
+    await audit(req, 'KYC_REMINDED', 'User', u.id);
+    sent++;
+  }
+  res.json({ sent, skipped, notEligible: req.body?.all ? 0 : Math.max(0, ids.length - users.length) });
+}
+
 export async function platformStats(_req: Request, res: Response) {
   const since = new Date(Date.now() - 30 * 86400_000);
   const [users, byRole, appts, orders, emerg, topups, coinsOut, pendingVerif, pendingCampaigns, openTickets, unverifiedEmails, kycToReview] = await Promise.all([

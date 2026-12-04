@@ -28,7 +28,7 @@ const view = async (t: NonNullable<Ticket>) => ({ id: t.id, status: t.status, su
  */
 export async function tellStaff(t: NonNullable<Ticket>, body: string, email = false) {
   const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
-  await Promise.all(admins.map((a) => notify(a.id, 'support', `💬 ${t.userName}: ${t.subject}`, body.slice(0, 160), { email, data: { ticketId: t.id } }).catch(() => null)));
+  await Promise.all(admins.map((a) => notify(a.id, 'support', `💬 ${t.userName}: ${t.subject}`, body.slice(0, 160), { email, data: { ticketId: t.id, staff: true } }).catch(() => null)));
   getIo()?.to('role:ADMIN').emit('support:message', { ticketId: t.id });
 }
 
