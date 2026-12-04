@@ -6,6 +6,11 @@ import { state } from './store.js';
 import { esc, toast, busy } from './ui.js';
 
 let el = null;
+let kycEl = null;
+let kycShown = false; // once per app open
+
+const OVERLAY = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px 16px';
+const CARD = 'max-width:380px;width:100%;text-align:center;background:var(--surface,#fff);border-radius:20px;padding:24px 20px;box-shadow:0 20px 50px rgba(0,0,0,.25)';
 let bypass = false; // on the emergency screen
 
 const onEmergency = () => /^#\/patient\/emergency/.test(location.hash);
@@ -28,8 +33,9 @@ export function showEmailGate() {
   el.id = 'emailgate';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
-  el.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px 16px';
-  el.innerHTML = `<div style="max-width:380px;width:100%;text-align:center;background:var(--surface,#fff);border-radius:20px;padding:24px 20px;box-shadow:0 20px 50px rgba(0,0,0,.25)">
+  hideKycNudge();
+  el.style.cssText = OVERLAY;
+  el.innerHTML = `<div style="${CARD}">
     <div style="font-size:48px;line-height:1">📧</div>
     <h2 style="margin:12px 0 4px">Confirm your email</h2>
     <p class="muted">We sent a 6-digit code to<br><b>${esc(u.email || '')}</b></p>
@@ -47,6 +53,8 @@ export function showEmailGate() {
   const code = el.querySelector('#egcode');
   const err = el.querySelector('#egerr');
   setTimeout(() => code.focus(), 50);
+  // Accounts that never got a code (signed up before confirmation was required) get one now; a live code isn't replaced.
+  post('/auth/verify-email/send', { ifNone: true }).catch(() => null);
   const confirm = (btn) => busy(btn, async () => {
     err.textContent = '';
     const v = code.value.replace(/\s/g, '');
@@ -56,6 +64,7 @@ export function showEmailGate() {
     await refreshMe().catch(() => null);
     hideEmailGate();
     toast('✅ Email confirmed - welcome to N-Health!');
+    setTimeout(showKycNudge, 1500);
     const { softRefresh } = await import('./router.js');
     softRefresh();
   });
@@ -72,3 +81,37 @@ export function showEmailGate() {
 
 // Leaving the emergency screen brings the gate back.
 window.addEventListener('hashchange', () => { if (needsEmail() && !onEmergency()) { bypass = false; showEmailGate(); } });
+
+// "Verify your identity" pop-up: shown each time the app is opened until KYC is submitted. It can be put off.
+const KYC_SKIP = /^#\/(auth|kyc|patient\/emergency|legal|privacy|terms)/;
+export function needsKyc() {
+  const u = state.user;
+  return !!u && u.role !== 'ADMIN' && ['NOT_STARTED', 'REJECTED'].includes(u.kycStatus || 'NOT_STARTED');
+}
+export function hideKycNudge() {
+  kycEl?.remove();
+  kycEl = null;
+  if (!el) document.documentElement.style.overflow = '';
+}
+export function showKycNudge() {
+  if (kycShown || kycEl || el || !needsKyc() || needsEmail() || KYC_SKIP.test(location.hash)) return;
+  kycShown = true;
+  const rejected = state.user.kycStatus === 'REJECTED';
+  kycEl = document.createElement('div');
+  kycEl.id = 'kycnudge';
+  kycEl.setAttribute('role', 'dialog');
+  kycEl.setAttribute('aria-modal', 'true');
+  kycEl.style.cssText = OVERLAY;
+  kycEl.innerHTML = `<div style="${CARD}">
+    <div style="font-size:48px;line-height:1">🪪</div>
+    <h2 style="margin:12px 0 4px">${rejected ? 'Please verify your identity again' : 'Verify your identity'}</h2>
+    <p class="muted">${rejected ? 'Your last documents could not be accepted. Send them again to unlock all of N-Health.' : 'It takes a few minutes and unlocks emergency dispatch, insurance, donations and payouts.'}</p>
+    <button class="btn btn-primary btn-block mt12" id="kygo">Verify now</button>
+    <button class="btn btn-outline btn-block mt8" id="kylater">Later</button>
+  </div>`;
+  document.body.appendChild(kycEl);
+  document.documentElement.style.overflow = 'hidden';
+  kycEl.querySelector('#kygo').onclick = () => { hideKycNudge(); location.hash = '#/kyc'; };
+  kycEl.querySelector('#kylater').onclick = hideKycNudge;
+  kycEl.onclick = (e) => { if (e.target === kycEl) hideKycNudge(); };
+}

@@ -1872,4 +1872,13 @@ describe('email confirmation for new sign-ups', () => {
     expect((await request(app).get('/api/patient/appointments').set(auth(u.token))).status).toBe(200);
     expect((await request(app).get('/api/auth/me').set(auth(u.token))).body.mustConfirmEmail).toBe(false);
   });
+
+  it('opening the confirm screen keeps a code that is still valid', async () => {
+    const u = await register('PATIENT', { __unconfirmed: true });
+    const { issueOtp } = await import('../src/services/otp');
+    const code = await issueOtp(u.email, 'email_verify', u.user.id);
+    const r = await request(app).post('/api/auth/verify-email/send').set(auth(u.token)).send({ ifNone: true }).expect(200);
+    expect(r.body.sent).toBe(false);
+    await request(app).post('/api/auth/verify-email/confirm').set(auth(u.token)).send({ code }).expect(200);
+  });
 });

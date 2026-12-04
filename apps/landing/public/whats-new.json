@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.04.4",
+    "date": "2026-12-04",
+    "title": "Confirm your email and verify your identity",
+    "items": [
+      "📧 If you haven't confirmed your email yet, you'll be asked to now: enter the 6-digit code we send you.",
+      "🪪 Haven't verified your identity? We'll remind you when you open N-Health - it unlocks emergency dispatch, insurance, donations and payouts."
+    ]
+  },
+  {
     "version": "2026.12.04.3",
     "date": "2026-12-04",
     "title": "Confirm your email",
