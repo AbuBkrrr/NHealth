@@ -143,8 +143,8 @@ export async function saveDonationPartner(patch: any, adminId: string): Promise<
       const { createSubaccounts } = await import('./splits');
       const r = await createSubaccounts({ name: next.name, bankCode: next.bankCode, accountNumber: next.accountNumber, email: next.email, pct: 0, description: 'N-Health donation partner (NGO)',
         paystack: !next.paystackSubaccount, flutterwave: !next.flutterwaveSubaccount });
-      if (r.paystackSubaccount) next.paystackSubaccount = r.paystackSubaccount;
-      if (r.flutterwaveSubaccount) next.flutterwaveSubaccount = r.flutterwaveSubaccount;
+      if (r.paystackSubaccount && !next.paystackSubaccount) next.paystackSubaccount = r.paystackSubaccount;
+      if (r.flutterwaveSubaccount && !next.flutterwaveSubaccount) next.flutterwaveSubaccount = r.flutterwaveSubaccount;
     }
   }
   if (next.enabled && (!next.name || !(next.accountNumber || next.paystackSubaccount || next.flutterwaveSubaccount))) {

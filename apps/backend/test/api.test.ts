@@ -3,7 +3,7 @@ import request from 'supertest';
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 // No real bank calls in tests: the bank "confirms" the NGO's account, and the card split is "created".
 vi.mock('../src/services/transfers', async (orig) => ({ ...(await orig<any>()), resolveAccount: vi.fn(async () => 'CARE FOUNDATION') }));
-vi.mock('../src/services/splits', async (orig) => ({ ...(await orig<any>()), createSubaccounts: vi.fn(async () => ({ paystackSubaccount: 'ACCT_ngo_auto' })) }));
+vi.mock('../src/services/splits', async (orig) => ({ ...(await orig<any>()), createSubaccounts: vi.fn(async (o: any) => (o.paystack ? { paystackSubaccount: 'ACCT_ngo_auto' } : {})) }));
 import { createApp } from '../src/app';
 import { prisma } from '../src/config/prisma';
 import { getOrCreateLedger, purchaseCredits } from '../src/services/creditsService';
