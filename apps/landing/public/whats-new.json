@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.04.3",
+    "date": "2026-12-04",
+    "title": "Confirm your email",
+    "items": [
+      "📧 New accounts confirm their email right after sign-up: enter the 6-digit code we send you to start using N-Health.",
+      "🚨 Emergencies are never blocked: the Emergency button works even before you confirm."
+    ]
+  },
+  {
     "version": "2026.12.04.2",
     "date": "2026-12-04",
     "title": "Secure your booking with a deposit",

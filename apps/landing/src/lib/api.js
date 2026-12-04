@@ -22,6 +22,8 @@ export class ApiError extends Error {
 
 let onUnauthorized = () => {};
 export function setUnauthorizedHandler(fn) { onUnauthorized = fn; }
+let onEmailGate = () => {};
+export function setEmailGateHandler(fn) { onEmailGate = fn; }
 
 // ---------------------------------------------------------------- read cache (fast on 2G, works offline)
 // Every GET is kept (memory + localStorage). Opening a screen again shows the saved copy at once and
@@ -77,6 +79,7 @@ async function network(path, opts) {
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = { error: text }; }
     if (res.status === 401 && auth.token && !path.startsWith('/auth/login')) { onUnauthorized(data?.error); }
+    if (res.status === 403 && data?.code === 'EMAIL_UNVERIFIED') onEmailGate();
     if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data);
     return data;
   } catch (e) {

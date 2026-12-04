@@ -1,6 +1,6 @@
 import './styles/mockup.css';
 import './styles/app.css';
-import { get, post, auth, setUnauthorizedHandler, setFreshHandler, setReadTracker, prefetch, flushOutbox, onOutbox, pendingWrites } from './lib/api.js';
+import { get, post, auth, setUnauthorizedHandler, setEmailGateHandler, setFreshHandler, setReadTracker, prefetch, flushOutbox, onOutbox, pendingWrites } from './lib/api.js';
 import { state, setState, subscribe } from './lib/store.js';
 import { render, go, back, home, onNav, current, softRefresh, currentPattern } from './lib/router.js';
 import { connect, disconnect, on } from './lib/realtime.js';
@@ -8,6 +8,7 @@ import { registerSW } from './lib/push.js';
 import { initInstallPrompt } from './lib/install.js';
 import { initSupport } from './lib/support.js';
 import { toast, esc, $ } from './lib/ui.js';
+import { showEmailGate, hideEmailGate } from './lib/emailGate.js';
 import { t } from './lib/i18n.js';
 import { S, P, V } from './screens/index.js';
 
@@ -65,6 +66,9 @@ export function logout(msg) {
 }
 window.nhLogout = logout;
 setUnauthorizedHandler((m) => logout(m || 'Your session ended - please sign in again'));
+// New accounts: the "Confirm your email" screen covers the app from sign-up until the code is entered.
+subscribe((_s, p) => { if ('user' in p) { if (state.user?.mustConfirmEmail) showEmailGate(); else hideEmailGate(); } });
+setEmailGateHandler(() => { if (state.user) { setState({ user: { ...state.user, mustConfirmEmail: true } }); showEmailGate(); } });
 
 export async function refreshUnread() {
   try { const r = await get('/notifications?limit=1'); setState({ unread: r.unread || 0 }); } catch { /* offline */ }

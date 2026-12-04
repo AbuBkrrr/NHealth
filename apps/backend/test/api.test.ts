@@ -19,6 +19,8 @@ async function register(role: string, profile: Record<string, unknown> = {}) {
   const email = `${role.toLowerCase()}-${uniq()}@test.io`;
   const r = await request(app).post('/api/auth/register').send({ email, password: 'Clinic-Pass-2026', name: role + ' Tester', role, profile, acceptTerms: true, dataConsent: true, providerTerms: true, pharmacySla: role === 'PHARMACY' });
   expect(r.status).toBe(201);
+  // New accounts must confirm their email; most tests start from a confirmed account.
+  if (!profile.__unconfirmed) await prisma.user.update({ where: { id: r.body.user.id }, data: { emailVerifiedAt: new Date() } });
   return { token: r.body.token as string, user: r.body.user, email };
 }
 const auth = (t: string) => ({ Authorization: 'Bearer ' + t });
@@ -928,7 +930,7 @@ describe('help someone pay for care with your coins (no transfer between balance
   it('finds and confirms the recipient, applies the offer to their own bill, never credits their balance, and returns unused coins', async () => {
     const { grantRewardCoins } = await import('../src/services/coins');
     const sender = await register('PATIENT');
-    const friend = await register('PATIENT');
+    const friend = await register('PATIENT', { __unconfirmed: true });
     await grantRewardCoins(sender.user.id, 400, 'TEST-HELP-' + uniq(), 'test coins');
     const bal = async (t: string) => Number((await request(app).get('/api/credits/balance').set(auth(t))).body.balance) / 10;
     const friendPhone = '080' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
@@ -1284,7 +1286,7 @@ describe('email verification reminders', () => {
     const { runVerifyReminders } = await import('../src/services/verifyReminders');
     const admin = await prisma.user.create({ data: { email: `vr-${uniq()}@test.io`, name: 'VR Admin', passwordHash: 'x', role: 'ADMIN' } });
     const t = { Authorization: 'Bearer ' + signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: false, tv: 0 } as any, process.env.JWT_SECRET!, '1h') };
-    const pat = await register('PATIENT');
+    const pat = await register('PATIENT', { __unconfirmed: true });
     const done = await register('PATIENT');
     await prisma.user.update({ where: { id: done.user.id }, data: { emailVerifiedAt: new Date() } });
     const list = await request(app).get('/api/admin/users?verified=no&pageSize=100').set(t);
@@ -1297,9 +1299,9 @@ describe('email verification reminders', () => {
     expect(r2.body).toMatchObject({ sent: 0, skipped: 1 });                 // 12-hour gap
     expect((await request(app).post('/api/admin/users/verify-reminders').set(auth(pat.token)).send({})).status).toBe(403);
     // automatic: a 2-day-old account with no reminder gets the first one; one with 3 reminders never gets more
-    const old = await register('PATIENT');
+    const old = await register('PATIENT', { __unconfirmed: true });
     await prisma.user.update({ where: { id: old.user.id }, data: { createdAt: new Date(Date.now() - 2 * 864e5) } });
-    const maxed = await register('PATIENT');
+    const maxed = await register('PATIENT', { __unconfirmed: true });
     await prisma.user.update({ where: { id: maxed.user.id }, data: { createdAt: new Date(Date.now() - 30 * 864e5), verifyRemindersSent: 3 } });
     await runVerifyReminders();
     expect((await prisma.user.findUnique({ where: { id: old.user.id } }))!.verifyRemindersSent).toBe(1);
@@ -1315,6 +1317,7 @@ describe('graduate nurses awaiting their licence', () => {
     const r = await request(app).post('/api/auth/register').send({ email: `grad-${tag}@test.ng`, password: 'Clinic-Pass-2026', name: 'Grad Nurse', role: 'NURSE', acceptTerms: true, dataConsent: true, providerTerms: true,
       profile: { graduate: true, school: 'ABU School of Nursing', graduationYear: 2026 } });
     expect(r.status).toBe(201);
+    await prisma.user.update({ where: { id: r.body.user.id }, data: { emailVerifiedAt: new Date() } });
     const np = await prisma.nurseProfile.findUnique({ where: { userId: r.body.user.id } });
     expect(np).toMatchObject({ tier: 'GRADUATE', licenseNumber: 'PENDING', school: 'ABU School of Nursing', graduationYear: 2026 });
     const { missingProviderDocs } = await import('../src/services/providerDocs');
@@ -1850,5 +1853,23 @@ describe('pharmacy cancellations (only dispensed medicines count as a service)',
     for (const s of ['PROCESSING', 'READY', 'DELIVERED'].filter((x) => x !== cur && !(cur === 'READY' && x === 'PROCESSING'))) await step(c.id, s).expect(200);
     const cc = await prisma.providerLedgerEntry.findFirstOrThrow({ where: { providerUserId: ph.user.id, type: 'CASH_COMMISSION', sourceId: c.id } });
     expect(-Number(cc.amount)).toBeCloseTo(fee * 2, 2); // commission on this order (same size) + the carried fee
+  });
+});
+
+describe('email confirmation for new sign-ups', () => {
+  it('blocks the app until the email is confirmed, but never emergencies', async () => {
+    const u = await register('PATIENT', { __unconfirmed: true });
+    expect(u.user.mustConfirmEmail).toBe(true);
+    const blocked = await request(app).get('/api/patient/appointments').set(auth(u.token));
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.code).toBe('EMAIL_UNVERIFIED');
+    expect((await request(app).get('/api/auth/me').set(auth(u.token))).body.mustConfirmEmail).toBe(true);
+    expect((await request(app).get('/api/patient/emergency').set(auth(u.token))).status).toBe(200);
+    // Confirm with the emailed code: unlocked at once.
+    const { issueOtp } = await import('../src/services/otp');
+    const code = await issueOtp(u.email, 'email_verify', u.user.id);
+    await request(app).post('/api/auth/verify-email/confirm').set(auth(u.token)).send({ code }).expect(200);
+    expect((await request(app).get('/api/patient/appointments').set(auth(u.token))).status).toBe(200);
+    expect((await request(app).get('/api/auth/me').set(auth(u.token))).body.mustConfirmEmail).toBe(false);
   });
 });
