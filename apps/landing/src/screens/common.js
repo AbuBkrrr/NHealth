@@ -16,7 +16,47 @@ const PURPOSE = { APPOINTMENT: 'appointment', PHARMACY_ORDER: 'pharmacy', LAB_TE
  * Reward coins (free, never sold) can pay the whole bill, or part of it with the rest paid by card or cash.
  * Resolves true when paid (or checkout opened).
  */
-export function payModal({ payableType, payableId, amount, title = 'Complete payment' }) {
+/**
+ * Booking deposit: part of the bill (usually 50%) paid online right after booking so the provider knows the
+ * patient is serious. The rest is paid after the service. Returns true when the patient went to checkout.
+ */
+export function depositModal({ payableType, payableId, deposit, title }) {
+  return new Promise((resolve) => {
+    const mins = Math.max(1, Math.round((new Date(deposit.dueAt) - Date.now()) / 60000));
+    const pol = deposit.policy || { freeCancelHours: 12, lateCancelFeePercent: 50 };
+    modal(`<div class="modal-title">🔒 Secure your booking</div>
+      <p class="muted small">${esc(title || 'Your booking')}</p>
+      <div class="card mt8" style="padding:12px"><div style="font-size:22px;font-weight:700">${money(deposit.amount)}</div>
+        <div class="small muted">Deposit to pay now. You pay the rest after the service (card or cash).</div></div>
+      <div class="small mt8" style="text-align:left"><b>Cancellation policy</b><ul style="margin:4px 0 0 18px;padding:0">
+        <li>Not paid within ${mins} min: the booking is cancelled.</li>
+        <li>Provider declines or cancels: the whole deposit is refunded to your card.</li>
+        <li>You cancel before the provider confirms, or ${pol.freeCancelHours}+ hours before the service: the deposit is refunded except N-Health's booking fee.</li>
+        <li>You cancel later, or don't show up: N-Health's booking fee and ${pol.lateCancelFeePercent}% of the provider's part are kept, the rest is refunded to your card.</li>
+        <li>Refunds always go back to your card. You can dispute a no-show report.</li></ul></div>
+      <label class="check mt8"><input type="checkbox" id="dagree"> <span>I agree to the cancellation policy</span></label>
+      <button class="btn btn-primary btn-block mt12" id="dpay">💳 Pay deposit</button>
+      <button class="btn btn-outline btn-block mt8" data-later>Later</button>`, (box, close) => {
+      box.querySelector('[data-later]').onclick = () => { close(); resolve(false); };
+      $('#dpay', box).onclick = (e) => busy(e.target, async () => {
+        if (!$('#dagree', box).checked) throw new Error('Please accept the cancellation policy');
+        const r = await post('/booking-deposit', { payableType, payableId, agree: true, returnUrl: webOrigin() + '/' });
+        sessionStorage.setItem('nh_paid', r.internalRef);
+        close(); resolve(true);
+        if (r.checkoutUrl) location.href = r.checkoutUrl; else throw new Error('Checkout unavailable');
+      });
+    });
+  });
+}
+
+export async function payModal(opts) {
+  const { payableType, payableId } = opts;
+  const dep = PURPOSE[payableType] ? await getFresh(`/booking-deposit?payableType=${payableType}&payableId=${payableId}`).catch(() => null) : null;
+  if (dep?.status === 'PENDING') return depositModal({ ...opts, deposit: dep });
+  return payBill({ ...opts, depositPaid: dep?.status === 'PAID' ? dep.amount : 0 });
+}
+
+function payBill({ payableType, payableId, amount, title = 'Complete payment', depositPaid = 0 }) {
   return new Promise((resolve) => {
     const coinable = !!PURPOSE[payableType];
     Promise.all([loadBalance(), coinable ? getFresh('/coins/bill?payableType=' + payableType + '&payableId=' + payableId).catch(() => null) : null]).then(([bal, bill]) => {
@@ -38,6 +78,8 @@ export function payModal({ payableType, payableId, amount, title = 'Complete pay
       modal(`<div class="modal-title">💳 ${esc(title)}</div>
         <div class="booking-summary"><div class="total">Bill: ${naira(total)}</div>
           ${applied ? `<div class="small mt8">🪙 ${bill.appliedCoins} coins applied (−${naira(applied)}) <button class="link" id="unapply">Remove</button></div>` : ''}
+          ${bill?.carried ? `<div class="small mt8">⚠️ Includes ${money(bill.carried)} N-Health fee from an earlier order cancelled after dispatch.</div>` : ''}
+          ${depositPaid ? `<div class="small mt8">🔒 Deposit paid: ${money(depositPaid)}. This is the rest, due after the service.</div>` : ''}
           <div class="small" id="topay" style="font-weight:600;margin-top:4px">${applied ? 'Left to pay: ' + naira(owed) : ''}</div></div>
         ${canPart ? `<label class="check mt12"><input type="checkbox" id="usepart"> <span>Use some of my coins (you have ${myCoins}) and pay the rest</span></label>
           ${bill?.coinNote ? `<div class="small muted">${esc(bill.coinNote)}.</div>` : ''}
@@ -69,7 +111,7 @@ export function payModal({ payableType, payableId, amount, title = 'Complete pay
         $('#usepart', box)?.addEventListener('change', (e) => { $('#partbox', box).classList.toggle('hidden', !e.target.checked); draw(); });
         $('#partn', box)?.addEventListener('input', draw);
         $('#unapply', box)?.addEventListener('click', (e) => busy(e.target, async () => {
-          await del('/coins/bill', { payableType, payableId }); await loadBalance(); toast('🪙 Coins returned'); close(); payModal({ payableType, payableId, amount, title }).then(resolve);
+          await del('/coins/bill', { payableType, payableId }); await loadBalance(); toast('🪙 Coins returned'); close(); payBill({ payableType, payableId, amount, title, depositPaid }).then(resolve);
         }));
         box.querySelector('[data-later]').onclick = () => { close(); resolve(false); };
         $('#paynow', box).onclick = (e) => busy(e.target, async () => {

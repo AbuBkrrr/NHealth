@@ -36,7 +36,7 @@ export function Layout() {
         <NavLink to="/users" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
           Users
         </NavLink>
-        {[['/operations', 'Operations'], ['/activity', 'Activity'], ['/verifications', 'Provider verification'], ['/kyc', 'Identity (KYC)'], ['/facilities', 'Facility directory'], ['/gigs', 'Health jobs'], ['/campaigns', 'Donation campaigns'], ['/finance', 'Fees & payouts'], ['/bank-checks', 'Bank account checks'], ['/revenue', 'Revenue'], ['/payouts', 'Coin payments by provider'], ['/tickets', 'Support tickets'], ['/catalogs', 'Catalogs & rates']].map(([to, label]) => (
+        {[['/operations', 'Operations'], ['/activity', 'Activity'], ['/verifications', 'Provider verification'], ['/kyc', 'Identity (KYC)'], ['/facilities', 'Facility directory'], ['/gigs', 'Health jobs'], ['/campaigns', 'Donation campaigns'], ['/finance', 'Fees & payouts'], ['/bank-checks', 'Bank account checks'], ['/cash-checks', 'Cash checks'], ['/revenue', 'Revenue'], ['/payouts', 'Coin payments by provider'], ['/tickets', 'Support tickets'], ['/catalogs', 'Catalogs & rates']].map(([to, label]) => (
           <NavLink key={to} to={to} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
             {label}
           </NavLink>

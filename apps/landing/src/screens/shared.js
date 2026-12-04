@@ -37,10 +37,13 @@ export async function notificationsScreen(el) {
     if (t === 'order') return go(r === 'PHARMACY' ? '/pharmacy/orders' : '/patient/orders');
     if (t === 'lab') return go(r === 'LAB' ? '/lab/tests' : r === 'DOCTOR' ? '/doctor/lab-results' : '/patient/labs?tab=results');
     if (t === 'emergency') return go(r === 'AMBULANCE' ? '/ambulance/requests' : '/patient/emergency');
+    if (t === 'deposit_noshow' && r === 'PATIENT') return noShowDispute(d.payableType, d.payableId);
+    if (t === 'payment' && d.deposit && d.payableType && r === 'PATIENT') { const { payModal } = await import('./common.js'); return payModal({ payableType: d.payableType, payableId: d.payableId, title: 'Home-care visit' }); }
     if (t === 'payment') return go(r === 'PATIENT' ? '/patient/wallet' : '/provider/earnings');
     if (t === 'kyc') return go('/kyc');
     if (t === 'support' && d.ticketId) return go('/support/ticket/' + d.ticketId);
     if (t === 'update') return import('../lib/updates.js').then((m) => m.openUpdate());
+    if (t === 'cash_check' && d.paymentId && r === 'PATIENT') return cashCheck(d.paymentId);
     if (t === 'case' && d.caseId) return go('/cases/' + d.caseId);
     if (t === 'donation') return go(d.campaignId ? '/donations/campaign/' + d.campaignId : '/patient/donations');
     if (t === 'reminder') return go('/patient/records?tab=reminders');
@@ -495,7 +498,7 @@ export async function earningsScreen(el, _p, q) {
     ${e.owed > pol.cashDebtLimit ? `<div class="banner err">⏸️ New requests are paused: you owe ${money(e.owed)} in commission from cash jobs, above the ${money(pol.cashDebtLimit)} limit. Patients can't find or book you until you pay your balance. Card payments you receive are also used to pay it off.</div>` : e.owed > 0 ? `<div class="banner info small">You owe ${money(e.owed)} commission from cash jobs. It is taken from your next card payments, or pay it now. Above ${money(pol.cashDebtLimit)}, new requests pause.</div>` : ''}
     ${!e.bank ? '<div class="banner warn">🏦 Add your bank account to receive payouts.<button class="btn btn-sm btn-primary" id="addbank2">Add</button></div>' : ''}
     <div class="provider-stats">${['earned', 'commission', 'cashCollected'].map((k, i) => `<div class="provider-stat"><div class="number">${money(e.thisWeek[k]).replace(/\.00$/, '')}</div><div class="label">${['Earned (7d)', 'Commission (7d)', 'Cash collected (7d)'][i]}</div></div>`).join('')}<div class="provider-stat"><div class="number">${rate ?? '—'}%</div><div class="label">Commission</div></div></div>
-    ${e.cashDue.length ? card(cardHead('💵 Cash to collect') + e.cashDue.map((p) => `${item({ icon: '💵', title: money(p.amount) + ' from ' + esc(p.payer.name), sub: esc(String(p.payableType).replace('_', ' ').toLowerCase()) + ' • ' + dt(p.createdAt), trailing: `<button class="btn btn-success btn-sm" data-got="${p.id}">Received</button>` })}`).join('')) : ''}
+    ${e.cashDue.length ? card(cardHead('💵 Cash to collect') + e.cashDue.map((p) => `${item({ icon: '💵', title: money(p.amount) + ' from ' + esc(p.payer.name), sub: esc(String(p.payableType).replace('_', ' ').toLowerCase()) + ' • ' + dt(p.createdAt), trailing: `<button class="btn btn-success btn-sm" data-got="${p.id}">Received</button>${p.noShowReportedAt ? '<span class="small muted">no-show reported</span>' : ` <button class="btn btn-outline btn-sm" data-noshow="${p.id}">No-show</button>`}` })}`).join('') + '<p class="small muted" style="margin:8px 4px">Tap <b>Received</b> when you are paid. If the patient never came, tap <b>No-show</b>. Patients are also asked whether they paid, and cash jobs nobody confirms are recorded as paid ' + '48h after the service.</p>') : ''}
     ${card(cardHead('🏦 Payout account', `<button class="link" id="addbank">${e.bank ? 'Change' : 'Add'}</button>`) + (e.bank ? `<div class="kv"><span class="k">Bank</span><span class="v">${esc(e.bank.bankName)}</span></div><div class="kv"><span class="k">Account</span><span class="v">${esc(e.bank.accountName)} • ${esc(e.bank.accountNumber)} ${e.bank.verified ? '✅' : ''}</span></div><div class="kv"><span class="k">Card payments</span><span class="v">${e.bank.directSettlement ? '⚡ Your share goes straight into this account' : e.bank.nameReview === 'PENDING' ? '🔎 Being checked by N-Health (the name differs from yours). Patients pay cash until then' : e.bank.nameReview === 'DECLINED' ? '❌ Not approved' + (e.bank.reviewNote ? ': ' + esc(e.bank.reviewNote) : '') + '. Add an account in your own name' : e.bank.verified ? '⏳ Connecting (patients pay cash until then)' : '⚠️ Not confirmed by the bank yet'}</span></div>` : empty('🏦', 'No payout account yet')))}
     ${card(cardHead('📒 Activity') + (e.entries.length ? e.entries.map((x) => { const [ic, lb] = ENTRY[x.type] || ['•', x.type]; const amt = Number(x.amount); return item({ icon: ic, title: esc(x.description || lb), sub: dt(x.createdAt) + (x.gross ? ' • job ' + money(x.gross) : ''), trailing: amt ? `<b style="color:${amt >= 0 ? 'var(--success)' : 'var(--error)'}">${amt >= 0 ? '+' : '−'}${money(Math.abs(amt))}</b>` : '' }); }).join('') : empty('📒', 'Completed jobs appear here')))}
     ${card(cardHead('🗂️ Payouts') + (e.payouts.length ? e.payouts.map((p) => item({ icon: '🏦', title: money(p.amount) + ' → ' + esc(p.bankName) + ' ••' + esc(p.accountNumber.slice(-4)), sub: dt(p.createdAt) + (p.failureReason ? ' • ' + esc(p.failureReason) : ''), trailing: badge(p.status === 'PAID' ? 'COMPLETED' : p.status === 'PROCESSING' || p.status === 'PENDING' ? 'PENDING' : 'FAILED', p.status.toLowerCase()) })).join('') : empty('🏦', 'No payouts yet')))}`;
@@ -526,7 +529,11 @@ export async function earningsScreen(el, _p, q) {
     <p><b>Cash payments</b>: you collect the money. Tap <i>Received</i>, complete the job, and the commission is recorded as owed. It is taken from your next card payment (from your share, before it reaches your bank), or you can pay it any time. If you owe more than ${money(pol.cashDebtLimit)}, you stop receiving new requests until it is paid.</p>
     <p><b>Escrow</b> payments go straight to your bank through PayScrow when the patient releases them.</p>
     <p><b>Payouts</b>: ${sched}, when your available balance is at least ${money(pol.minPayout)}. You can also cash out once a day.</p></div>`);
-  el.onclick = async (ev) => { const b = ev.target.closest('[data-got]'); if (b) await busy(b, async () => { await post('/payments/' + b.dataset.got + '/confirm'); toast('✅ Cash receipt confirmed'); earningsScreen(el, _p, q); }); };
+  el.onclick = async (ev) => {
+    const b = ev.target.closest('[data-got]'); if (b) await busy(b, async () => { await post('/payments/' + b.dataset.got + '/confirm'); toast('✅ Cash receipt confirmed'); earningsScreen(el, _p, q); });
+    const n = ev.target.closest('[data-noshow]');
+    if (n && await confirmBox('Report that the patient never came? No commission is charged for it. False reports are checked with the patient.', { ok: 'Report no-show' })) await busy(n, async () => { await post('/payments/' + n.dataset.noshow + '/no-show'); toast('Reported'); earningsScreen(el, _p, q); });
+  };
 }
 
 // ================= TWO-STEP VERIFICATION =================
@@ -606,4 +613,44 @@ export async function ticketScreen(el, { id }) {
   };
   await draw();
   return on('support:message', (d) => { if (!d?.ticketId || d.ticketId === id) draw(); });
+}
+
+/** Patient: the provider reported a no-show. "I did come" sends it to an admin instead of charging the fee. */
+export function noShowDispute(payableType, payableId) {
+  modal(`<div class="modal-title">🚫 The provider says you didn't come</div>
+    <p class="muted small">If that's right, nothing to do: the no-show fee you agreed to is kept from your deposit and the rest is refunded to your card. If you did come, tell us within 48 hours and N-Health will check.</p>
+    <textarea id="nsn" rows="3" maxlength="500" placeholder="What happened? (e.g. I was there at 10am, the clinic was closed)" style="width:100%"></textarea>
+    <button class="btn btn-primary btn-block mt8" id="nsd">I did come - dispute</button>`, (box, close) => {
+    $('#nsd', box).onclick = (e) => busy(e.target, async () => {
+      await post('/booking-deposit/dispute', { payableType, payableId, note: $('#nsn', box).value || '' });
+      close(); toast('Sent. N-Health will review it and get back to you.');
+    });
+  });
+}
+
+/** Patient: "Did you pay ₦X in cash?" (from the notification). Answers keep cash jobs honest; coins for answering. */
+export async function cashCheck(paymentId) {
+  const p = await get('/payments/' + paymentId).catch(toastErr);
+  if (!p) return;
+  if (p.patientAnswer) return toast('You already answered. Thank you!');
+  modal(`<div class="modal-title">💵 Did you pay ${money(p.amount)} in cash?</div>
+    <p class="muted small">For your ${esc(String(p.payableType).replace('_', ' ').toLowerCase())}. Your answer helps keep N-Health fair and safe, and earns you reward coins.</p>
+    <div class="small mt8" style="font-weight:600">How was the service?</div>
+    <div class="stars center">${[1, 2, 3, 4, 5].map((n) => `<span data-s="${n}">★</span>`).join('')}</div>
+    <textarea id="ccrv" rows="2" maxlength="500" placeholder="Review the provider (optional)" style="width:100%" class="mt8"></textarea>
+    <button class="btn btn-success btn-block mt8" id="ccy">✅ Yes, I paid</button>
+    <button class="btn btn-outline btn-block mt8" id="ccn">❌ No, I didn't pay / it didn't happen</button>
+    <div id="ccnote" style="display:none" class="mt8"><textarea id="ccnt" rows="3" maxlength="500" placeholder="What happened? (optional)" style="width:100%"></textarea><button class="btn btn-primary btn-block mt8" id="ccsend">Send</button></div>`, (box, close) => {
+    let stars = 0;
+    $$('[data-s]', box).forEach((s) => (s.onclick = () => { stars = +s.dataset.s; $$('[data-s]', box).forEach((x) => x.classList.toggle('on', +x.dataset.s <= stars)); }));
+    const send = (paid, btn) => busy(btn, async () => {
+      const r = await post('/payments/' + paymentId + '/cash-answer', { paid, note: $('#ccnt', box)?.value || '' });
+      // The review goes with the answer (only accepted once the service is completed).
+      if (stars) await post('/reviews', { contextType: p.payableType, contextId: p.payableId, rating: stars, comment: $('#ccrv', box).value || undefined }).catch(() => null);
+      close(); toast(`🙏 Thanks! +${r.coins} coins`);
+    });
+    $('#ccy', box).onclick = (e) => send(true, e.target);
+    $('#ccn', box).onclick = () => { $('#ccnote', box).style.display = 'block'; };
+    $('#ccsend', box).onclick = (e) => send(false, e.target);
+  });
 }

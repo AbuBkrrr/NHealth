@@ -1,6 +1,9 @@
 import { Request, Response } from 'express';
 import { drName } from '../services/professions';
 import { assertTakingRequests } from '../services/earnings';
+import { openDeposit, closeDeposit } from '../services/deposits';
+import { attachCharges, cancelPharmacyOrder } from '../services/patientCharges';
+const depositView = (d: any) => (d ? { amount: Number(d.amount), status: d.status, dueAt: d.dueAt } : null);
 import { isSupportService, GRADUATE_LIMIT, SUPPORT_SERVICES } from '../services/nurseServices';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
@@ -94,7 +97,9 @@ export async function createAppointment(req: Request, res: Response) {
   const me = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { name: true } });
   await notify(doctor.user.id, 'appointment', 'New appointment request 📅', `${me?.name || 'A patient'} requested ${at.toISOString()}${data.reason ? ' - ' + data.reason : ''}.`, { email: true, data: { appointmentId: appointment.id } });
   req.app.get('io')?.to(`user:${doctor.user.id}`).emit('appointment:new', appointment);
-  res.status(201).json(appointment);
+  await attachCharges(req.user!.userId, 'APPOINTMENT', appointment.id);
+  const deposit = await openDeposit('APPOINTMENT', appointment.id, req.user!.userId);
+  res.status(201).json({ ...appointment, deposit: depositView(deposit) });
 }
 
 /** Reschedule to a new free slot (only before the visit starts). */
@@ -124,6 +129,7 @@ export async function cancelAppointment(req: Request, res: Response) {
   if (appointment.scheduledAt.getTime() - Date.now() > 12 * 3600_000 || appointment.status === 'PENDING') {
     await refundCoinPayment('APPOINTMENT', appointment.id, 'appointment cancelled');
   }
+  await closeDeposit('APPOINTMENT', appointment.id, 'PATIENT', 'you cancelled the appointment', appointment.status !== 'PENDING');
   const doc = await prisma.doctorProfile.findUnique({ where: { id: appointment.doctorId }, select: { userId: true } });
   if (doc) await notify(doc.userId, 'appointment', 'Appointment cancelled', `A patient cancelled their appointment${req.body?.reason ? ': ' + req.body.reason : ''}.`, { data: { appointmentId: appointment.id } });
   res.json(updated);
@@ -182,7 +188,20 @@ export async function createOrder(req: Request, res: Response) {
   });
   await notify(pharmacy.userId, 'order', 'New order 🛒', `New ${rx ? 'prescription ' : ''}order worth ${Number(order.total).toLocaleString()}.`, { data: { orderId: order.id } });
   req.app.get('io')?.to(`user:${pharmacy.userId}`).emit('order:new', order);
-  res.status(201).json(order);
+  await attachCharges(req.user!.userId, 'PHARMACY_ORDER', order.id);
+  const deposit = await openDeposit('PHARMACY_ORDER', order.id, req.user!.userId);
+  res.status(201).json({ ...order, deposit: depositView(deposit) });
+}
+
+/** Patient cancels a pharmacy order: free (full refund) until it is out for delivery; after that N-Health's fee applies. */
+export async function cancelOrder(req: Request, res: Response) {
+  const patient = await getPatientProfile(req.user!.userId);
+  const order = await prisma.pharmacyOrder.findUnique({ where: { id: req.params.id } });
+  if (!order || order.patientId !== patient.id) throw ApiError.notFound('Order not found');
+  if (['DELIVERED', 'CANCELLED'].includes(order.status)) throw ApiError.conflict(`This order is already ${order.status.toLowerCase()}`);
+  const r = await cancelPharmacyOrder(order.id, 'PATIENT', req.body?.reason ? String(req.body.reason).slice(0, 300) : 'Cancelled by the patient');
+  if (!r) throw ApiError.conflict('This order can no longer be cancelled');
+  res.json({ ok: true, ...r });
 }
 
 export async function getOrderInvoicePdf(req: Request, res: Response) {
@@ -294,7 +313,9 @@ export async function createLabTest(req: Request, res: Response) {
     },
   });
   await notify(lab.userId, 'lab', 'New test booking 🔬', `${test.testType} booked${test.homeCollection ? ' (home collection)' : ''}.`, { data: { labTestId: test.id } });
-  res.status(201).json(test);
+  await attachCharges(req.user!.userId, 'LAB_TEST', test.id);
+  const deposit = await openDeposit('LAB_TEST', test.id, req.user!.userId);
+  res.status(201).json({ ...test, deposit: depositView(deposit) });
 }
 
 // ---------- Emergency ----------
@@ -404,6 +425,7 @@ export async function requestNurse(req: Request, res: Response) {
       durationHours: Number(req.body.durationHours) > 0 ? Math.min(24, Number(req.body.durationHours)) : 1,
     },
   });
+  await attachCharges(req.user!.userId, 'NURSE_REQUEST', request.id);
   // Targeted request (a specific nurse was picked) still notifies that nurse's
   // personal room; an untargeted request falls back to broadcasting to all nurses.
   const io = req.app.get('io');

@@ -15,6 +15,7 @@ const ref = () => 'NH-' + Date.now().toString(36).toUpperCase() + '-' + crypto.r
 
 /** Marks the underlying record as paid. */
 export async function markPaid(type: Payable, id: string) {
+  await import('./patientCharges').then((m) => m.markChargesPaid(type, id));
   switch (type) {
     case 'APPOINTMENT': return prisma.appointment.update({ where: { id }, data: { paymentStatus: 'PAID' } });
     case 'PHARMACY_ORDER': return prisma.pharmacyOrder.update({ where: { id }, data: { paymentStatus: 'PAID', status: 'PROCESSING' } });
@@ -40,6 +41,7 @@ export async function settleDonation(id: string) {
 
 /** Records the cash state of a payable: CASH_DUE when chosen, PAID_CASH when the provider confirms receipt. */
 export async function markPaidCash(type: Payable, id: string, state: 'CASH_DUE' | 'PAID_CASH') {
+  if (state === 'PAID_CASH') await import('./patientCharges').then((m) => m.markChargesPaid(type, id));
   switch (type) {
     case 'APPOINTMENT': return prisma.appointment.update({ where: { id }, data: { paymentStatus: state } });
     case 'PHARMACY_ORDER': return prisma.pharmacyOrder.update({ where: { id }, data: { paymentStatus: state === 'PAID_CASH' ? 'PAID' : state } });

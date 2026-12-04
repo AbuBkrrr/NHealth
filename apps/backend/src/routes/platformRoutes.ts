@@ -249,6 +249,26 @@ r.post('/doctor-ops/lab-requests', auth, requireRole('DOCTOR'), requireVerifiedP
 
 // Direct card payment with split settlement (provider/institution paid straight to their bank)
 r.post('/payments/card', auth, requireRole('PATIENT'), sensitiveLimiter, h(direct.startCardPayment));
+// Booking deposit: GET what is due for a booking, POST to pay it by card (split at payment time).
+r.get('/booking-deposit', auth, h(async (req: any, res: any) => {
+  const { depositFor } = await import('../services/deposits');
+  const d = await depositFor(String(req.query.payableType || ''), String(req.query.payableId || ''));
+  if (!d || (d.payerId !== req.user.userId && d.providerUserId !== req.user.userId)) return res.json(null);
+  const { cancelPolicy } = await import('../services/deposits');
+  res.json({ id: d.id, payableType: d.payableType, payableId: d.payableId, amount: Number(d.amount), status: d.status, dueAt: d.dueAt, paidAt: d.paidAt, noShowAt: d.noShowAt, disputeStatus: d.disputeStatus, refundedAmount: d.refundedAmount == null ? null : Number(d.refundedAmount), feeKept: d.feeKept == null ? null : Number(d.feeKept), policy: await cancelPolicy() });
+}));
+r.post('/booking-deposit/no-show', auth, h(async (req: any, res: any) => {
+  const { reportNoShow } = await import('../services/deposits');
+  res.json(await reportNoShow(req.user.userId, String(req.body?.payableType || ''), String(req.body?.payableId || '')));
+}));
+r.post('/booking-deposit/dispute', auth, requireRole('PATIENT'), h(async (req: any, res: any) => {
+  const { disputeNoShow } = await import('../services/deposits');
+  res.json(await disputeNoShow(req.user.userId, String(req.body?.payableType || ''), String(req.body?.payableId || ''), String(req.body?.note || '').slice(0, 500)));
+}));
+r.post('/booking-deposit', auth, requireRole('PATIENT'), sensitiveLimiter, h(async (req: any, res: any) => {
+  const { startDepositPayment } = await import('../services/deposits');
+  res.json(await startDepositPayment(req.user.userId, req.body));
+}));
 r.get('/coins/bill', auth, requireRole('PATIENT'), h(direct.coinPartStatus));
 r.post('/coins/bill', auth, requireRole('PATIENT'), sensitiveLimiter, h(direct.applyCoinPart));
 r.delete('/coins/bill', auth, requireRole('PATIENT'), sensitiveLimiter, h(direct.removeCoinPart));
@@ -274,6 +294,22 @@ r.put('/admin-ops/quests', ...A, requireSuperAdmin, h(quest.putSettings));
 r.get('/admin-ops/donation-partner', ...A, h(don.getPartner));
 r.get('/admin-ops/banks', ...A, h(fin.payoutBanks));
 r.get('/admin-ops/bank-reviews', ...A, h(fin.bankReviews));
+r.get('/admin-ops/cash-checks', ...A, h(async (req: any, res: any) => { const c = await import('../services/cashChecks'); res.json(await c.listDisputes(['OPEN', 'CHARGED', 'CLOSED'].includes(String(req.query.status)) ? String(req.query.status) : 'OPEN')); }));
+r.post('/admin-ops/cash-checks/:id', ...A, h(async (req: any, res: any) => {
+  const c = await import('../services/cashChecks');
+  const out = await c.decideDispute(req.params.id, req.body?.charge === true, String(req.body?.note || '').slice(0, 500), req.user.userId);
+  await (await import('../config/prisma')).prisma.adminAuditLog.create({ data: { actorId: req.user.userId, action: req.body?.charge === true ? 'CASH_JOB_CHARGED' : 'CASH_JOB_CLOSED', targetType: 'Payment', targetId: req.params.id, detail: String(req.body?.note || '').slice(0, 500) } });
+  res.json(out);
+}));
+r.get('/admin-ops/no-shows', ...A, h(async (req: any, res: any) => { const d = await import('../services/deposits'); res.json(await d.listNoShowDisputes(['OPEN', 'FEE', 'REFUND'].includes(String(req.query.status)) ? String(req.query.status) : 'OPEN')); }));
+r.post('/admin-ops/no-shows/:id', ...A, h(async (req: any, res: any) => {
+  const d = await import('../services/deposits');
+  const r2 = await d.decideNoShow(req.params.id, req.body?.fee === true, String(req.body?.note || '').slice(0, 500));
+  const { prisma } = await import('../config/prisma');
+  await prisma.adminAuditLog.create({ data: { actorId: req.user.userId, action: req.body?.fee === true ? 'NO_SHOW_FEE' : 'NO_SHOW_REFUND', targetType: 'BookingDeposit', targetId: req.params.id, detail: String(req.body?.note || '').slice(0, 500) } });
+  res.json({ ok: true, status: r2?.status });
+}));
+r.get('/admin-ops/cash-risk', ...A, h(async (_req: any, res: any) => { const c = await import('../services/cashChecks'); res.json(await c.cashRisk()); }));
 r.post('/admin-ops/bank-reviews/:id', ...A, h(fin.decideBank));
 r.get('/admin-ops/insurance-broker', ...A, h(don.getBroker));
 r.put('/admin-ops/insurance-broker', ...A, requireSuperAdmin, h(don.putBroker));

@@ -19,7 +19,7 @@ export interface Payee {
   amount: number;
   bank?: { bankCode: string; bankName: string; accountNumber: string; accountName: string; paystackSubaccount: string | null; flutterwaveSubaccount: string | null } | null;
 }
-export interface SplitPlan { total: number; gross: number; commissionRate: number; commission: number; patientFee: number; platformAmount: number; payees: Payee[]; providerUserId: string; coinCredit?: number }
+export interface SplitPlan { total: number; gross: number; commissionRate: number; commission: number; patientFee: number; platformAmount: number; payees: Payee[]; providerUserId: string; coinCredit?: number; depositPaid?: number }
 
 /** Institution an active staff provider belongs to (first ACTIVE affiliation). */
 export async function institutionFor(providerUserId: string) {
@@ -83,6 +83,10 @@ export async function planFor(type: Payable, id: string, patientUserId: string):
   const commission = r2((gross * commissionRate) / 100);
   const patientFee = r2(Math.max(0, total - gross));
   const net = r2(gross - commission);
+  // Fees the patient owes from an earlier cancellation ride on this bill (N-Health's part).
+  const { appliedTotal } = await import('./patientCharges');
+  const carried = await appliedTotal(type, id);
+  total = r2(total + carried);
   let shares = await payeesFor(providerUserId, net);
   // Reward coins applied to part of the bill: the patient pays less, the provider's card share shrinks by the coin
   // part, and N-Health credits that part to the provider's balance (fullAmount - amount) when the payment clears.
@@ -93,12 +97,22 @@ export async function planFor(type: Payable, id: string, patientUserId: string):
     const factor = net > 0 ? Math.max(0, net - credit) / net : 0;
     shares = shares.map((s) => ({ ...s, fullAmount: s.amount, amount: r2(s.amount * factor) }));
   }
+  // Booking deposit already paid (split at the time): only the balance is left, minus each payee's deposit part.
+  const { paidDeposit } = await import('./deposits');
+  const dep = await paidDeposit(type, id);
+  if (dep) {
+    total = r2(Math.max(0, total - dep.amount));
+    shares = shares.map((s) => {
+      const got = dep.shares.filter((x) => x.userId === s.userId).reduce((a, b) => a + b.amount, 0);
+      return { ...s, amount: r2(Math.max(0, s.amount - got)) };
+    });
+  }
   const banks = await prisma.bankAccount.findMany({ where: { userId: { in: shares.map((s) => s.userId) }, isPrimary: true } });
   const payees: Payee[] = shares.map((s) => {
     const b = banks.find((x) => x.userId === s.userId);
     return { ...s, bank: b ? { bankCode: b.bankCode, bankName: b.bankName, accountNumber: b.accountNumber, accountName: b.verifiedName || b.accountName, paystackSubaccount: b.paystackSubaccount, flutterwaveSubaccount: b.flutterwaveSubaccount } : null };
   });
-  return { total: r2(total), gross: r2(gross), commissionRate, commission, patientFee, platformAmount: r2(total - payees.reduce((a, b) => a + b.amount, 0)), payees, providerUserId, coinCredit: credit || undefined };
+  return { total: r2(total), gross: r2(gross), commissionRate, commission, patientFee, platformAmount: r2(Math.max(0, total - payees.reduce((a, b) => a + b.amount, 0))), payees, providerUserId, coinCredit: credit || undefined, depositPaid: dep?.amount };
 }
 
 /** Creates the Paystack / Flutterwave split subaccounts for a saved bank account (idempotent, best-effort). */

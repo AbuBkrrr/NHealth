@@ -57,12 +57,13 @@ export async function doctorRequests(el, _p, q) {
     tb.innerHTML = list.length ? list.map((a) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(a.patient.user.name)}</span>${badge(a.status)}</div>
       <div class="service-type">📅 ${relDay(a.scheduledAt)} • In person • ${esc(a.paymentStatus.replace('_', ' ').toLowerCase())}</div>${a.reason ? `<div class="muted small">${esc(a.reason)}</div>` : ''}
       <div class="actions">${a.status === 'PENDING' ? `<button class="accept" data-act="CONFIRM" data-id="${a.id}">✓ Accept</button><button class="refer" data-refer="${a.id}">↗ Refer</button><button class="decline" data-act="CANCEL" data-id="${a.id}">✕ Decline</button>` : ''}
-      ${['CONFIRMED', 'IN_PROGRESS'].includes(a.status) ? `<button class="accept" data-act="COMPLETE" data-id="${a.id}">✓ Complete</button><button class="refer" data-go="/doctor/patient/${a.patientId}">📋 Record</button>` : ''}
+      ${['CONFIRMED', 'IN_PROGRESS'].includes(a.status) ? `<button class="accept" data-act="COMPLETE" data-id="${a.id}">✓ Complete</button><button class="refer" data-go="/doctor/patient/${a.patientId}">📋 Record</button>${new Date(a.scheduledAt) < new Date() ? `<button class="decline" data-noshow="APPOINTMENT" data-id="${a.id}">🚫 Didn't come</button>` : ''}` : ''}
       <button class="refer" data-go="/chat/${a.patient.user.id}">💬</button></div></div>`).join('') : empty('📋', tab === 'pending' ? 'No pending requests' : 'Nothing here');
   };
   $$('[data-tab]', el).forEach((x) => (x.onclick = () => { tab = x.dataset.tab; $$('[data-tab]', el).forEach((y) => y.classList.toggle('active', y === x)); draw(); }));
   el.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-act],[data-refer]'); if (!b) return;
+    const b = e.target.closest('[data-act],[data-refer],[data-noshow]'); if (!b) return;
+    if (b.dataset.noshow) return reportNoShow(b.dataset.noshow, b.dataset.id, draw);
     if (b.dataset.act) {
       const action = b.dataset.act;
       const opts = action === 'COMPLETE' ? [{ name: 'notes', label: 'Consultation summary / diagnosis (shared with patient)', type: 'textarea', rows: 4 }] : action === 'CANCEL' ? [{ name: 'notes', label: 'Reason for declining (shared with patient)', type: 'textarea' }] : [{ name: 'notes', label: 'Note to patient (optional)', placeholder: 'e.g. Please bring previous results' }];
@@ -75,6 +76,12 @@ export async function doctorRequests(el, _p, q) {
   });
   draw();
   return on('appointment:new', draw);
+}
+
+/** Provider: the patient didn't come. The patient can dispute within 48h; otherwise the agreed no-show fee applies. */
+async function reportNoShow(payableType, payableId, done) {
+  if (!(await confirmBox('Patient didn\'t come? They have 48 hours to dispute; otherwise the agreed no-show fee is kept from their deposit (you keep your share of it) and the rest is refunded to them. False reports are reviewed by N-Health, and a false report means a full refund to the patient with N-Health\'s booking fee charged to you.', { danger: true, ok: 'Report no-show' }))) return;
+  try { await post('/booking-deposit/no-show', { payableType, payableId }); toast('Reported. The patient has 48 hours to respond.'); done?.(); } catch (e) { toastErr(e); }
 }
 
 export async function doctorPatients(el) {
@@ -292,7 +299,7 @@ export async function pharmacyPos(el) {
 export async function pharmacyOrders(el, _p, q) {
   let tab = q.tab || 'orders';
   el.innerHTML = appBar({ title: '🛒 Orders', back: '/pharmacy/home', roleCls: 'pharmacy-title' }) + tabs([['orders', 'Incoming'], ['done', 'Completed'], ['rx', 'Prescriptions']], tab) + '<div id="tb"></div>';
-  const NEXT = { PENDING: [['PROCESSING', '✓ Accept'], ['CANCELLED', '✕ Decline']], PROCESSING: [['READY', '📦 Ready']], READY: [['OUT_FOR_DELIVERY', '🛵 Dispatch'], ['DELIVERED', '✓ Collected']], OUT_FOR_DELIVERY: [['DELIVERED', '✓ Delivered']] };
+  const NEXT = { PENDING: [['PROCESSING', '✓ Accept'], ['CANCELLED', '✕ Decline']], PROCESSING: [['READY', '📦 Ready']], READY: [['OUT_FOR_DELIVERY', '🛵 Dispatch'], ['DELIVERED', '✓ Collected']], OUT_FOR_DELIVERY: [['DELIVERED', '✓ Delivered'], ['REFUSED', '🚫 Refused / not home']] };
   const draw = async () => {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
     if (tab === 'rx') {
@@ -309,6 +316,7 @@ export async function pharmacyOrders(el, _p, q) {
   $$('[data-tab]', el).forEach((x) => (x.onclick = () => { tab = x.dataset.tab; $$('[data-tab]', el).forEach((y) => y.classList.toggle('active', y === x)); draw(); }));
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-os]'); if (!b) return;
+    if (b.dataset.os === 'REFUSED') return formModal('🚫 Patient refused / not home', [{ name: 'reason', label: 'What happened', type: 'select', options: ['Patient refused the order', 'Nobody at the address', 'Patient unreachable'] }], { submit: 'Return order', onSubmit: async (v) => { const r = await post('/pharmacy/orders/' + b.dataset.id + '/status', { status: 'CANCELLED', refused: true, reason: v.reason }); toast('Order returned to stock. Reward coins added for the trip.'); draw(); return r; } });
     if (b.dataset.os === 'CANCELLED') return formModal('Decline order', [{ name: 'reason', label: 'Reason (sent to patient)', type: 'select', options: ['Out of stock', 'Prescription required', 'Prescription invalid', 'Outside delivery area', 'Other'] }], { submit: 'Decline & refund', onSubmit: async (v) => { await post('/pharmacy/orders/' + b.dataset.id + '/status', { status: 'CANCELLED', reason: v.reason }); draw(); } });
     await busy(b, async () => { await post('/pharmacy/orders/' + b.dataset.id + '/status', { status: b.dataset.os }); toast('✅ Updated'); draw(); });
   });
@@ -415,12 +423,13 @@ export async function nurseRequests(el, _p, q) {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
     const list = await get(tab === 'open' ? '/nurse/requests/available' : '/nurse/requests/mine');
     tb.innerHTML = list.length ? list.map((x) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(x.patient.user.name)}</span>${badge(x.status)}</div><div class="service-type">🩺 ${esc(x.serviceType)} • ${x.scheduledAt ? relDay(x.scheduledAt) : 'ASAP'} • ${x.durationHours || 1}h</div>${x.address ? `<div class="muted small">📍 ${esc(x.address)}</div>` : ''}${x.notes ? `<div class="muted small">${esc(x.notes)}</div>` : ''}
-      <div class="actions">${x.status === 'REQUESTED' ? `<button class="accept" data-acc="${x.id}">✓ Accept</button>` : ''}${x.status === 'ACCEPTED' ? `<button class="accept" data-ns="IN_PROGRESS" data-id="${x.id}">▶ Start visit</button>` : ''}${x.status === 'IN_PROGRESS' ? `<button class="accept" data-ns="COMPLETED" data-id="${x.id}">✓ Complete</button>` : ''}${['ACCEPTED', 'IN_PROGRESS'].includes(x.status) ? `<button class="decline" data-ns="CANCELLED" data-id="${x.id}">✕</button>` : ''}
+      <div class="actions">${x.status === 'REQUESTED' ? `<button class="accept" data-acc="${x.id}">✓ Accept</button>` : ''}${x.status === 'ACCEPTED' ? `<button class="accept" data-ns="IN_PROGRESS" data-id="${x.id}">▶ Start visit</button>` : ''}${x.status === 'IN_PROGRESS' ? `<button class="accept" data-ns="COMPLETED" data-id="${x.id}">✓ Complete</button>` : ''}${x.status === 'ACCEPTED' && x.scheduledAt && new Date(x.scheduledAt) < new Date() ? `<button class="decline" data-noshow="NURSE_REQUEST" data-id="${x.id}">🚫 Didn't come</button>` : ''}${['ACCEPTED', 'IN_PROGRESS'].includes(x.status) ? `<button class="decline" data-ns="CANCELLED" data-id="${x.id}">✕</button>` : ''}
       ${x.address ? `<a class="refer" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(x.address)}" style="text-align:center;text-decoration:none">🧭</a>` : ''}<button class="refer" data-go="/chat/${x.patient.user.id}">💬</button>${x.patient.user.phone ? `<a class="refer" href="tel:${esc(x.patient.user.phone)}" style="text-align:center;text-decoration:none">📞</a>` : ''}</div></div>`).join('') : empty('📋', tab === 'open' ? 'No open requests right now' : 'No visits yet');
   };
   $$('[data-tab]', el).forEach((x) => (x.onclick = () => { tab = x.dataset.tab; $$('[data-tab]', el).forEach((y) => y.classList.toggle('active', y === x)); draw(); }));
   el.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-acc],[data-ns]'); if (!b) return;
+    const b = e.target.closest('[data-acc],[data-ns],[data-noshow]'); if (!b) return;
+    if (b.dataset.noshow) return reportNoShow(b.dataset.noshow, b.dataset.id, draw);
     await busy(b, async () => { if (b.dataset.acc) await post('/nurse/requests/' + b.dataset.acc + '/accept'); else await post('/nurse/requests/' + b.dataset.id + '/status', { status: b.dataset.ns }); toast('✅ Updated'); draw(); });
   });
   draw();

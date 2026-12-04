@@ -36,9 +36,20 @@ export async function settleCreditPurchase(internalRef: string, verified?: { amo
       reference: internalRef, providerUserId: meta.plan?.providerUserId ?? null, expiresAt: now, confirmedAt: now,
     } });
     await markPaid(meta.payableType, meta.payableId);
+    // Paid in full before the deposit: no deposit needed any more.
+    await prisma.bookingDeposit.updateMany({ where: { payableType: meta.payableType, payableId: meta.payableId, status: 'PENDING' }, data: { status: 'WAIVED', note: 'Paid in full', closedAt: now } });
     if (meta.plan) await recordDirectSettlement(meta.payableType, meta.payableId, meta.plan, meta.settled || {}, log.gateway);
     await prisma.paymentGatewayLog.update({ where: { id: log.id }, data: { status: 'success', gatewayRef: v.gatewayRef } });
     await notify(log.userId, 'payment', 'Payment successful ✅', `${Number(log.amount).toLocaleString()} paid for your ${String(meta.payableType).replace('_', ' ').toLowerCase()}.`, { email: true, data: { paymentId: payment.id } });
+    return { ok: true, log };
+  }
+
+  // Booking deposit (part of the bill paid when booking), split to provider and N-Health by the gateway.
+  if (log.purpose === 'booking_deposit') {
+    const meta: any = log.requestPayload || {};
+    const { settleDeposit } = await import('./deposits');
+    await prisma.paymentGatewayLog.update({ where: { id: log.id }, data: { status: 'success', gatewayRef: v.gatewayRef } });
+    await settleDeposit(meta.depositId, v.gatewayRef);
     return { ok: true, log };
   }
 

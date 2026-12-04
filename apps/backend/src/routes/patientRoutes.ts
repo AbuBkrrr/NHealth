@@ -14,6 +14,7 @@ router.get('/appointments', asyncHandler(patient.listAppointments));
 router.post('/appointments', asyncHandler(patient.createAppointment));
 router.post('/appointments/:id/reschedule', asyncHandler(patient.rescheduleAppointment));
 router.post('/appointments/:id/cancel', asyncHandler(patient.cancelAppointment));
+router.post('/orders/:id/cancel', asyncHandler(patient.cancelOrder));
 
 router.get('/orders', asyncHandler(patient.listOrders));
 router.post('/orders', asyncHandler(patient.createOrder));

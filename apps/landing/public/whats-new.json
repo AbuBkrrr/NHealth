@@ -1,5 +1,27 @@
 [
   {
+    "version": "2026.12.04.2",
+    "date": "2026-12-04",
+    "title": "Secure your booking with a deposit",
+    "items": [
+      "🔒 Patients: when you book a doctor, order from a pharmacy, book a lab test or a nurse accepts your request, pay a 50% deposit online to secure it. You pay the rest after the service, by card or cash.",
+      "↩️ Refunds always go back to your card. Provider declines or cancels: you get the whole deposit back plus bonus coins. You cancel early: everything back except the booking fee. You cancel late or don't show up: the booking fee and part of the provider's share are kept. The policy is shown before you pay.",
+      "💊 Pharmacy orders: cancel for a full refund until the order is out for delivery. Cancelling or refusing it after it's on its way costs N-Health's fee (from your deposit, or added to your next booking if you pay on delivery), and the pharmacy gets reward coins for the trip.",
+      "🚫 Providers: tap \"Didn't come\" after the booked time if a patient doesn't show. Patients have 48 hours to dispute.",
+      "⭐ After a cash visit you can rate the provider in the same step as \"Did you pay?\".",
+      "🚑 Emergencies never wait for payment."
+    ]
+  },
+  {
+    "version": "2026.12.04.1",
+    "date": "2026-12-04",
+    "title": "Fairer cash payments",
+    "items": [
+      "💵 Patients: after a cash visit or order, we ask if you paid. Answer to earn reward coins.",
+      "🩺 Providers: tap Received when paid, or No-show if the patient didn't come. Cash jobs nobody confirms are recorded as paid 48 hours after the service."
+    ]
+  },
+  {
     "version": "2026.12.04",
     "date": "2026-12-04",
     "title": "Card payments go straight to providers; cash commission settles automatically",

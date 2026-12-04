@@ -3,6 +3,7 @@ import request from 'supertest';
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 // No real bank calls in tests: the bank "confirms" the NGO's account, and the card split is "created".
 vi.mock('../src/services/transfers', async (orig) => ({ ...(await orig<any>()), resolveAccount: vi.fn(async () => 'CARE FOUNDATION') }));
+vi.mock('../src/services/gateways', async (orig) => ({ ...(await orig<any>()), initialize: vi.fn(async () => ({ authorizationUrl: 'https://checkout.test/x' })), refund: vi.fn(async () => undefined) }));
 vi.mock('../src/services/splits', async (orig) => ({ ...(await orig<any>()), createSubaccounts: vi.fn(async (o: any) => (o.paystack ? { paystackSubaccount: 'ACCT_ngo_auto' } : {})) }));
 import { createApp } from '../src/app';
 import { prisma } from '../src/config/prisma';
@@ -1622,5 +1623,232 @@ describe('cash-job commission (Bolt-style)', () => {
     await adjust(doc.user.id, limit + 500, 'Balance paid', admin.id);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: doc.user.id } })).requestsPausedAt).toBeNull();
     expect(await prisma.notification.count({ where: { userId: doc.user.id, title: { contains: 'paused' } } })).toBe(1);
+  });
+});
+
+describe('cash jobs the provider never records', () => {
+  it('asks the patient, charges on "yes" or after 48h, sends disputes to an admin and flags the provider', async () => {
+    const { runCashChecks, cashRisk } = await import('../src/services/cashChecks');
+    const doc = await register('DOCTOR', { specialty: 'GP', licenseNumber: 'MDCN-C' + uniq(), consultationFee: 10000 });
+    const pat = await register('PATIENT');
+    await request(app).put('/api/availability/me').set(auth(doc.token)).send({ timezone: 'Africa/Lagos', rules: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dayOfWeek: d, startTime: '08:00', endTime: '18:00', slotMinutes: 30 })) });
+    const dprof = await prisma.doctorProfile.findUniqueOrThrow({ where: { userId: doc.user.id } });
+    const day = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+    const slots = (await request(app).get(`/api/availability/${doc.user.id}/slots?date=${day}`).set(auth(pat.token))).body.slots;
+    const jobs: { appt: any; pay: any }[] = [];
+    for (let i = 0; i < 4; i++) {
+      const appt = (await request(app).post('/api/patient/appointments').set(auth(pat.token)).send({ doctorId: dprof.id, scheduledAt: slots[i].start })).body;
+      const pay = (await request(app).post('/api/payments').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt.id, method: 'CASH' })).body;
+      expect(pay.status).toBe('PENDING');
+      // The visit happened 50 hours ago; the doctor never tapped "Received" nor closed it.
+      await prisma.appointment.update({ where: { id: appt.id }, data: { scheduledAt: new Date(Date.now() - 50 * 3600_000) } });
+      jobs.push({ appt, pay });
+    }
+    const [silent, yes, no, noShow] = jobs;
+    const commission = (id: string) => prisma.providerLedgerEntry.count({ where: { providerUserId: doc.user.id, type: 'CASH_COMMISSION', sourceId: id } });
+
+    // Patient says they paid: confirmed and charged at once, with coins for answering.
+    const y = await request(app).post(`/api/payments/${yes.pay.id}/cash-answer`).set(auth(pat.token)).send({ paid: true });
+    expect(y.body).toMatchObject({ ok: true, coins: 5 });
+    expect(await commission(yes.appt.id)).toBe(1);
+    expect((await request(app).post(`/api/payments/${yes.pay.id}/cash-answer`).set(auth(pat.token)).send({ paid: true })).status).toBe(409);
+    // Patient says they didn't pay: held for an admin.
+    await request(app).post(`/api/payments/${no.pay.id}/cash-answer`).set(auth(pat.token)).send({ paid: false, note: 'Doctor did not show up' }).expect(200);
+    // Doctor reports a no-show (only the doctor can).
+    expect((await request(app).post(`/api/payments/${noShow.pay.id}/no-show`).set(auth(pat.token))).status).toBe(404);
+    await request(app).post(`/api/payments/${noShow.pay.id}/no-show`).set(auth(doc.token)).expect(200);
+
+    const r = await runCashChecks();
+    expect(r.charged).toBeGreaterThanOrEqual(1);
+    expect(await prisma.notification.count({ where: { userId: pat.user.id, type: 'cash_check' } })).toBeGreaterThanOrEqual(1);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: silent.pay.id } })).toMatchObject({ status: 'CONFIRMED', autoConfirmedAt: expect.any(Date) });
+    expect(await commission(silent.appt.id)).toBe(1);
+    expect(await commission(no.appt.id)).toBe(0);
+    expect(await commission(noShow.appt.id)).toBe(0);
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: noShow.pay.id } })).status).toBe('PENDING');
+
+    // The admin checks the disputed one and charges it.
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const { signToken } = await import('../src/utils/jwt');
+    const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const open = (await request(app).get('/api/admin-ops/cash-checks').set(auth(adminTok))).body;
+    expect(open.find((d: any) => d.id === no.pay.id)).toMatchObject({ patientAnswer: 'NOT_PAID', note: 'Doctor did not show up', provider: { id: doc.user.id } });
+    await request(app).post(`/api/admin-ops/cash-checks/${no.pay.id}`).set(auth(adminTok)).send({ charge: true, note: 'Doctor confirmed by phone' }).expect(200);
+    expect(await commission(no.appt.id)).toBe(1);
+    expect((await request(app).post(`/api/admin-ops/cash-checks/${no.pay.id}`).set(auth(adminTok)).send({ charge: true })).status).toBe(404);
+
+    // The doctor shows up on the watch list.
+    const watch = (await cashRisk()).find((x) => x.provider.id === doc.user.id)!;
+    expect(watch).toMatchObject({ jobs: 4, recordedByProvider: 0, onlyPatientConfirmed: 1, autoCharged: 1, noShows: 1, patientSaidNotPaid: 1 });
+    expect(watch.flagged).toBe(true);
+  });
+});
+
+describe('booking deposit (50% when booking, the rest after the service)', () => {
+  it('holds the booking until the deposit is paid, splits it, takes it off the balance and the cash commission, refunds when the doctor declines, cancels unpaid bookings', async () => {
+    const { expireDeposits } = await import('../src/services/deposits');
+    const { getFinance } = await import('../src/services/settings');
+    const prevLimit = (await getFinance()).cashDebtLimit;
+    const gw = await import('../src/services/gateways');
+    const doc = await register('DOCTOR', { specialty: 'GP', licenseNumber: 'MDCN-DP' + uniq(), consultationFee: 10000 });
+    const pat = await register('PATIENT');
+    // Refunded deposits and cancellation fees go on the doctor's balance; keep them under the debt limit for this test.
+    await saveFinance({ cashDebtLimit: 10_000_000 }, doc.user.id);
+    await prisma.bankAccount.create({ data: { userId: doc.user.id, bankCode: '058', bankName: 'GTBank', accountNumber: '02' + String(Date.now()).slice(-8), accountName: 'Dr D', isPrimary: true, isVerified: true, paystackSubaccount: 'ACCT_d' + uniq() } });
+    await request(app).put('/api/availability/me').set(auth(doc.token)).send({ timezone: 'Africa/Lagos', rules: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dayOfWeek: d, startTime: '08:00', endTime: '18:00', slotMinutes: 30 })) });
+    const dprof = await prisma.doctorProfile.findUniqueOrThrow({ where: { userId: doc.user.id } });
+    const day = new Date(Date.now() + 8 * 864e5).toISOString().slice(0, 10);
+    const slots = (await request(app).get(`/api/availability/${doc.user.id}/slots?date=${day}`).set(auth(pat.token))).body.slots;
+    const book = async (i: number) => (await request(app).post('/api/patient/appointments').set(auth(pat.token)).send({ doctorId: dprof.id, scheduledAt: slots[i].start })).body;
+    const appt = await book(0);
+    const full = await planFor('APPOINTMENT', appt.id, pat.user.id);
+    expect(appt.deposit).toMatchObject({ status: 'PENDING', amount: full.total / 2 });
+
+    // Nothing moves until it is paid.
+    expect((await request(app).post(`/api/doctor/appointments/${appt.id}/respond`).set(auth(doc.token)).send({ action: 'CONFIRM' })).status).toBe(409);
+    expect((await request(app).post('/api/payments').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt.id, method: 'CASH' })).status).toBe(409);
+
+    // Pay it: N-Health's commission + booking fee first, the rest straight to the doctor's bank.
+    const start = await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt.id });
+    expect(start.status).toBe(400); // must accept the cancellation policy
+    const start2 = await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt.id, agree: true });
+    expect(start2.status).toBe(200);
+    const startBody = start2.body;
+    expect(startBody).toMatchObject({ amount: full.total / 2, balanceAfter: full.total / 2 });
+    const split = (gw.initialize as any).mock.calls.at(-1)[1].split.paystack[0];
+    expect(split.amount).toBeCloseTo(full.total / 2 - full.platformAmount, 2);
+    const wb = JSON.stringify({ event: 'charge.success', data: { status: 'success', reference: startBody.internalRef, amount: (full.total / 2) * 100, currency: 'NGN', id: 991 } });
+    const sig = crypto.createHmac('sha512', 'sk_test_dummy').update(wb).digest('hex');
+    expect((await request(app).post('/api/webhooks/paystack').set('Content-Type', 'application/json').set('x-paystack-signature', sig).send(wb)).status).toBe(200);
+    expect((await request(app).get(`/api/booking-deposit?payableType=APPOINTMENT&payableId=${appt.id}`).set(auth(pat.token))).body.status).toBe('PAID');
+
+    // Balance: only the other half is left, and the doctor's card share shrinks by what they already got.
+    const bal = await planFor('APPOINTMENT', appt.id, pat.user.id);
+    expect(bal.total).toBeCloseTo(full.total / 2, 2);
+    expect(bal.payees[0].amount).toBeCloseTo(full.payees[0].amount - split.amount, 2);
+    expect(bal.platformAmount).toBe(0); // N-Health already took its part from the deposit
+
+    // Rest paid in cash: no commission is owed (it was taken from the deposit), the doctor's balance stays whole.
+    await request(app).post(`/api/doctor/appointments/${appt.id}/respond`).set(auth(doc.token)).send({ action: 'CONFIRM' }).expect(200);
+    const cash = (await request(app).post('/api/payments').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt.id, method: 'CASH' })).body;
+    expect(Number(cash.amount)).toBeCloseTo(full.total / 2, 2);
+    await request(app).post(`/api/payments/${cash.id}/confirm`).set(auth(doc.token)).expect(200);
+    await request(app).post(`/api/doctor/appointments/${appt.id}/respond`).set(auth(doc.token)).send({ action: 'COMPLETE' }).expect(200);
+    expect((await balanceOf(doc.user.id)).balance).toBe(0);
+
+    // Doctor declines after a paid deposit: refunded in full, the doctor's part taken back from their balance.
+    const appt2 = await book(1);
+    const s2 = (await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt2.id, agree: true })).body;
+    const wb2 = JSON.stringify({ event: 'charge.success', data: { status: 'success', reference: s2.internalRef, amount: s2.amount * 100, currency: 'NGN', id: 992 } });
+    await request(app).post('/api/webhooks/paystack').set('Content-Type', 'application/json').set('x-paystack-signature', crypto.createHmac('sha512', 'sk_test_dummy').update(wb2).digest('hex')).send(wb2).expect(200);
+    await request(app).post(`/api/doctor/appointments/${appt2.id}/respond`).set(auth(doc.token)).send({ action: 'CANCEL', notes: 'Away' }).expect(200);
+    expect(gw.refund).toHaveBeenCalledWith('paystack', '992', s2.amount);
+    expect((await prisma.bookingDeposit.findFirstOrThrow({ where: { payableId: appt2.id } })).status).toBe('REFUNDED');
+    // Their deposit share is taken back and N-Health's booking fee is charged to them (N-Health is paid on every booking).
+    expect((await balanceOf(doc.user.id)).balance).toBeCloseTo(-(split.amount + full.platformAmount), 2);
+
+    // Paid deposits for the next cases.
+    const paidBooking = async (i: number, gid: number) => {
+      const a = await book(i);
+      const sp = (await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: a.id, agree: true })).body;
+      const b = JSON.stringify({ event: 'charge.success', data: { status: 'success', reference: sp.internalRef, amount: sp.amount * 100, currency: 'NGN', id: gid } });
+      await request(app).post('/api/webhooks/paystack').set('Content-Type', 'application/json').set('x-paystack-signature', crypto.createHmac('sha512', 'sk_test_dummy').update(b).digest('hex')).send(b).expect(200);
+      await request(app).post(`/api/doctor/appointments/${a.id}/respond`).set(auth(doc.token)).send({ action: 'CONFIRM' }).expect(200);
+      return { a, amount: sp.amount as number };
+    };
+    const dep = (id: string) => prisma.bookingDeposit.findFirstOrThrow({ where: { payableId: id } });
+
+    // Patient cancels late (under 12h before the visit, after the doctor confirmed): N-Health's fee + half the doctor's part kept.
+    const late = await paidBooking(3, 993);
+    await prisma.appointment.update({ where: { id: late.a.id }, data: { scheduledAt: new Date(Date.now() + 2 * 3600_000) } });
+    await request(app).post(`/api/patient/appointments/${late.a.id}/cancel`).set(auth(pat.token)).send({}).expect(200);
+    expect(await dep(late.a.id)).toMatchObject({ status: 'PART_REFUNDED' });
+    expect(Number((await dep(late.a.id)).feeKept)).toBeCloseTo(late.amount - split.amount / 2, 2);
+    expect(gw.refund).toHaveBeenCalledWith('paystack', '993', split.amount / 2);
+
+    // Patient cancels early (days before): the doctor's part comes back in full, N-Health's booking fee is kept.
+    const early = await paidBooking(4, 994);
+    await request(app).post(`/api/patient/appointments/${early.a.id}/cancel`).set(auth(pat.token)).send({}).expect(200);
+    expect((await dep(early.a.id)).status).toBe('PART_REFUNDED');
+    expect(gw.refund).toHaveBeenCalledWith('paystack', '994', split.amount);
+
+    // No-show: only after the booked time; the patient disputes, an admin decides.
+    const ns = await paidBooking(5, 995);
+    expect((await request(app).post('/api/booking-deposit/no-show').set(auth(doc.token)).send({ payableType: 'APPOINTMENT', payableId: ns.a.id })).status).toBe(409);
+    await prisma.appointment.update({ where: { id: ns.a.id }, data: { scheduledAt: new Date(Date.now() - 3600_000) } });
+    await request(app).post('/api/booking-deposit/no-show').set(auth(doc.token)).send({ payableType: 'APPOINTMENT', payableId: ns.a.id }).expect(200);
+    await request(app).post('/api/booking-deposit/dispute').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: ns.a.id, note: 'I was there' }).expect(200);
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const { signToken } = await import('../src/utils/jwt');
+    const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const open = (await request(app).get('/api/admin-ops/no-shows').set(auth(adminTok))).body;
+    const row = open.find((x: any) => x.payableId === ns.a.id);
+    expect(row).toMatchObject({ note: 'I was there', provider: { id: doc.user.id } });
+    await request(app).post(`/api/admin-ops/no-shows/${row.id}`).set(auth(adminTok)).send({ fee: true }).expect(200);
+    expect(await dep(ns.a.id)).toMatchObject({ status: 'PART_REFUNDED', disputeStatus: 'FEE' });
+
+    // Undisputed no-show: charged automatically after 48h.
+    const { runNoShows } = await import('../src/services/deposits');
+    const ns2 = await paidBooking(6, 996);
+    await prisma.appointment.update({ where: { id: ns2.a.id }, data: { scheduledAt: new Date(Date.now() - 3600_000) } });
+    await request(app).post('/api/booking-deposit/no-show').set(auth(doc.token)).send({ payableType: 'APPOINTMENT', payableId: ns2.a.id }).expect(200);
+    await prisma.bookingDeposit.updateMany({ where: { payableId: ns2.a.id }, data: { noShowAt: new Date(Date.now() - 49 * 3600_000) } });
+    expect(await runNoShows()).toBeGreaterThanOrEqual(1);
+    expect((await dep(ns2.a.id)).status).toBe('PART_REFUNDED');
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id: ns2.a.id } })).status).toBe('CANCELLED');
+
+    // Doctor cancels a paid booking: full refund plus goodwill coins (never coins instead of the refund).
+    const dc = await paidBooking(7, 997);
+    await request(app).post(`/api/doctor/appointments/${dc.a.id}/respond`).set(auth(doc.token)).send({ action: 'CANCEL' }).expect(200);
+    expect((await dep(dc.a.id)).status).toBe('REFUNDED');
+    expect(gw.refund).toHaveBeenCalledWith('paystack', '997', dc.amount);
+
+    // Unpaid in time: the booking is cancelled and the slot freed.
+    const appt3 = await book(8);
+    await prisma.bookingDeposit.updateMany({ where: { payableId: appt3.id }, data: { dueAt: new Date(Date.now() - 60_000) } });
+    expect(await expireDeposits()).toBeGreaterThanOrEqual(1);
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id: appt3.id } })).status).toBe('CANCELLED');
+    await saveFinance({ cashDebtLimit: prevLimit }, doc.user.id);
+  });
+});
+
+describe('pharmacy cancellations (only dispensed medicines count as a service)', () => {
+  it('free before dispatch; once on its way N-Health\'s fee goes on the next booking and the pharmacy gets coins', async () => {
+    const ph = await register('PHARMACY', { pharmacyName: 'Route Pharm', licenseNumber: 'PCN-R' + uniq() });
+    const pat = await register('PATIENT');
+    const item = (await request(app).post('/api/pharmacy/inventory').set(auth(ph.token)).send({ name: 'Ibuprofen', stock: 10, price: 2000 })).body;
+    const pid = (await prisma.pharmacyProfile.findUniqueOrThrow({ where: { userId: ph.user.id } })).id;
+    const order = async () => (await request(app).post('/api/patient/orders').set(auth(pat.token)).send({ pharmacyId: pid, items: [{ inventoryId: item.id, name: 'x', qty: 1, price: 1 }] })).body;
+    const stock = async () => (await prisma.inventory.findUniqueOrThrow({ where: { id: item.id } })).stock;
+    const step = (id: string, status: string, extra = {}) => request(app).post(`/api/pharmacy/orders/${id}/status`).set(auth(ph.token)).send({ status, ...extra });
+
+    // Cancelled before dispatch: free, medicines back on the shelf.
+    const a = await order();
+    expect(await stock()).toBe(9);
+    await step(a.id, 'PROCESSING').expect(200);
+    await request(app).post(`/api/patient/orders/${a.id}/cancel`).set(auth(pat.token)).send({}).expect(200);
+    expect(await stock()).toBe(10);
+    expect(await prisma.patientCharge.count({ where: { userId: pat.user.id } })).toBe(0);
+
+    // Pay on delivery, refused at the door: N-Health's fee is owed, the pharmacy gets coins.
+    const b = await order();
+    for (const s of ['PROCESSING', 'READY', 'OUT_FOR_DELIVERY']) await step(b.id, s).expect(200);
+    await step(b.id, 'CANCELLED', { refused: true }).expect(200);
+    const fee = Number((await prisma.patientCharge.findFirstOrThrow({ where: { userId: pat.user.id, sourceId: b.id } })).amount);
+    const { getFinance } = await import('../src/services/settings');
+    expect(fee).toBeCloseTo((2000 * (await getFinance()).commission.PHARMACY_ORDER) / 100, 2);
+    expect(await stock()).toBe(10);
+    expect(await prisma.creditTransaction.count({ where: { reference: 'dispatch_' + b.id } })).toBe(1);
+
+    // Next booking: service + the fee; paid in cash, the pharmacy owes N-Health its commission + the carried fee.
+    const c = await order();
+    const pay = (await request(app).post('/api/payments').set(auth(pat.token)).send({ payableType: 'PHARMACY_ORDER', payableId: c.id, method: 'CASH' })).body;
+    expect(Number(pay.amount)).toBeCloseTo(2000 + fee, 2);
+    await request(app).post(`/api/payments/${pay.id}/confirm`).set(auth(ph.token)).expect(200);
+    expect((await prisma.patientCharge.findFirstOrThrow({ where: { sourceId: b.id } })).status).toBe('PAID');
+    const cur = (await prisma.pharmacyOrder.findUniqueOrThrow({ where: { id: c.id } })).status;
+    for (const s of ['PROCESSING', 'READY', 'DELIVERED'].filter((x) => x !== cur && !(cur === 'READY' && x === 'PROCESSING'))) await step(c.id, s).expect(200);
+    const cc = await prisma.providerLedgerEntry.findFirstOrThrow({ where: { providerUserId: ph.user.id, type: 'CASH_COMMISSION', sourceId: c.id } });
+    expect(-Number(cc.amount)).toBeCloseTo(fee * 2, 2); // commission on this order (same size) + the carried fee
   });
 });

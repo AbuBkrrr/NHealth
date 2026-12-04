@@ -1,3 +1,4 @@
+import { assertDepositSettled, closeDeposit } from '../services/deposits';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
@@ -231,8 +232,19 @@ export async function updateOrderStatus(req: Request, res: Response) {
     throw ApiError.conflict(`Cannot move an order from ${order.status} to ${data.status}`);
   }
 
+  // The patient refused the delivery or wasn't there: a patient-side cancellation (N-Health fee, pharmacy rewarded).
+  if (data.status === 'CANCELLED' && order.status === 'OUT_FOR_DELIVERY' && (req.body as any).refused === true) {
+    const { cancelPharmacyOrder } = await import('../services/patientCharges');
+    await cancelPharmacyOrder(order.id, 'REFUSED', (req.body as any).reason || 'Patient refused the delivery');
+    const o = await prisma.pharmacyOrder.findUnique({ where: { id: order.id } });
+    const pu = await prisma.patientProfile.findUnique({ where: { id: order.patientId }, select: { userId: true } });
+    if (pu) await notify(pu.userId, 'order', 'Order cancelled', 'Your order was returned: the pharmacy reports it was refused or nobody was there to receive it.', { data: { orderId: order.id } });
+    return res.json(o);
+  }
+  if (data.status !== 'CANCELLED') await assertDepositSettled('PHARMACY_ORDER', order.id);
   const updated = await prisma.pharmacyOrder.update({ where: { id: order.id }, data: { status: data.status, declineReason: data.status === 'CANCELLED' ? (req.body as any).reason || null : undefined } });
   if (data.status === 'CANCELLED') await refundCoinPayment('PHARMACY_ORDER', order.id, 'order declined by pharmacy');
+  if (data.status === 'CANCELLED') await closeDeposit('PHARMACY_ORDER', order.id, 'PROVIDER', 'the pharmacy declined the order');
   if (data.status === 'DELIVERED') await accrueForSource('PHARMACY_ORDER', order.id);
 
   // Restock items if the order is cancelled after stock was already deducted.
