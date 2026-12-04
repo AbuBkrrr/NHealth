@@ -19,15 +19,15 @@ declare global {
 
 // Short-lived cache of account state so revocation (logout-all, password reset, suspension)
 // takes effect within seconds without a DB hit on every request.
-const stateCache = new Map<string, { tv: number; active: boolean; at: number }>();
+const stateCache = new Map<string, { tv: number; active: boolean; needsEmail: boolean; at: number }>();
 const TTL = 15_000;
 export function invalidateUserState(userId: string) { stateCache.delete(userId); }
 
 async function accountState(userId: string) {
   const c = stateCache.get(userId);
   if (c && Date.now() - c.at < TTL) return c;
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { tokenVersion: true, isActive: true, deletedAt: true } });
-  const s = { tv: u?.tokenVersion ?? -1, active: !!u && u.isActive && !u.deletedAt, at: Date.now() };
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { tokenVersion: true, isActive: true, deletedAt: true, emailVerifyRequired: true, emailVerifiedAt: true } });
+  const s = { tv: u?.tokenVersion ?? -1, active: !!u && u.isActive && !u.deletedAt, needsEmail: !!u?.emailVerifyRequired && !u.emailVerifiedAt, at: Date.now() };
   stateCache.set(userId, s);
   if (stateCache.size > 50_000) stateCache.clear();
   return s;
@@ -38,7 +38,13 @@ async function accountState(userId: string) {
  * Rejects tokens of deactivated/deleted accounts and tokens older than the user's tokenVersion.
  * @throws ApiError with status 401 if token is missing or invalid
  */
-export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
+/**
+ * New accounts must confirm their email before using N-Health. Until then only these work: signing in/out,
+ * the confirmation itself, the account screen, support - and emergencies, which never wait.
+ */
+const UNVERIFIED_OK = [/^\/api\/auth\//, /^\/api\/patient\/emergency/, /^\/api\/emergency/, /^\/api\/support/, /^\/api\/notifications/, /^\/api\/config/];
+
+export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const token = extractBearerToken(req.headers.authorization);
   if (!token) return next(ApiError.unauthorized('Missing or malformed Authorization header'));
   let payload: any;
@@ -51,6 +57,11 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
     if (!s.active) return next(ApiError.unauthorized('Account is not active'));
     if ((payload.tv ?? 0) !== s.tv) return next(ApiError.unauthorized('Session expired - please sign in again'));
     req.user = { userId: payload.userId, role: payload.role as Role, isSuperAdmin: !!payload.isSuperAdmin };
+    const url = (req.originalUrl || req.url || '').split('?')[0];
+    if (s.needsEmail && !UNVERIFIED_OK.some((r) => r.test(url))) {
+      res.status(403).json({ error: 'Please confirm your email address first. We sent a code to your inbox.', code: 'EMAIL_UNVERIFIED' });
+      return;
+    }
     next();
   }).catch(next);
 }
@@ -59,6 +70,7 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
 export function optionalAuth(req: Request, res: Response, next: NextFunction): void {
   if (!extractBearerToken(req.headers.authorization)) return next();
   requireAuth(req, res, (err?: any) => { if (err) delete (req as any).user; next(); });
+  // (an unconfirmed account on an optional-auth route is answered by requireAuth with the 403 above)
 }
 
 /**

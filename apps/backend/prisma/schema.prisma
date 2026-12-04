@@ -167,6 +167,7 @@ model User {
   locale               String               @default("en")
   timezone             String               @default("Africa/Lagos")
   emailVerifiedAt      DateTime?
+  emailVerifyRequired  Boolean              @default(false) // accounts created since email confirmation became mandatory
   verifyRemindersSent  Int                  @default(0) // "please verify your email" reminders sent (automatic + admin)
   verifyRemindedAt     DateTime?
   phoneVerifiedAt      DateTime?

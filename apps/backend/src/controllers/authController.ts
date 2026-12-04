@@ -36,7 +36,7 @@ function publicUser(user: any, role: string, roles: string[]) {
     id: user.id, email: user.email, name: user.name, role, roles, isSuperAdmin: user.isSuperAdmin,
     avatarUrl: user.avatarUrl, phone: user.phone, country: user.country, currency: user.currency, locale: user.locale,
     timezone: user.timezone, kycStatus: user.kycStatus, verificationStatus: user.verificationStatus,
-    emailVerified: !!user.emailVerifiedAt, phoneVerified: !!user.phoneVerifiedAt, referralCode: user.referralCode,
+    emailVerified: !!user.emailVerifiedAt, mustConfirmEmail: !!(user as any).emailVerifyRequired && !user.emailVerifiedAt, phoneVerified: !!user.phoneVerifiedAt, referralCode: user.referralCode,
     dataConsent: !!user.dataConsentAt, providerTerms: !!user.providerTermsAt, pharmacySla: !!user.pharmacySlaAt, twoFactor: user.twoFactorMethod || null, requestsPausedAt: user.requestsPausedAt || null,
   };
 }
@@ -301,6 +301,7 @@ export async function register(req: Request, res: Response) {
         currency: data.currency?.toUpperCase() ?? 'NGN',
         timezone: data.timezone ?? 'Africa/Lagos',
         locale: data.locale ?? 'en',
+        emailVerifyRequired: true,
         termsAcceptedAt: new Date(),
         privacyAcceptedAt: new Date(),
         dataConsentAt: new Date(),
@@ -398,7 +399,7 @@ export async function me(req: Request, res: Response) {
   if (!user) throw ApiError.notFound('User not found');
   const { passwordHash, failedLogins, lockedUntil, tokenVersion, ...safeUser } = user as any;
   const roles = buildRolesArray(user);
-  res.json({ ...safeUser, roles, activeRole: req.user!.role, emailVerified: !!user.emailVerifiedAt, phoneVerified: !!user.phoneVerifiedAt });
+  res.json({ ...safeUser, roles, activeRole: req.user!.role, emailVerified: !!user.emailVerifiedAt, mustConfirmEmail: !!user.emailVerifyRequired && !user.emailVerifiedAt, phoneVerified: !!user.phoneVerifiedAt });
 }
 
 // ============================================================
@@ -490,6 +491,7 @@ export async function confirmVerifyEmail(req: Request, res: Response) {
   if (!user) throw ApiError.notFound('User not found');
   if (!(await checkOtp(user.email, 'email_verify', String(req.body.code || ''), true))) throw ApiError.badRequest('Invalid or expired code');
   await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+  invalidateUserState(user.id); // unlock the app straight away
   await rewardInviter(user.id).catch(() => null); // the person who invited them earns their coin now
   res.json({ message: 'Email verified' });
 }
