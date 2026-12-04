@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { isSupportService, GRADUATE_LIMIT, SUPPORT_SERVICES } from '../services/nurseServices';
+import { assertTakingRequests } from '../services/earnings';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
 import { ApiError } from '../utils/ApiError';
@@ -124,6 +125,7 @@ export async function acceptRequest(req: Request, res: Response) {
   if (!request) throw ApiError.notFound('Request not found');
   if (request.status !== 'REQUESTED') throw ApiError.conflict(`This request is already ${request.status.toLowerCase()}`);
   if ((nurse as any).tier === 'GRADUATE' && !isSupportService(request.serviceType)) throw ApiError.forbidden(GRADUATE_LIMIT);
+  await assertTakingRequests(req.user!.userId, true);
 
   if (request.nurseId && request.nurseId !== nurse.id) {
     throw ApiError.forbidden('This request was sent to another nurse');

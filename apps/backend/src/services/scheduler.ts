@@ -5,6 +5,7 @@ import { getFinance } from './settings';
 import { runPayouts } from './earnings';
 import { runVerifyReminders } from './verifyReminders';
 import { syncSubaccounts } from './splits';
+import { syncAllRequestPauses } from './earnings';
 
 /**
  * Lightweight in-process scheduler (runs every minute):
@@ -66,6 +67,7 @@ export async function runOnce(now = new Date()) {
 
   // Providers' bank accounts not yet connected for card split payments (e.g. saved before Paystack went live)
   if (now.getUTCMinutes() === 37) await syncSubaccounts().catch((e) => console.error('[scheduler] subaccounts', e));
+  if (now.getUTCMinutes() === 41) await syncAllRequestPauses().catch((e) => console.error('[scheduler] pauses', e));
 
   // Treatment requests: close offers / voting when their time is up
   if (now.getUTCMinutes() % 5 === 0) await import('../controllers/platform/cases').then((m) => m.advanceCases(now)).catch((e) => console.error('[scheduler] cases', e));

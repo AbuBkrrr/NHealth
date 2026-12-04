@@ -98,12 +98,14 @@ export interface DonationPartner {
   email: string;
   website: string;
   bankName: string;
+  bankCode: string; // CBN code: the account is verified with the bank and its Paystack/Flutterwave split set up automatically
   accountNumber: string;
   accountName: string;
-  paystackSubaccount: string; // ACCT_xxx, created in the Paystack dashboard for the NGO's account
+  verified: boolean; // the bank confirmed the account name
+  paystackSubaccount: string; // ACCT_xxx (created automatically from the bank account)
   flutterwaveSubaccount: string; // RS_xxx
 }
-const EMPTY_PARTNER: DonationPartner = { enabled: false, name: '', regNumber: '', email: '', website: '', bankName: '', accountNumber: '', accountName: '', paystackSubaccount: '', flutterwaveSubaccount: '' };
+const EMPTY_PARTNER: DonationPartner = { enabled: false, name: '', regNumber: '', email: '', website: '', bankName: '', bankCode: '', accountNumber: '', accountName: '', verified: false, paystackSubaccount: '', flutterwaveSubaccount: '' };
 let partnerCache: { at: number; v: DonationPartner } | null = null;
 
 export async function getDonationPartner(): Promise<DonationPartner> {
@@ -120,8 +122,31 @@ export async function saveDonationPartner(patch: any, adminId: string): Promise<
   const next: DonationPartner = {
     enabled: typeof patch?.enabled === 'boolean' ? patch.enabled : cur.enabled,
     name: s('name'), regNumber: s('regNumber', 40), email: s('email'), website: s('website', 200), bankName: s('bankName', 80),
-    accountNumber: s('accountNumber', 20).replace(/\D/g, ''), accountName: s('accountName'), paystackSubaccount: s('paystackSubaccount', 40), flutterwaveSubaccount: s('flutterwaveSubaccount', 40),
+    bankCode: s('bankCode', 20), accountNumber: s('accountNumber', 20).replace(/\D/g, ''), accountName: s('accountName'), verified: cur.verified,
+    paystackSubaccount: s('paystackSubaccount', 40), flutterwaveSubaccount: s('flutterwaveSubaccount', 40),
   };
+  // New or changed bank account: confirm it with the bank, check it is the NGO's, then set up its card-payment split.
+  if (next.accountNumber && (next.accountNumber !== cur.accountNumber || next.bankCode !== cur.bankCode || !cur.verified)) {
+    next.verified = false;
+    if (next.accountNumber !== cur.accountNumber || next.bankCode !== cur.bankCode) {
+      if (next.paystackSubaccount === cur.paystackSubaccount) next.paystackSubaccount = '';
+      if (next.flutterwaveSubaccount === cur.flutterwaveSubaccount) next.flutterwaveSubaccount = '';
+    }
+    const { gatewayReady, resolveAccount } = await import('./transfers');
+    const g = gatewayReady('paystack') ? 'paystack' : gatewayReady('flutterwave') ? 'flutterwave' : null;
+    if (g) {
+      if (!/^\d{10}$/.test(next.accountNumber) || !next.bankCode) throw Object.assign(new Error('Choose the NGO\'s bank and enter its 10-digit account number'), { status: 400 });
+      const bankName = await resolveAccount(g as any, next.accountNumber, next.bankCode);
+      const { nameMatches, mismatchError } = await import('./bankCheck');
+      if (!nameMatches(bankName, [next.name])) throw mismatchError(bankName, `the NGO name "${next.name}"`);
+      next.accountName = bankName; next.verified = true;
+      const { createSubaccounts } = await import('./splits');
+      const r = await createSubaccounts({ name: next.name, bankCode: next.bankCode, accountNumber: next.accountNumber, email: next.email, pct: 0, description: 'N-Health donation partner (NGO)',
+        paystack: !next.paystackSubaccount, flutterwave: !next.flutterwaveSubaccount });
+      if (r.paystackSubaccount && !next.paystackSubaccount) next.paystackSubaccount = r.paystackSubaccount;
+      if (r.flutterwaveSubaccount && !next.flutterwaveSubaccount) next.flutterwaveSubaccount = r.flutterwaveSubaccount;
+    }
+  }
   if (next.enabled && (!next.name || !(next.accountNumber || next.paystackSubaccount || next.flutterwaveSubaccount))) {
     throw Object.assign(new Error('Add the NGO\'s name and its bank account (or payment subaccount) before switching it on'), { status: 400 });
   }

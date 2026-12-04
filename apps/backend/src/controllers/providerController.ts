@@ -13,7 +13,7 @@ export async function listDoctors(req: Request, res: Response) {
   const { specialty } = req.query;
   const { lat, lng } = parseCoords(req);
   const doctors = await prisma.doctorProfile.findMany({
-    where: specialty ? { specialty: { contains: String(specialty), mode: 'insensitive' } } : undefined,
+    where: { user: { requestsPausedAt: null }, ...(specialty ? { specialty: { contains: String(specialty), mode: 'insensitive' as const } } : {}) },
     include: { user: { select: { id: true, name: true, avatarUrl: true } } },
     orderBy: lat === undefined ? { rating: 'desc' } : undefined,
   });
@@ -23,6 +23,7 @@ export async function listDoctors(req: Request, res: Response) {
 export async function listPharmacies(req: Request, res: Response) {
   const { lat, lng } = parseCoords(req);
   const pharmacies = await prisma.pharmacyProfile.findMany({
+    where: { user: { requestsPausedAt: null } }, // paused for unpaid cash commission
     include: { user: { select: { id: true, name: true, avatarUrl: true } } },
   });
   res.json(withDistanceSorted(pharmacies, lat, lng));
@@ -31,6 +32,7 @@ export async function listPharmacies(req: Request, res: Response) {
 export async function listLabs(req: Request, res: Response) {
   const { lat, lng } = parseCoords(req);
   const labs = await prisma.labProfile.findMany({
+    where: { user: { requestsPausedAt: null } },
     include: { user: { select: { id: true, name: true, avatarUrl: true } } },
   });
   res.json(withDistanceSorted(labs, lat, lng));
@@ -54,7 +56,7 @@ export async function listAvailableAmbulances(req: Request, res: Response) {
 
 export async function listAvailableNurses(req: Request, res: Response) {
   const nurses = await prisma.nurseProfile.findMany({
-    where: { isAvailable: true },
+    where: { isAvailable: true, user: { requestsPausedAt: null } },
     include: { user: { select: { id: true, name: true, avatarUrl: true } } }, // includes tier: GRADUATE = health support worker, licence pending
   });
   res.json(nurses);

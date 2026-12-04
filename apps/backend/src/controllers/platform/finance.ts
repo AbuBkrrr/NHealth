@@ -9,6 +9,8 @@ import { listBanks, resolveAccount, paystackRecipient, gatewayReady } from '../.
 import { initialize, enabledGateways, Gateway } from '../../services/gateways';
 import { uid, str, num } from './util';
 import { ensureSubaccounts } from '../../services/splits';
+import { syncAllRequestPauses } from '../../services/earnings';
+import { nameMatches, knownNames, flagBankForReview, decideBankReview } from '../../services/bankCheck';
 
 /** Next scheduled payout time (ISO) for display. */
 function nextPayout(fin: Awaited<ReturnType<typeof getFinance>>) {
@@ -44,7 +46,7 @@ export async function myEarnings(req: Request, res: Response) {
     ...bal,
     thisWeek: { earned: sum(week, ['EARNING']), commission: -sum(week, ['COMMISSION', 'CASH_COMMISSION']), cashCollected: week.filter((e) => e.type === 'CASH_COMMISSION').reduce((s, e) => s + Number(e.gross || 0), 0) },
     entries, payouts, cashDue,
-    bank: bank ? { bankName: bank.bankName, bankCode: bank.bankCode, accountNumber: bank.accountNumber, accountName: bank.verifiedName || bank.accountName, verified: bank.isVerified, directSettlement: !!(bank.paystackSubaccount || bank.flutterwaveSubaccount) } : null,
+    bank: bank ? { nameReview: bank.nameReview, reviewNote: bank.nameReview === 'DECLINED' ? bank.nameReviewNote : null, bankName: bank.bankName, bankCode: bank.bankCode, accountNumber: bank.accountNumber, accountName: bank.verifiedName || bank.accountName, verified: bank.isVerified, directSettlement: !!(bank.paystackSubaccount || bank.flutterwaveSubaccount) } : null,
     policy: { commission: fin.commission, payoutSchedule: fin.payoutSchedule, payoutDay: fin.payoutDay, payoutHour: fin.payoutHour, minPayout: fin.minPayout, holdHours: fin.holdHours, cashEnabled: fin.cashEnabled, cashDebtLimit: fin.cashDebtLimit, nextPayoutAt: nextPayout(fin) },
     settleGateways: enabledGateways().filter((g) => g === 'paystack' || g === 'flutterwave'),
   });
@@ -66,9 +68,11 @@ export async function setPayoutBank(req: Request, res: Response) {
   const fin = await getFinance();
   const g = gatewayReady(fin.payoutGateway) ? fin.payoutGateway : gatewayReady('paystack') ? 'paystack' : gatewayReady('flutterwave') ? 'flutterwave' : null;
   const user = await prisma.user.findUnique({ where: { id: me } });
-  let verifiedName: string | undefined; let recipientCode: string | undefined;
+  let verifiedName: string | undefined; let recipientCode: string | undefined; let nameReview: string | null = null;
   if (g) {
     verifiedName = await resolveAccount(g as any, accountNumber, bankCode);
+    // An account in another name is saved but held for an admin to check before any card payment goes to it.
+    nameReview = nameMatches(verifiedName, await knownNames(me)) ? null : 'PENDING';
     if (g === 'paystack') recipientCode = await paystackRecipient(verifiedName, accountNumber, bankCode).catch(() => undefined);
   } else if (!str(req.body.accountName, 120)) {
     // No bank-verification gateway configured: save as unverified (finance checks the name before a manual payout).
@@ -78,14 +82,19 @@ export async function setPayoutBank(req: Request, res: Response) {
   await prisma.bankAccount.updateMany({ where: { userId: me }, data: { isPrimary: false } });
   const acct = await prisma.bankAccount.upsert({
     where: { userId_accountNumber: { userId: me, accountNumber } },
-    create: { userId: me, bankCode, bankName, accountNumber, accountName: verifiedName || str(req.body.accountName, 120) || user!.name, verifiedName, recipientCode, isPrimary: true, isVerified: !!verifiedName },
-    update: { bankCode, bankName, accountName: verifiedName || str(req.body.accountName, 120) || user!.name, verifiedName, recipientCode, isPrimary: true, isVerified: !!verifiedName },
+    create: { userId: me, bankCode, bankName, accountNumber, accountName: verifiedName || str(req.body.accountName, 120) || user!.name, verifiedName, recipientCode, isPrimary: true, isVerified: !!verifiedName, nameReview },
+    update: { bankCode, bankName, accountName: verifiedName || str(req.body.accountName, 120) || user!.name, verifiedName, recipientCode, isPrimary: true, isVerified: !!verifiedName, nameReview, nameReviewNote: null, nameReviewedById: null, nameReviewedAt: null },
   });
   // Bank changed -> old subaccounts point at the old account; recreate them for split settlements.
   await prisma.bankAccount.update({ where: { id: acct.id }, data: { paystackSubaccount: null, flutterwaveSubaccount: null } });
-  if (acct.isVerified) await ensureSubaccounts(acct.id);
+  if (nameReview) await flagBankForReview(acct.id);
+  const splitError = acct.isVerified && !nameReview ? await ensureSubaccounts(acct.id) : null;
   const fresh = await prisma.bankAccount.findUnique({ where: { id: acct.id } });
-  res.json({ bankName: acct.bankName, accountNumber: acct.accountNumber, accountName: acct.accountName, verified: acct.isVerified, directSettlement: !!(fresh?.paystackSubaccount || fresh?.flutterwaveSubaccount) });
+  const directSettlement = !!(fresh?.paystackSubaccount || fresh?.flutterwaveSubaccount);
+  if (acct.isVerified && !directSettlement && splitError) console.warn(`[bank] split setup for ${me} failed: ${splitError} (retried hourly)`);
+  res.json({ bankName: acct.bankName, accountNumber: acct.accountNumber, accountName: acct.accountName, verified: acct.isVerified, directSettlement,
+    nameReview,
+    note: nameReview ? `Your bank says this account belongs to "${verifiedName}", which is different from your name on N-Health. Our team will check it with you before card payments go to it; patients can pay you in cash meanwhile.` : directSettlement ? 'Card payments now go straight into this account.' : acct.isVerified ? 'We are connecting this account for card payments. This usually finishes within the hour.' : 'Saved. We will confirm it with your bank before any card payment goes to it.' });
 }
 
 /** POST /api/earnings/cash-out - instant payout of the available balance (once per 24h). */
@@ -121,6 +130,7 @@ export async function settleDebt(req: Request, res: Response) {
 export async function getFinanceSettings(_req: Request, res: Response) { res.json(await getFinance()); }
 export async function updateFinanceSettings(req: Request, res: Response) {
   const v = await saveFinance(req.body || {}, uid(req));
+  syncAllRequestPauses().catch((e) => console.error('[pause]', e?.message)); // the debt limit may have changed
   await prisma.adminAuditLog.create({ data: { actorId: uid(req), action: 'FINANCE_SETTINGS_UPDATE', targetType: 'PlatformSetting', targetId: 'finance', detail: JSON.stringify(v).slice(0, 1000) } });
   res.json(v);
 }
@@ -195,4 +205,19 @@ export async function revenue(req: Request, res: Response) {
     payoutsPaid: Number(payouts._sum.amount || 0), payoutCount: payouts._count, topups: Number(topups._sum.amount || 0),
     netProviderBalance: Number(owedToProviders._sum.amount || 0),
   });
+}
+
+/** GET /api/admin-ops/bank-reviews?status=PENDING - payout accounts whose bank name differs from the provider's. */
+export async function bankReviews(req: Request, res: Response) {
+  const status = ['PENDING', 'APPROVED', 'DECLINED'].includes(String(req.query.status)) ? String(req.query.status) : 'PENDING';
+  const rows = await prisma.bankAccount.findMany({ where: { nameReview: status }, orderBy: { updatedAt: 'desc' }, take: 200,
+    include: { user: { select: { id: true, name: true, email: true, phone: true, role: true, pharmacyProfile: { select: { pharmacyName: true } }, labProfile: { select: { labName: true } }, institutionProfile: { select: { name: true } } } } } });
+  res.json(await Promise.all(rows.map(async (b) => ({ id: b.id, bankName: b.bankName, accountNumber: b.accountNumber, bankSaysName: b.verifiedName || b.accountName, status: b.nameReview, note: b.nameReviewNote, reviewedAt: b.nameReviewedAt, savedAt: b.updatedAt,
+    provider: { id: b.user.id, name: b.user.name, email: b.user.email, phone: b.user.phone, role: b.user.role, business: b.user.pharmacyProfile?.pharmacyName || b.user.labProfile?.labName || b.user.institutionProfile?.name || null, knownNames: await knownNames(b.user.id) } }))));
+}
+/** POST /api/admin-ops/bank-reviews/:id { approve: boolean, note } */
+export async function decideBank(req: Request, res: Response) {
+  const r = await decideBankReview(req.params.id, req.body?.approve === true, str(req.body?.note, 500) || '', uid(req));
+  await prisma.adminAuditLog.create({ data: { actorId: uid(req), action: req.body?.approve === true ? 'BANK_NAME_APPROVED' : 'BANK_NAME_DECLINED', targetType: 'BankAccount', targetId: req.params.id, detail: str(req.body?.note, 500) || '' } });
+  res.json(r);
 }

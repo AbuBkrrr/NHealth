@@ -320,19 +320,22 @@ export function CampaignsPage() {
 function DonationPartnerCard() {
   const [p, setP] = useState<any>(null);
   const [msg, setMsg] = useState('');
-  useEffect(() => { api.get('/admin-ops/donation-partner').then((r) => setP(r.data)).catch((e) => setMsg(getErrorMessage(e))); }, []);
+  const [banks, setBanks] = useState<{ code: string; name: string }[]>([]);
+  useEffect(() => { api.get('/admin-ops/donation-partner').then((r) => setP(r.data)).catch((e) => setMsg(getErrorMessage(e))); api.get('/admin-ops/banks').then((r) => setBanks(r.data || [])).catch(() => null); }, []);
   if (!p) return msg ? <div className="error-text">{msg}</div> : null;
   const f = (k: string, label: string, ph = '') => <label className="field" key={k}>{label}<input value={p[k] || ''} placeholder={ph} onChange={(e) => setP({ ...p, [k]: e.target.value })} /></label>;
-  const save = async () => { setMsg('Saving…'); try { setP((await api.put('/admin-ops/donation-partner', p)).data); setMsg('Saved ✓'); } catch (e) { setMsg(getErrorMessage(e)); } };
+  const save = async () => { setMsg('Checking the account with the bank…'); try { const r = (await api.put('/admin-ops/donation-partner', p)).data; setP(r); setMsg(r.verified ? `Saved ✓ The bank confirmed "${r.accountName}"${r.paystackSubaccount || r.flutterwaveSubaccount ? ' and card donations now go straight to it' : ''}.` : 'Saved ✓'); } catch (e) { setMsg(getErrorMessage(e)); } };
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Donation partner (registered NGO)</h3>
-      <p className="page-subtitle">When switched on, every money donation goes straight into this NGO's account: by card through its Paystack/Flutterwave subaccount (create one for the NGO's bank account in your Paystack or Flutterwave dashboard), or by bank transfer, which you confirm below from the NGO's statement.</p>
+      <p className="page-subtitle">When switched on, every money donation goes straight into this NGO's account: by card (the split to its account is set up automatically when you save) or by bank transfer, which you confirm below from the NGO's statement. The bank must confirm the account is in the NGO's name.</p>
       <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={!!p.enabled} onChange={(e) => setP({ ...p, enabled: e.target.checked })} style={{ width: 'auto' }} /> Send all donations to this NGO</label>
       <div className="mk-form">
         {f('name', 'NGO name')}{f('regNumber', 'CAC registration (IT) number', 'IT-123456')}{f('email', 'Contact email')}{f('website', 'Website')}
-        {f('bankName', 'Bank')}{f('accountNumber', 'Account number')}{f('accountName', 'Account name')}
-        {f('paystackSubaccount', 'Paystack subaccount code', 'ACCT_xxxxxxxx')}{f('flutterwaveSubaccount', 'Flutterwave subaccount ID', 'RS_xxxxxxxx')}
+        {banks.length ? <label className="field">Bank<select value={p.bankCode || ''} onChange={(e) => setP({ ...p, bankCode: e.target.value, bankName: banks.find((b) => b.code === e.target.value)?.name || '' })}><option value="">Choose…</option>{banks.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></label> : f('bankName', 'Bank')}
+        {f('accountNumber', 'Account number')}
+        <label className="field">Account name (from the bank){' '}<input value={p.accountName || ''} readOnly={banks.length > 0} onChange={(e) => setP({ ...p, accountName: e.target.value })} />{p.verified ? <small>✅ Confirmed by the bank</small> : null}</label>
+        <label className="field">Card split{' '}<input readOnly value={p.paystackSubaccount || p.flutterwaveSubaccount ? `⚡ Connected (${[p.paystackSubaccount, p.flutterwaveSubaccount].filter(Boolean).join(', ')})` : 'Not connected yet'} /></label>
       </div>
       <div className="row-actions"><button onClick={save}>Save</button> <span>{msg}</span></div>
     </div>
@@ -564,6 +567,42 @@ function RateForm() {
       <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} style={{ width: 80 }} />
       <input value={rate} onChange={(e) => setRate(e.target.value)} placeholder="perNgn" />
       <button onClick={() => api.post('/admin-ops/rates', { code, perNgn: Number(rate) }).then(() => alert('Saved')).catch((e) => alert(getErrorMessage(e)))}>Save rate</button>
+    </div>
+  );
+}
+
+/** Payout accounts whose bank name differs from the provider's names: contact the provider, then approve or decline. */
+export function BankChecksPage() {
+  const [status, setStatus] = useState('PENDING');
+  const { items, error, reload } = useList<any>('/admin-ops/bank-reviews?status=' + status);
+  const [msg, setMsg] = useState('');
+  const act = async (b: any, approve: boolean) => {
+    const note = window.prompt(approve ? 'Note (optional): how you confirmed it' : 'Reason (sent to the provider)') ?? null;
+    if (note === null || (!approve && !note.trim())) return;
+    try { const r = (await api.post(`/admin-ops/bank-reviews/${b.id}`, { approve, note })).data; setMsg(approve ? `Approved ✓${r.direct ? ' Card payments now go straight to this account.' : ''}` : 'Declined; the provider was told.'); reload(); } catch (e) { setMsg(getErrorMessage(e)); }
+  };
+  const contact = async (b: any) => {
+    const message = window.prompt(`Message to ${b.provider.name} (in-app, email and WhatsApp)`, `Hello ${b.provider.name}, the bank account you added (${b.bankName} ••${b.accountNumber.slice(-4)}) is in the name "${b.bankSaysName}", which is different from your name on N-Health. Please reply with how this account is linked to you (for example your business registration) so we can approve it.`);
+    if (!message) return;
+    try { const r = (await api.post(`/admin-ops/verifications/${b.provider.id}/contact`, { message })).data; setMsg('Sent by ' + r.sent.join(', ')); } catch (e) { setMsg(getErrorMessage(e)); }
+  };
+  return (
+    <div>
+      <h1 className="page-title">Bank account checks</h1>
+      <p className="page-subtitle">The bank confirmed these accounts, but the name on them differs from the provider's name, ID or business name. No card payment goes to them until you approve. Contact the provider, then approve or decline.</p>
+      <div className="row-actions">{[['PENDING', 'To check'], ['APPROVED', 'Approved'], ['DECLINED', 'Declined']].map(([k, l]) => <button key={k} className={status === k ? '' : 'secondary'} onClick={() => setStatus(k)}>{l}</button>)} <span>{msg}</span></div>
+      {error && <div className="error-text">{error}</div>}
+      <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+        <table><thead><tr><th>Provider</th><th>Names on N-Health</th><th>Bank says</th><th>Account</th><th>Saved</th><th></th></tr></thead>
+          <tbody>{items.length ? items.map((b) => <tr key={b.id}>
+            <td><Link to={`/users/${b.provider.id}`}>{b.provider.name}</Link><div className="muted small">{b.provider.role}{b.provider.phone ? ' · ' + b.provider.phone : ''}</div></td>
+            <td>{b.provider.knownNames.join(' · ')}</td>
+            <td><b>{b.bankSaysName}</b></td>
+            <td>{b.bankName} · {b.accountNumber}</td>
+            <td>{new Date(b.savedAt).toLocaleDateString()}{b.note ? <div className="muted small">{b.note}</div> : null}</td>
+            <td style={{ whiteSpace: 'nowrap' }}>{status === 'PENDING' ? <><button className="secondary" onClick={() => contact(b)}>Contact</button> <button onClick={() => act(b, true)}>Approve</button> <button className="danger" onClick={() => act(b, false)}>Decline</button></> : null}</td>
+          </tr>) : <tr><td colSpan={6} className="muted">Nothing here</td></tr>}</tbody></table>
+      </div>
     </div>
   );
 }

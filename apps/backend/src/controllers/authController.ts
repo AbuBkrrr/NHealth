@@ -37,7 +37,7 @@ function publicUser(user: any, role: string, roles: string[]) {
     avatarUrl: user.avatarUrl, phone: user.phone, country: user.country, currency: user.currency, locale: user.locale,
     timezone: user.timezone, kycStatus: user.kycStatus, verificationStatus: user.verificationStatus,
     emailVerified: !!user.emailVerifiedAt, phoneVerified: !!user.phoneVerifiedAt, referralCode: user.referralCode,
-    dataConsent: !!user.dataConsentAt, providerTerms: !!user.providerTermsAt, pharmacySla: !!user.pharmacySlaAt, twoFactor: user.twoFactorMethod || null,
+    dataConsent: !!user.dataConsentAt, providerTerms: !!user.providerTermsAt, pharmacySla: !!user.pharmacySlaAt, twoFactor: user.twoFactorMethod || null, requestsPausedAt: user.requestsPausedAt || null,
   };
 }
 

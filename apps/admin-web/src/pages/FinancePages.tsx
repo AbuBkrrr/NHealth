@@ -54,7 +54,7 @@ export function FinancePage() {
         <h3>Cash</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
           <div className="field"><label>Allow cash payments</label><select disabled={!sa} value={String(s.cashEnabled)} onChange={(e) => set('cashEnabled', e.target.value === 'true')}><option value="true">Yes</option><option value="false">No</option></select></div>
-          {num('cashDebtLimit', s.cashDebtLimit, 'Cash debt limit (₦)', 'Providers owing more cannot take cash jobs')}
+          {num('cashDebtLimit', s.cashDebtLimit, 'Cash debt limit (₦)', 'Commission owed from cash jobs. Above this, the provider is hidden from search and gets no new requests until they pay; card payments they receive are used to pay it first')}
         </div>
         <h3>Payouts</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>

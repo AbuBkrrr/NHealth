@@ -102,32 +102,45 @@ export async function planFor(type: Payable, id: string, patientUserId: string):
 }
 
 /** Creates the Paystack / Flutterwave split subaccounts for a saved bank account (idempotent, best-effort). */
-export async function ensureSubaccounts(bankAccountId: string) {
-  const b = await prisma.bankAccount.findUnique({ where: { id: bankAccountId }, include: { user: true } });
-  if (!b) return;
-  const name = (b.verifiedName || b.accountName || b.user.name).slice(0, 100);
-  const fin = await getFinance();
-  const defaultPct = Math.max(...Object.values(fin.commission));
-  const data: any = {};
-  if (env.raw.PAYSTACK_SECRET_KEY && !b.paystackSubaccount) {
+/** Creates Paystack / Flutterwave subaccounts for a verified bank account, so card payments settle straight into it. */
+export async function createSubaccounts(o: { name: string; bankCode: string; accountNumber: string; email?: string | null; phone?: string | null; pct: number; description: string; paystack: boolean; flutterwave: boolean }) {
+  const out: { paystackSubaccount?: string; flutterwaveSubaccount?: string; error?: string } = {};
+  if (o.paystack && env.raw.PAYSTACK_SECRET_KEY) {
     try {
       const r = await http.post('https://api.paystack.co/subaccount', {
-        business_name: name, settlement_bank: b.bankCode, account_number: b.accountNumber, percentage_charge: defaultPct,
-        description: `N-Health ${b.user.role.toLowerCase()} ${b.userId}`, primary_contact_email: b.user.email,
+        business_name: o.name.slice(0, 100), settlement_bank: o.bankCode, account_number: o.accountNumber, percentage_charge: o.pct,
+        description: o.description, primary_contact_email: o.email || undefined,
       }, { headers: { Authorization: `Bearer ${env.raw.PAYSTACK_SECRET_KEY}` } });
-      data.paystackSubaccount = r.data.data.subaccount_code;
-    } catch (e: any) { console.error('[subaccount:paystack]', e?.response?.data || e?.message); }
+      out.paystackSubaccount = r.data.data.subaccount_code;
+    } catch (e: any) { out.error = e?.response?.data?.message || e?.message; console.error('[subaccount:paystack]', e?.response?.data || e?.message); }
   }
-  if (env.raw.FLUTTERWAVE_SECRET_KEY && !b.flutterwaveSubaccount) {
+  if (o.flutterwave && env.raw.FLUTTERWAVE_SECRET_KEY) {
     try {
       const r = await http.post('https://api.flutterwave.com/v3/subaccounts', {
-        account_bank: b.bankCode, account_number: b.accountNumber, business_name: name, business_email: b.user.email,
-        business_mobile: b.user.phone || '08000000000', country: 'NG', split_type: 'percentage', split_value: defaultPct / 100,
+        account_bank: o.bankCode, account_number: o.accountNumber, business_name: o.name.slice(0, 100), business_email: o.email || 'support@nhealth.com.ng',
+        business_mobile: o.phone || '08000000000', country: 'NG', split_type: 'percentage', split_value: o.pct / 100,
       }, { headers: { Authorization: `Bearer ${env.raw.FLUTTERWAVE_SECRET_KEY}` } });
-      data.flutterwaveSubaccount = r.data.data.subaccount_id;
-    } catch (e: any) { console.error('[subaccount:flutterwave]', e?.response?.data || e?.message); }
+      out.flutterwaveSubaccount = r.data.data.subaccount_id;
+    } catch (e: any) { out.error = out.error || e?.response?.data?.message || e?.message; console.error('[subaccount:flutterwave]', e?.response?.data || e?.message); }
   }
+  return out;
+}
+
+/** A provider's payout account -> gateway subaccounts. Only for accounts whose name the bank has confirmed. Returns an error message if a gateway refused. */
+export async function ensureSubaccounts(bankAccountId: string): Promise<string | null> {
+  const b = await prisma.bankAccount.findUnique({ where: { id: bankAccountId }, include: { user: true } });
+  if (!b || !b.isVerified || b.nameReview === 'PENDING' || b.nameReview === 'DECLINED') return null; // waiting for / refused by an admin
+  const fin = await getFinance();
+  const r = await createSubaccounts({
+    name: b.verifiedName || b.accountName || b.user.name, bankCode: b.bankCode, accountNumber: b.accountNumber, email: b.user.email, phone: b.user.phone,
+    pct: Math.max(...Object.values(fin.commission)), description: `N-Health ${b.user.role.toLowerCase()} ${b.userId}`,
+    paystack: !b.paystackSubaccount, flutterwave: !b.flutterwaveSubaccount,
+  });
+  const data: any = {};
+  if (r.paystackSubaccount) data.paystackSubaccount = r.paystackSubaccount;
+  if (r.flutterwaveSubaccount) data.flutterwaveSubaccount = r.flutterwaveSubaccount;
   if (Object.keys(data).length) await prisma.bankAccount.update({ where: { id: b.id }, data });
+  return r.error || null;
 }
 
 /** N-Health's own settlement account (used for the platform's share of PayScrow escrow settlements). */
@@ -160,6 +173,13 @@ export async function readyForCard(bankAccountId: string) {
   if (!b.isVerified && env.raw.PAYSTACK_SECRET_KEY && b.bankCode && /^\d{10}$/.test(b.accountNumber)) {
     const { resolveAccount } = await import('./transfers');
     const name = await resolveAccount('paystack' as any, b.accountNumber, b.bankCode).catch(() => null);
+    const { nameMatches, knownNames } = await import('./bankCheck');
+    if (name && !nameMatches(name, await knownNames(b.userId)) && !b.nameReview) {
+      await prisma.bankAccount.update({ where: { id: b.id }, data: { verifiedName: name, isVerified: true } });
+      const { flagBankForReview } = await import('./bankCheck');
+      await flagBankForReview(b.id);
+      return prisma.bankAccount.findUnique({ where: { id: b.id } });
+    }
     if (name) b = await prisma.bankAccount.update({ where: { id: b.id }, data: { verifiedName: name, isVerified: true } });
   }
   if (b.isVerified && ((env.raw.PAYSTACK_SECRET_KEY && !b.paystackSubaccount) || (env.raw.FLUTTERWAVE_SECRET_KEY && !b.flutterwaveSubaccount))) await ensureSubaccounts(b.id);
@@ -168,7 +188,7 @@ export async function readyForCard(bankAccountId: string) {
 /** Backfill: every primary payout account without a gateway subaccount (e.g. saved before Paystack went live). */
 export async function syncSubaccounts(limit = 50) {
   if (!env.raw.PAYSTACK_SECRET_KEY && !env.raw.FLUTTERWAVE_SECRET_KEY) return 0;
-  const todo = await prisma.bankAccount.findMany({ where: { isPrimary: true, ...(env.raw.PAYSTACK_SECRET_KEY ? { paystackSubaccount: null } : { flutterwaveSubaccount: null }) }, take: limit, select: { id: true } });
+  const todo = await prisma.bankAccount.findMany({ where: { isPrimary: true, OR: [{ nameReview: null }, { nameReview: 'APPROVED' }], ...(env.raw.PAYSTACK_SECRET_KEY ? { paystackSubaccount: null } : { flutterwaveSubaccount: null }) }, take: limit, select: { id: true } });
   let ok = 0;
   for (const t of todo) { const b = await readyForCard(t.id).catch(() => null); if (b?.paystackSubaccount || b?.flutterwaveSubaccount) ok++; }
   if (todo.length) console.log(`[subaccounts] ${ok}/${todo.length} payout accounts ready for card payments`);
