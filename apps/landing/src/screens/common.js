@@ -78,6 +78,7 @@ function payBill({ payableType, payableId, amount, title = 'Complete payment', d
       modal(`<div class="modal-title">💳 ${esc(title)}</div>
         <div class="booking-summary"><div class="total">Bill: ${naira(total)}</div>
           ${applied ? `<div class="small mt8">🪙 ${bill.appliedCoins} coins applied (−${naira(applied)}) <button class="link" id="unapply">Remove</button></div>` : ''}
+          ${bill?.carried ? `<div class="small mt8">⚠️ Includes ${money(bill.carried)} N-Health fee from an earlier order cancelled after dispatch.</div>` : ''}
           ${depositPaid ? `<div class="small mt8">🔒 Deposit paid: ${money(depositPaid)}. This is the rest, due after the service.</div>` : ''}
           <div class="small" id="topay" style="font-weight:600;margin-top:4px">${applied ? 'Left to pay: ' + naira(owed) : ''}</div></div>
         ${canPart ? `<label class="check mt12"><input type="checkbox" id="usepart"> <span>Use some of my coins (you have ${myCoins}) and pay the rest</span></label>

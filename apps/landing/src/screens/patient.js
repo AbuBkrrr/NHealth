@@ -779,7 +779,8 @@ export async function pharmacyScreen(el, _p, q) {
   };
   $$('[data-tab]', el).forEach((x) => (x.onclick = () => { tab = x.dataset.tab; $$('[data-tab]', el).forEach((y) => y.classList.toggle('active', y === x)); draw(); }));
   el.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-rxorder],[data-rxpdf],[data-rxrem],[data-paor],[data-inv],[data-revo]');
+    const b = e.target.closest('[data-rxorder],[data-rxpdf],[data-rxrem],[data-paor],[data-inv],[data-revo],[data-cano]');
+    if (b?.dataset.cano) return cancelOrder(b.dataset.cano, !!b.dataset.route, draw);
     if (!b) return;
     if (b.dataset.rxpdf) download('/patient/prescriptions/' + b.dataset.rxpdf + '/pdf', 'prescription.pdf').catch(toastErr);
     if (b.dataset.rxorder) b.dataset.ph ? go(`/patient/pharmacy/${b.dataset.ph}?rx=${b.dataset.rxorder}`) : (toast('Choose a pharmacy, then add your prescribed items'), sessionStorage.setItem('nh_rx', b.dataset.rxorder), tab = 'shop', draw());
@@ -794,14 +795,30 @@ const orderCard = (o) => card(`${item({ avatarHtml: '<div class="avatar pharmacy
   ${(o.items || []).map((i) => `<div class="kv"><span class="k">${esc(i.name)} × ${i.qty}</span><span class="v">${money(i.qty * i.price)}</span></div>`).join('')}
   ${Number(o.deliveryFee) ? `<div class="kv"><span class="k">🛵 Delivery</span><span class="v">${money(o.deliveryFee)}</span></div>` : ''}
   <div class="kv"><span class="k"><b>Total</b></span><span class="v"><b>${money(o.total)}</b> ${badge(o.paymentStatus)}</span></div>${o.coinsApplied ? `<div class="kv"><span class="k">🪙 ${o.coinsApplied} coins used</span><span class="v">−${money(o.coinsValue)} • left <b>${money(Number(o.total) - o.coinsValue)}</b></span></div>` : ''}${o.declineReason ? `<div class="muted small">Reason: ${esc(o.declineReason)}</div>` : ''}
-  <div class="row mt8">${o.paymentStatus !== 'PAID' && o.status === 'PENDING' ? `<button class="btn btn-pharmacy btn-sm grow" data-paor="${o.id}" data-amt="${o.total}">💳 Pay</button>` : ''}<button class="btn btn-outline btn-sm grow" data-inv="${o.id}">⬇️ Invoice</button>${o.status === 'DELIVERED' ? `<button class="btn btn-outline btn-sm grow" data-revo="${o.id}" data-name="${esc(o.pharmacy?.pharmacyName || '')}">⭐ Review</button>` : ''}<button class="btn btn-outline btn-sm grow" data-go="/chat/${o.pharmacy?.userId}">💬</button></div>`);
+  <div class="row mt8">${o.paymentStatus !== 'PAID' && o.status === 'PENDING' ? `<button class="btn btn-pharmacy btn-sm grow" data-paor="${o.id}" data-amt="${o.total}">💳 Pay</button>` : ''}${['PENDING', 'PROCESSING', 'READY', 'OUT_FOR_DELIVERY'].includes(o.status) ? `<button class="btn btn-outline btn-sm grow" data-cano="${o.id}" data-route="${o.status === 'OUT_FOR_DELIVERY' ? 1 : ''}">✕ Cancel</button>` : ''}<button class="btn btn-outline btn-sm grow" data-inv="${o.id}">⬇️ Invoice</button>${o.status === 'DELIVERED' ? `<button class="btn btn-outline btn-sm grow" data-revo="${o.id}" data-name="${esc(o.pharmacy?.pharmacyName || '')}">⭐ Review</button>` : ''}<button class="btn btn-outline btn-sm grow" data-go="/chat/${o.pharmacy?.userId}">💬</button></div>`);
+
+/** Patient cancels a pharmacy order: free until it is out for delivery; after that N-Health's fee applies. */
+function cancelOrder(id, onRoute, done) {
+  modal(`<div class="modal-title">✕ Cancel this order?</div>
+    <p class="muted small">${onRoute
+    ? 'It is already on its way. If you paid a deposit, N-Health\'s fee and the pharmacy\'s late-cancel share are kept from it and the rest is refunded to your card. If you were paying on delivery, N-Health\'s fee is added to your next booking.'
+    : 'It hasn\'t been dispatched yet, so you get a full refund.'}</p>
+    <button class="btn btn-danger btn-block mt8" id="cnok">Cancel order</button>`, (box, close) => {
+    $('#cnok', box).onclick = (e) => busy(e.target, async () => {
+      const r = await post('/patient/orders/' + id + '/cancel', {});
+      close(); toast(r.fee ? `Order cancelled. ${money(r.fee)} fee added to your next booking.` : 'Order cancelled');
+      done?.();
+    });
+  });
+}
 
 export async function ordersScreen(el) {
   el.innerHTML = appBar({ title: '📦 My Orders', back: '/patient/pharmacy' }) + `<div id="ol">${skeleton(3)}</div>`;
   const orders = await get('/patient/orders');
   $('#ol', el).innerHTML = orders.length ? orders.map(orderCard).join('') : empty('📦', 'No orders yet');
   el.onclick = async (e) => {
-    const b = e.target.closest('[data-paor],[data-inv],[data-revo]'); if (!b) return;
+    const b = e.target.closest('[data-paor],[data-inv],[data-revo],[data-cano]'); if (!b) return;
+    if (b.dataset.cano) return cancelOrder(b.dataset.cano, !!b.dataset.route, () => ordersScreen(el));
     if (b.dataset.paor && await payModal({ payableType: 'PHARMACY_ORDER', payableId: b.dataset.paor, amount: Number(b.dataset.amt), title: 'Pharmacy order' })) ordersScreen(el);
     if (b.dataset.inv) download('/patient/orders/' + b.dataset.inv + '/invoice.pdf', 'invoice.pdf').catch(toastErr);
     if (b.dataset.revo) reviewModal({ contextType: 'PHARMACY_ORDER', contextId: b.dataset.revo, name: b.dataset.name });

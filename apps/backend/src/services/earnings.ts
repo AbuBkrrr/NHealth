@@ -121,7 +121,10 @@ export async function accrueForSource(type: Source, id: string, opts: { force?: 
   const dep = payment ? await paidDeposit(type, id) : null;
   const paidTotal = round2(Number(payment?.amount ?? escrow?.amount ?? 0) + credit + (dep?.amount || 0));
   // Appointment payments include the patient booking fee, which is platform revenue - providers earn the consultation fee.
-  const gross = round2(type === 'APPOINTMENT' && src.gross ? src.gross : paidTotal);
+  // Fees carried from the patient's earlier cancellation are N-Health's, not part of the provider's gross.
+  const { appliedTotal } = await import('./patientCharges');
+  const carried = payment ? await appliedTotal(type, id) : 0;
+  const gross = round2(type === 'APPOINTMENT' && src.gross ? src.gross : paidTotal - carried);
   const commission = round2((gross * rate) / 100);
   const base = { providerUserId: src.providerUserId, sourceType: type, sourceId: id, gross, commissionRate: rate };
   const label = type.replace('_', ' ').toLowerCase();

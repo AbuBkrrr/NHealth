@@ -89,7 +89,9 @@ export async function coinPartStatus(req: Request, res: Response) {
         || (await prisma.bankAccount.count({ where: { userId: { in: plan.payees.map((p) => p.userId).filter(Boolean) }, isPrimary: true } })) >= plan.payees.filter((p) => p.amount > 0).length;
     }
   } catch { /* unknown: let the person try */ cardReady = true; }
-  res.json({ cardReady, maxCoins: Math.floor(lim.cap / COIN_VALUE_NGN), coinNote: lim.note || null, total, applied, appliedCoins: r?.coins || 0, remaining: Math.round((total - applied) * 100) / 100, balanceCoins: Math.floor(Number(ledger?.balance || 0) / COIN_VALUE_NGN), coinValue: COIN_VALUE_NGN });
+  const { appliedTotal } = await import('../../services/patientCharges');
+  const carried = await appliedTotal(payableType, payableId);
+  res.json({ carried, cardReady, maxCoins: Math.floor(lim.cap / COIN_VALUE_NGN), coinNote: lim.note || null, total, applied, appliedCoins: r?.coins || 0, remaining: Math.round((total - applied) * 100) / 100, balanceCoins: Math.floor(Number(ledger?.balance || 0) / COIN_VALUE_NGN), coinValue: COIN_VALUE_NGN });
 }
 export async function applyCoinPart(req: Request, res: Response) {
   const { applyCoins } = await import('../../services/coinParts');

@@ -83,6 +83,10 @@ export async function planFor(type: Payable, id: string, patientUserId: string):
   const commission = r2((gross * commissionRate) / 100);
   const patientFee = r2(Math.max(0, total - gross));
   const net = r2(gross - commission);
+  // Fees the patient owes from an earlier cancellation ride on this bill (N-Health's part).
+  const { appliedTotal } = await import('./patientCharges');
+  const carried = await appliedTotal(type, id);
+  total = r2(total + carried);
   let shares = await payeesFor(providerUserId, net);
   // Reward coins applied to part of the bill: the patient pays less, the provider's card share shrinks by the coin
   // part, and N-Health credits that part to the provider's balance (fullAmount - amount) when the payment clears.

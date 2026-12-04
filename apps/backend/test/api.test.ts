@@ -1811,3 +1811,44 @@ describe('booking deposit (50% when booking, the rest after the service)', () =>
     await saveFinance({ cashDebtLimit: prevLimit }, doc.user.id);
   });
 });
+
+describe('pharmacy cancellations (only dispensed medicines count as a service)', () => {
+  it('free before dispatch; once on its way N-Health\'s fee goes on the next booking and the pharmacy gets coins', async () => {
+    const ph = await register('PHARMACY', { pharmacyName: 'Route Pharm', licenseNumber: 'PCN-R' + uniq() });
+    const pat = await register('PATIENT');
+    const item = (await request(app).post('/api/pharmacy/inventory').set(auth(ph.token)).send({ name: 'Ibuprofen', stock: 10, price: 2000 })).body;
+    const pid = (await prisma.pharmacyProfile.findUniqueOrThrow({ where: { userId: ph.user.id } })).id;
+    const order = async () => (await request(app).post('/api/patient/orders').set(auth(pat.token)).send({ pharmacyId: pid, items: [{ inventoryId: item.id, name: 'x', qty: 1, price: 1 }] })).body;
+    const stock = async () => (await prisma.inventory.findUniqueOrThrow({ where: { id: item.id } })).stock;
+    const step = (id: string, status: string, extra = {}) => request(app).post(`/api/pharmacy/orders/${id}/status`).set(auth(ph.token)).send({ status, ...extra });
+
+    // Cancelled before dispatch: free, medicines back on the shelf.
+    const a = await order();
+    expect(await stock()).toBe(9);
+    await step(a.id, 'PROCESSING').expect(200);
+    await request(app).post(`/api/patient/orders/${a.id}/cancel`).set(auth(pat.token)).send({}).expect(200);
+    expect(await stock()).toBe(10);
+    expect(await prisma.patientCharge.count({ where: { userId: pat.user.id } })).toBe(0);
+
+    // Pay on delivery, refused at the door: N-Health's fee is owed, the pharmacy gets coins.
+    const b = await order();
+    for (const s of ['PROCESSING', 'READY', 'OUT_FOR_DELIVERY']) await step(b.id, s).expect(200);
+    await step(b.id, 'CANCELLED', { refused: true }).expect(200);
+    const fee = Number((await prisma.patientCharge.findFirstOrThrow({ where: { userId: pat.user.id, sourceId: b.id } })).amount);
+    const { getFinance } = await import('../src/services/settings');
+    expect(fee).toBeCloseTo((2000 * (await getFinance()).commission.PHARMACY_ORDER) / 100, 2);
+    expect(await stock()).toBe(10);
+    expect(await prisma.creditTransaction.count({ where: { reference: 'dispatch_' + b.id } })).toBe(1);
+
+    // Next booking: service + the fee; paid in cash, the pharmacy owes N-Health its commission + the carried fee.
+    const c = await order();
+    const pay = (await request(app).post('/api/payments').set(auth(pat.token)).send({ payableType: 'PHARMACY_ORDER', payableId: c.id, method: 'CASH' })).body;
+    expect(Number(pay.amount)).toBeCloseTo(2000 + fee, 2);
+    await request(app).post(`/api/payments/${pay.id}/confirm`).set(auth(ph.token)).expect(200);
+    expect((await prisma.patientCharge.findFirstOrThrow({ where: { sourceId: b.id } })).status).toBe('PAID');
+    const cur = (await prisma.pharmacyOrder.findUniqueOrThrow({ where: { id: c.id } })).status;
+    for (const s of ['PROCESSING', 'READY', 'DELIVERED'].filter((x) => x !== cur && !(cur === 'READY' && x === 'PROCESSING'))) await step(c.id, s).expect(200);
+    const cc = await prisma.providerLedgerEntry.findFirstOrThrow({ where: { providerUserId: ph.user.id, type: 'CASH_COMMISSION', sourceId: c.id } });
+    expect(-Number(cc.amount)).toBeCloseTo(fee * 2, 2); // commission on this order (same size) + the carried fee
+  });
+});

@@ -135,6 +135,8 @@ export async function settleDeposit(depositId: string, gatewayRef: string) {
   const claimed = await prisma.bookingDeposit.updateMany({ where: { id: d.id, status: { in: ['PENDING', 'CANCELLED'] } }, data: { status: 'PAID', paidAt: new Date(), gatewayRef } });
   if (!claimed.count) return d;
   const { recordDepositSettlement } = await import('./earnings');
+  // The deposit pays N-Health's part first, which includes fees carried from an earlier cancellation.
+  await import('./patientCharges').then((m) => m.markChargesPaid(d.payableType, d.payableId));
   const shares: { userId: string; amount: number }[] = ((d.plan as any)?.shares || []);
   await recordDepositSettlement(d.payableType, d.payableId, shares, d.gateway || 'card');
   // Paid after the window closed and the booking was cancelled: give it straight back.
@@ -219,8 +221,11 @@ function patientSide(d: Dep, pct: number) {
 const providerSide = (d: Dep) => ({ refund: Number(d.amount), fromProvider: Number(d.providerPart), providerFee: Number(d.platformPart) });
 
 /** The booking was cancelled. by = who cancelled; providerConfirmed = the provider had accepted it. */
-export async function closeDeposit(type: string, id: string, by: 'PATIENT' | 'PROVIDER' | 'SYSTEM', reason: string, providerConfirmed = false) {
+export async function closeDeposit(type: string, id: string, by: 'PATIENT' | 'PATIENT_FREE' | 'PROVIDER' | 'SYSTEM', reason: string, providerConfirmed = false) {
+  const { releaseCharges } = await import('./patientCharges');
   const d = await depositFor(type, id);
+  // Fees carried from an earlier cancellation go to the next booking unless this one kept N-Health's fee.
+  if (!d || d.status !== 'PAID' || by !== 'PATIENT') await releaseCharges(type, id, !!d && d.status === 'PAID');
   if (!d) return null;
   if (d.status === 'PENDING') return prisma.bookingDeposit.update({ where: { id: d.id }, data: { status: 'CANCELLED', closedAt: new Date(), note: reason } });
   if (d.status !== 'PAID') return d;
@@ -240,6 +245,7 @@ export async function closeDeposit(type: string, id: string, by: 'PATIENT' | 'PR
     if (d.providerUserId && Number(d.platformPart) > 0) await notify(d.providerUserId, 'payment', 'Cancellation fee', `You cancelled a ${label(type)} the patient had paid a deposit for. The patient was refunded in full and N-Health's ${Number(d.platformPart).toLocaleString()} booking fee was charged to your balance.`);
     return r;
   }
+  // SYSTEM, or PATIENT_FREE (e.g. a pharmacy order cancelled before dispatch): full refund, no fee.
   return settleCancelled(d, { refund: amount, fromProvider: Number(d.providerPart) }, reason, `Your ${amount.toLocaleString()} deposit is being refunded to your card in full (${reason}).`);
 }
 
@@ -323,6 +329,7 @@ export async function expireDeposits(now = new Date()) {
     const ok = await prisma.bookingDeposit.updateMany({ where: { id: d.id, status: 'PENDING' }, data: { status: 'CANCELLED', closedAt: now, note: 'Deposit not paid in time' } });
     if (!ok.count) continue;
     await cancelBooking(d.payableType, d.payableId, 'Deposit not paid in time');
+    await import('./patientCharges').then((m) => m.releaseCharges(d.payableType, d.payableId));
     const { returnCoins } = await import('./coinParts');
     await returnCoins(d.payableType, d.payableId, 'booking cancelled').catch(() => null);
     await notify(d.payerId, 'payment', 'Booking cancelled', `Your ${label(d.payableType)} was cancelled because the deposit wasn't paid in time. You can book again.`);

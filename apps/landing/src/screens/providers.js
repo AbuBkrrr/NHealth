@@ -299,7 +299,7 @@ export async function pharmacyPos(el) {
 export async function pharmacyOrders(el, _p, q) {
   let tab = q.tab || 'orders';
   el.innerHTML = appBar({ title: '🛒 Orders', back: '/pharmacy/home', roleCls: 'pharmacy-title' }) + tabs([['orders', 'Incoming'], ['done', 'Completed'], ['rx', 'Prescriptions']], tab) + '<div id="tb"></div>';
-  const NEXT = { PENDING: [['PROCESSING', '✓ Accept'], ['CANCELLED', '✕ Decline']], PROCESSING: [['READY', '📦 Ready']], READY: [['OUT_FOR_DELIVERY', '🛵 Dispatch'], ['DELIVERED', '✓ Collected']], OUT_FOR_DELIVERY: [['DELIVERED', '✓ Delivered']] };
+  const NEXT = { PENDING: [['PROCESSING', '✓ Accept'], ['CANCELLED', '✕ Decline']], PROCESSING: [['READY', '📦 Ready']], READY: [['OUT_FOR_DELIVERY', '🛵 Dispatch'], ['DELIVERED', '✓ Collected']], OUT_FOR_DELIVERY: [['DELIVERED', '✓ Delivered'], ['REFUSED', '🚫 Refused / not home']] };
   const draw = async () => {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
     if (tab === 'rx') {
@@ -316,6 +316,7 @@ export async function pharmacyOrders(el, _p, q) {
   $$('[data-tab]', el).forEach((x) => (x.onclick = () => { tab = x.dataset.tab; $$('[data-tab]', el).forEach((y) => y.classList.toggle('active', y === x)); draw(); }));
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-os]'); if (!b) return;
+    if (b.dataset.os === 'REFUSED') return formModal('🚫 Patient refused / not home', [{ name: 'reason', label: 'What happened', type: 'select', options: ['Patient refused the order', 'Nobody at the address', 'Patient unreachable'] }], { submit: 'Return order', onSubmit: async (v) => { const r = await post('/pharmacy/orders/' + b.dataset.id + '/status', { status: 'CANCELLED', refused: true, reason: v.reason }); toast('Order returned to stock. Reward coins added for the trip.'); draw(); return r; } });
     if (b.dataset.os === 'CANCELLED') return formModal('Decline order', [{ name: 'reason', label: 'Reason (sent to patient)', type: 'select', options: ['Out of stock', 'Prescription required', 'Prescription invalid', 'Outside delivery area', 'Other'] }], { submit: 'Decline & refund', onSubmit: async (v) => { await post('/pharmacy/orders/' + b.dataset.id + '/status', { status: 'CANCELLED', reason: v.reason }); draw(); } });
     await busy(b, async () => { await post('/pharmacy/orders/' + b.dataset.id + '/status', { status: b.dataset.os }); toast('✅ Updated'); draw(); });
   });

@@ -2003,3 +2003,24 @@ model BookingDeposit {
   @@unique([payableType, payableId])
   @@index([status, dueAt])
 }
+
+/// A fee a patient owes N-Health (e.g. cancelling a pay-on-delivery order already on its way). It is added to the
+/// patient's next bill: OWED -> APPLIED (attached to a new booking) -> PAID (that bill was paid). Released back to
+/// OWED if that booking is cancelled before it is paid.
+model PatientCharge {
+  id            String    @id @default(uuid())
+  userId        String
+  amount        Decimal   @db.Decimal(12, 2)
+  reason        String
+  sourceType    String
+  sourceId      String
+  status        String    @default("OWED") // OWED | APPLIED | PAID | WAIVED
+  appliedToType String?
+  appliedToId   String?
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@unique([sourceType, sourceId])
+  @@index([userId, status])
+  @@index([appliedToType, appliedToId])
+}

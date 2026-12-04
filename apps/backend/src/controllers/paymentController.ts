@@ -37,7 +37,9 @@ interface ResolvedPayable {
  */
 /** Amount still owed for a bill: a booking deposit paid at booking time is taken off. */
 export async function resolvePayable(payableType: string, payableId: string, patientId: string) {
-  const r = await resolveFullPayable(payableType, payableId, patientId);
+  const r0 = await resolveFullPayable(payableType, payableId, patientId);
+  const { appliedTotal } = await import('../services/patientCharges');
+  const r = { ...r0, amount: Math.round((r0.amount + await appliedTotal(payableType, payableId)) * 100) / 100 };
   const { paidDeposit } = await import('../services/deposits');
   const dep = await paidDeposit(payableType, payableId);
   return dep ? { ...r, amount: Math.max(0, Math.round((r.amount - dep.amount) * 100) / 100), depositPaid: dep.amount } : r;
