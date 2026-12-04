@@ -329,6 +329,7 @@ r.post('/admin-ops/campaigns/:id/advance', ...A, h(cases.adminAdvance));
 r.get('/admin-ops/disbursements', ...A, h(cases.listDisbursements));
 r.post('/admin-ops/disbursements', ...A, h(cases.recordDisbursement));
 r.get('/admin-ops/kyc', ...A, h(adm.kycList));
+r.post('/admin-ops/kyc/remind', ...A, h(adm.kycRemind));
 r.get('/admin-ops/kyc/:id', ...A, h(adm.kycDetail));
 r.post('/admin-ops/kyc/:id/decide', ...A, h(adm.kycDecide));
 r.get('/admin-ops/payouts', ...A, h(adm.payoutsOwed));

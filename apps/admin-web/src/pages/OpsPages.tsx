@@ -223,6 +223,15 @@ export function KycPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const show = async (id: string) => { try { setOpen((await api.get('/admin-ops/kyc/' + id)).data); setNote(''); } catch (e) { alert(getErrorMessage(e)); } };
+  const remind = async (body: any, label: string) => {
+    if (!confirm(`Send a "Verify your identity" reminder to ${label}? (In the app and by email. Anyone reminded in the last 24 hours is skipped.)`)) return;
+    setBusy(true);
+    try {
+      const r = (await api.post('/admin-ops/kyc/remind', body)).data;
+      alert(`Reminder sent to ${r.sent}${r.skipped ? `, ${r.skipped} skipped (reminded in the last 24 hours)` : ''}${r.notEligible ? `, ${r.notEligible} already verified or under review` : ''}.`);
+      reload();
+    } catch (e) { alert(getErrorMessage(e)); } finally { setBusy(false); }
+  };
   const decide = async (decision: string) => {
     if (decision === 'DECLINED' && !note.trim()) return alert('Tell the person why (they see this note), e.g. "The ID photo is blurry".');
     setBusy(true);
@@ -234,13 +243,14 @@ export function KycPage() {
     <div>
       <h1 className="page-title">Identity verifications (KYC)</h1>
       <p className="page-subtitle">In-app submissions wait here for review: check the name, date of birth and ID number against the photos, and that the selfie matches the ID. Didit checks are decided automatically.</p>
-      <div className="toolbar">{[['', 'All submitted'], ['In Review', 'To review'], ['Approved', 'Approved'], ['Declined', 'Declined'], ['none', 'Not submitted yet']].map(([k, l]) => <button key={l} className={k === status ? '' : 'outline'} onClick={() => setStatus(k)}>{l}</button>)}<input placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="toolbar">{[['', 'All submitted'], ['In Review', 'To review'], ['Approved', 'Approved'], ['Declined', 'Declined'], ['none', 'Not submitted yet']].map(([k, l]) => <button key={l} className={k === status ? '' : 'outline'} onClick={() => setStatus(k)}>{l}</button>)}<input placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} />
+        {status === 'none' && items.length > 0 && <button disabled={busy} onClick={() => remind(q ? { userIds: items.map((k) => k.user?.id) } : { all: true }, q ? `the ${items.length} people shown` : 'everyone who hasn\'t verified')}>🔔 Remind {q ? 'these' : 'all'}</button>}</div>
       <p className="page-subtitle">{items.length} shown</p>
       {error && <div className="error-text">{error}</div>}
       <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
         <table><thead><tr><th>When</th><th>User</th><th>Role</th><th>Method</th><th>Document</th><th>Name on ID</th><th>Status</th><th></th></tr></thead>
-          <tbody>{items.map((k) => <tr key={k.id}><td>{fmt(k.createdAt)}</td><td>{k.user?.name}<br /><small>{k.user?.email}</small></td><td>{k.user?.role}</td><td>{k.provider === 'manual' ? 'Form + documents' : k.provider ? 'Didit' : '—'}</td><td>{k.documentType} {k.documentCountry}</td><td>{k.fullName}</td><td><Status text={k.status} /></td>
-            <td>{k.provider !== 'manual' && k.user && <Link to={'/users?q=' + encodeURIComponent(k.user.email || '')}>Account</Link>}{k.provider && <button className={k.status === 'In Review' && k.provider === 'manual' ? '' : 'outline'} onClick={() => show(k.id)}>{k.status === 'In Review' && k.provider === 'manual' ? 'Review' : 'View files'}</button>}</td></tr>)}</tbody></table>
+          <tbody>{items.map((k) => <tr key={k.id}><td>{fmt(k.createdAt)}</td><td>{k.user?.name}<br /><small>{k.user?.email}</small></td><td>{k.user?.role}</td><td>{k.provider === 'manual' ? 'Form + documents' : k.provider ? 'Didit' : '—'}</td><td>{k.documentType} {k.documentCountry}</td><td>{k.fullName}</td><td><Status text={k.status} />{k.remindedAt && <><br /><small>Reminded {fmt(k.remindedAt)}</small></>}</td>
+            <td>{k.user && (k.status === 'Not submitted' || k.status === 'Declined') && <button className="outline" disabled={busy} onClick={() => remind({ userIds: [k.user.id] }, k.user.name)}>🔔 Remind</button>}{k.provider !== 'manual' && k.user && <Link to={'/users?q=' + encodeURIComponent(k.user.email || '')}>Account</Link>}{k.provider && <button className={k.status === 'In Review' && k.provider === 'manual' ? '' : 'outline'} onClick={() => show(k.id)}>{k.status === 'In Review' && k.provider === 'manual' ? 'Review' : 'View files'}</button>}</td></tr>)}</tbody></table>
         {!items.length && <div className="empty-state" style={{ padding: 20 }}>Nothing here.</div>}
       </div>
       {open && (

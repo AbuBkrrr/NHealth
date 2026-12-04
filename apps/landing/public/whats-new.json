@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.04.6",
+    "date": "2026-12-04",
+    "title": "Identity reminders",
+    "announce": false,
+    "items": [
+      "🔔 Admins can remind people to verify their identity, one person or everyone at once (at most once a day each).",
+      "🪪 If your identity check was declined, the app now reminds you to send your documents again."
+    ]
+  },
+  {
     "version": "2026.12.04.5",
     "date": "2026-12-04",
     "title": "Support chats open for admins",

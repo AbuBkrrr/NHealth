@@ -86,7 +86,7 @@ window.addEventListener('hashchange', () => { if (needsEmail() && !onEmergency()
 const KYC_SKIP = /^#\/(auth|kyc|patient\/emergency|legal|privacy|terms)/;
 export function needsKyc() {
   const u = state.user;
-  return !!u && u.role !== 'ADMIN' && ['NOT_STARTED', 'REJECTED'].includes(u.kycStatus || 'NOT_STARTED');
+  return !!u && u.role !== 'ADMIN' && ['NOT_STARTED', 'DECLINED', 'EXPIRED'].includes(u.kycStatus || 'NOT_STARTED');
 }
 export function hideKycNudge() {
   kycEl?.remove();
@@ -96,7 +96,7 @@ export function hideKycNudge() {
 export function showKycNudge() {
   if (kycShown || kycEl || el || !needsKyc() || needsEmail() || KYC_SKIP.test(location.hash)) return;
   kycShown = true;
-  const rejected = state.user.kycStatus === 'REJECTED';
+  const rejected = state.user.kycStatus === 'DECLINED' || state.user.kycStatus === 'EXPIRED';
   kycEl = document.createElement('div');
   kycEl.id = 'kycnudge';
   kycEl.setAttribute('role', 'dialog');
