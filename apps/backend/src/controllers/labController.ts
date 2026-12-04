@@ -1,3 +1,4 @@
+import { paidDeposit, closeDeposit, assertDepositSettled } from '../services/deposits';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
@@ -123,9 +124,10 @@ export async function updateTestStatus(req: Request, res: Response) {
     const payment = await prisma.payment.findFirst({
       where: { payableType: 'LAB_TEST', payableId: test.id, status: 'CONFIRMED' },
     });
-    if (!payment) throw ApiError.conflict('Cannot collect a sample before payment is confirmed');
+    if (!payment && !(await paidDeposit('LAB_TEST', test.id))) throw ApiError.conflict('Cannot collect a sample before payment (or the booking deposit) is confirmed');
   }
 
+  if (data.status === 'CANCELLED') await closeDeposit('LAB_TEST', test.id, 'PROVIDER', 'the lab cancelled the test');
   const updated = await prisma.labTest.update({ where: { id: test.id }, data: { status: data.status } });
 
   const patient = await prisma.patientProfile.findUnique({ where: { id: test.patientId }, select: { userId: true } });
@@ -156,6 +158,7 @@ export async function uploadResult(req: Request, res: Response) {
   if (!test || test.labId !== lab.id) throw ApiError.notFound('Test not found');
   if (test.status === 'CANCELLED') throw ApiError.conflict('Cannot upload a result for a cancelled test');
   if (test.result) throw ApiError.conflict('A result has already been uploaded for this test');
+  await assertDepositSettled('LAB_TEST', test.id);
 
   const [result] = await prisma.$transaction([
     prisma.labResult.create({

@@ -37,6 +37,7 @@ export async function notificationsScreen(el) {
     if (t === 'order') return go(r === 'PHARMACY' ? '/pharmacy/orders' : '/patient/orders');
     if (t === 'lab') return go(r === 'LAB' ? '/lab/tests' : r === 'DOCTOR' ? '/doctor/lab-results' : '/patient/labs?tab=results');
     if (t === 'emergency') return go(r === 'AMBULANCE' ? '/ambulance/requests' : '/patient/emergency');
+    if (t === 'payment' && d.deposit && d.payableType && r === 'PATIENT') { const { payModal } = await import('./common.js'); return payModal({ payableType: d.payableType, payableId: d.payableId, title: 'Home-care visit' }); }
     if (t === 'payment') return go(r === 'PATIENT' ? '/patient/wallet' : '/provider/earnings');
     if (t === 'kyc') return go('/kyc');
     if (t === 'support' && d.ticketId) return go('/support/ticket/' + d.ticketId);
@@ -620,10 +621,20 @@ export async function cashCheck(paymentId) {
   if (p.patientAnswer) return toast('You already answered. Thank you!');
   modal(`<div class="modal-title">💵 Did you pay ${money(p.amount)} in cash?</div>
     <p class="muted small">For your ${esc(String(p.payableType).replace('_', ' ').toLowerCase())}. Your answer helps keep N-Health fair and safe, and earns you reward coins.</p>
+    <div class="small mt8" style="font-weight:600">How was the service?</div>
+    <div class="stars center">${[1, 2, 3, 4, 5].map((n) => `<span data-s="${n}">★</span>`).join('')}</div>
+    <textarea id="ccrv" rows="2" maxlength="500" placeholder="Review the provider (optional)" style="width:100%" class="mt8"></textarea>
     <button class="btn btn-success btn-block mt8" id="ccy">✅ Yes, I paid</button>
     <button class="btn btn-outline btn-block mt8" id="ccn">❌ No, I didn't pay / it didn't happen</button>
     <div id="ccnote" style="display:none" class="mt8"><textarea id="ccnt" rows="3" maxlength="500" placeholder="What happened? (optional)" style="width:100%"></textarea><button class="btn btn-primary btn-block mt8" id="ccsend">Send</button></div>`, (box, close) => {
-    const send = (paid, btn) => busy(btn, async () => { const r = await post('/payments/' + paymentId + '/cash-answer', { paid, note: $('#ccnt', box)?.value || '' }); close(); toast(`🙏 Thanks! +${r.coins} coins`); });
+    let stars = 0;
+    $$('[data-s]', box).forEach((s) => (s.onclick = () => { stars = +s.dataset.s; $$('[data-s]', box).forEach((x) => x.classList.toggle('on', +x.dataset.s <= stars)); }));
+    const send = (paid, btn) => busy(btn, async () => {
+      const r = await post('/payments/' + paymentId + '/cash-answer', { paid, note: $('#ccnt', box)?.value || '' });
+      // The review goes with the answer (only accepted once the service is completed).
+      if (stars) await post('/reviews', { contextType: p.payableType, contextId: p.payableId, rating: stars, comment: $('#ccrv', box).value || undefined }).catch(() => null);
+      close(); toast(`🙏 Thanks! +${r.coins} coins`);
+    });
     $('#ccy', box).onclick = (e) => send(true, e.target);
     $('#ccn', box).onclick = () => { $('#ccnote', box).style.display = 'block'; };
     $('#ccsend', box).onclick = (e) => send(false, e.target);

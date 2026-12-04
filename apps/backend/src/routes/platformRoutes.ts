@@ -249,6 +249,17 @@ r.post('/doctor-ops/lab-requests', auth, requireRole('DOCTOR'), requireVerifiedP
 
 // Direct card payment with split settlement (provider/institution paid straight to their bank)
 r.post('/payments/card', auth, requireRole('PATIENT'), sensitiveLimiter, h(direct.startCardPayment));
+// Booking deposit: GET what is due for a booking, POST to pay it by card (split at payment time).
+r.get('/booking-deposit', auth, h(async (req: any, res: any) => {
+  const { depositFor } = await import('../services/deposits');
+  const d = await depositFor(String(req.query.payableType || ''), String(req.query.payableId || ''));
+  if (!d || (d.payerId !== req.user.userId && d.providerUserId !== req.user.userId)) return res.json(null);
+  res.json({ id: d.id, payableType: d.payableType, payableId: d.payableId, amount: Number(d.amount), status: d.status, dueAt: d.dueAt, paidAt: d.paidAt });
+}));
+r.post('/booking-deposit', auth, requireRole('PATIENT'), sensitiveLimiter, h(async (req: any, res: any) => {
+  const { startDepositPayment } = await import('../services/deposits');
+  res.json(await startDepositPayment(req.user.userId, req.body));
+}));
 r.get('/coins/bill', auth, requireRole('PATIENT'), h(direct.coinPartStatus));
 r.post('/coins/bill', auth, requireRole('PATIENT'), sensitiveLimiter, h(direct.applyCoinPart));
 r.delete('/coins/bill', auth, requireRole('PATIENT'), sensitiveLimiter, h(direct.removeCoinPart));

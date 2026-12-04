@@ -16,7 +16,40 @@ const PURPOSE = { APPOINTMENT: 'appointment', PHARMACY_ORDER: 'pharmacy', LAB_TE
  * Reward coins (free, never sold) can pay the whole bill, or part of it with the rest paid by card or cash.
  * Resolves true when paid (or checkout opened).
  */
-export function payModal({ payableType, payableId, amount, title = 'Complete payment' }) {
+/**
+ * Booking deposit: part of the bill (usually 50%) paid online right after booking so the provider knows the
+ * patient is serious. The rest is paid after the service. Returns true when the patient went to checkout.
+ */
+export function depositModal({ payableType, payableId, deposit, title }) {
+  return new Promise((resolve) => {
+    const mins = Math.max(1, Math.round((new Date(deposit.dueAt) - Date.now()) / 60000));
+    modal(`<div class="modal-title">🔒 Secure your booking</div>
+      <p class="muted small">${esc(title || 'Your booking')}</p>
+      <div class="card mt8" style="padding:12px"><div style="font-size:22px;font-weight:700">${money(deposit.amount)}</div>
+        <div class="small muted">Deposit to pay now. You pay the rest after the service (card or cash).</div></div>
+      <p class="small muted mt8">The provider is told once it's paid. Not paid within ${mins} min: the booking is cancelled.
+        If the provider declines or cancels, or you cancel before they confirm, you get it back in full.</p>
+      <button class="btn btn-primary btn-block mt12" id="dpay">💳 Pay deposit</button>
+      <button class="btn btn-outline btn-block mt8" data-later>Later</button>`, (box, close) => {
+      box.querySelector('[data-later]').onclick = () => { close(); resolve(false); };
+      $('#dpay', box).onclick = (e) => busy(e.target, async () => {
+        const r = await post('/booking-deposit', { payableType, payableId, returnUrl: webOrigin() + '/' });
+        sessionStorage.setItem('nh_paid', r.internalRef);
+        close(); resolve(true);
+        if (r.checkoutUrl) location.href = r.checkoutUrl; else throw new Error('Checkout unavailable');
+      });
+    });
+  });
+}
+
+export async function payModal(opts) {
+  const { payableType, payableId } = opts;
+  const dep = PURPOSE[payableType] ? await getFresh(`/booking-deposit?payableType=${payableType}&payableId=${payableId}`).catch(() => null) : null;
+  if (dep?.status === 'PENDING') return depositModal({ ...opts, deposit: dep });
+  return payBill({ ...opts, depositPaid: dep?.status === 'PAID' ? dep.amount : 0 });
+}
+
+function payBill({ payableType, payableId, amount, title = 'Complete payment', depositPaid = 0 }) {
   return new Promise((resolve) => {
     const coinable = !!PURPOSE[payableType];
     Promise.all([loadBalance(), coinable ? getFresh('/coins/bill?payableType=' + payableType + '&payableId=' + payableId).catch(() => null) : null]).then(([bal, bill]) => {
@@ -38,6 +71,7 @@ export function payModal({ payableType, payableId, amount, title = 'Complete pay
       modal(`<div class="modal-title">💳 ${esc(title)}</div>
         <div class="booking-summary"><div class="total">Bill: ${naira(total)}</div>
           ${applied ? `<div class="small mt8">🪙 ${bill.appliedCoins} coins applied (−${naira(applied)}) <button class="link" id="unapply">Remove</button></div>` : ''}
+          ${depositPaid ? `<div class="small mt8">🔒 Deposit paid: ${money(depositPaid)}. This is the rest, due after the service.</div>` : ''}
           <div class="small" id="topay" style="font-weight:600;margin-top:4px">${applied ? 'Left to pay: ' + naira(owed) : ''}</div></div>
         ${canPart ? `<label class="check mt12"><input type="checkbox" id="usepart"> <span>Use some of my coins (you have ${myCoins}) and pay the rest</span></label>
           ${bill?.coinNote ? `<div class="small muted">${esc(bill.coinNote)}.</div>` : ''}
@@ -69,7 +103,7 @@ export function payModal({ payableType, payableId, amount, title = 'Complete pay
         $('#usepart', box)?.addEventListener('change', (e) => { $('#partbox', box).classList.toggle('hidden', !e.target.checked); draw(); });
         $('#partn', box)?.addEventListener('input', draw);
         $('#unapply', box)?.addEventListener('click', (e) => busy(e.target, async () => {
-          await del('/coins/bill', { payableType, payableId }); await loadBalance(); toast('🪙 Coins returned'); close(); payModal({ payableType, payableId, amount, title }).then(resolve);
+          await del('/coins/bill', { payableType, payableId }); await loadBalance(); toast('🪙 Coins returned'); close(); payBill({ payableType, payableId, amount, title, depositPaid }).then(resolve);
         }));
         box.querySelector('[data-later]').onclick = () => { close(); resolve(false); };
         $('#paynow', box).onclick = (e) => busy(e.target, async () => {

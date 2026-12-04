@@ -116,7 +116,10 @@ export async function accrueForSource(type: Source, id: string, opts: { force?: 
   const rate = fin.commission[type as keyof typeof fin.commission] ?? 0;
   // Reward coins applied to part of the bill: N-Health pays that part, so it counts towards what the patient paid.
   const credit = payment ? await coinCredit(type, id) : 0;
-  const paidTotal = round2(Number(payment?.amount ?? escrow?.amount ?? 0) + credit);
+  // Booking deposit paid online (split at payment time): part of the bill, already settled to provider and N-Health.
+  const { paidDeposit } = await import('./deposits');
+  const dep = payment ? await paidDeposit(type, id) : null;
+  const paidTotal = round2(Number(payment?.amount ?? escrow?.amount ?? 0) + credit + (dep?.amount || 0));
   // Appointment payments include the patient booking fee, which is platform revenue - providers earn the consultation fee.
   const gross = round2(type === 'APPOINTMENT' && src.gross ? src.gross : paidTotal);
   const commission = round2((gross * rate) / 100);
@@ -141,8 +144,10 @@ export async function accrueForSource(type: Source, id: string, opts: { force?: 
   if (payment!.method === 'CASH') {
     // The provider also collected the patient booking fee (payment amount above their own fee) - that belongs to the platform.
     const collected = round2(Number(payment!.amount));
-    const owed = round2(commission + Math.max(0, collected + credit - gross));
-    const fee = owed - commission;
+    // N-Health already took its part of the deposit, so only the rest of the commission/fee is owed.
+    const full = round2(commission + Math.max(0, collected + credit + (dep?.amount || 0) - gross));
+    const owed = round2(Math.max(0, full - (dep?.platformPart || 0)));
+    const fee = round2(full - commission);
     // N-Health pays the part of the bill the patient covered with reward coins.
     if (credit > 0) await entry({ ...base, type: 'COIN_REDEMPTION', amount: credit, method: 'IN_APP', description: `Patient's reward coins on a cash ${label} (paid by N-Health)` });
     if (owed > 0 && await entry({ ...base, type: 'CASH_COMMISSION', amount: -owed, method: 'CASH', description: `Commission on cash ${label} (${rate}%)${fee > 0 ? ` + booking fee ${fee.toLocaleString()}` : ''}` })) {
@@ -154,6 +159,8 @@ export async function accrueForSource(type: Source, id: string, opts: { force?: 
   if (payment!.method === 'CARD') return { method: 'DIRECT', gross };
   const created = await entry({ ...base, type: 'EARNING', amount: gross, method: 'IN_APP', description: `Earning: ${label}` });
   if (commission > 0) await entry({ ...base, type: 'COMMISSION', amount: -commission, method: 'IN_APP', description: `Platform commission (${rate}%)` });
+  // The provider's part of the deposit already went to their bank.
+  for (const sh of dep?.shares || []) if (sh.amount > 0) await entry({ ...base, providerUserId: sh.userId, type: 'DEPOSIT_RECEIVED', amount: -sh.amount, method: 'DIRECT', description: `Booking deposit already paid to your bank` });
   // Affiliated staff: the institution's share moves from the provider's balance to the institution's.
   const shares = await payeesFor(src.providerUserId, round2(gross - commission));
   const inst = shares.find((x) => x.role === 'INSTITUTION');
@@ -319,6 +326,23 @@ export async function recordDirectSettlement(type: string, id: string, plan: Spl
       await entry({ ...base, type: 'EARNING', amount: p.amount, method: 'DIRECT', description: `${label} paid by card (net of commission) - add a verified bank account for direct settlement` });
       await notify(p.userId, 'payment', 'Earning added 💰', `${p.amount.toLocaleString()} added to your balance for a ${label}.`);
     }
+  }
+}
+
+/** Booking deposit cleared: each payee's part was settled straight to their bank by the gateway split. */
+export async function recordDepositSettlement(type: string, id: string, shares: { userId: string; amount: number }[], gateway: string) {
+  const label = type.replace('_', ' ').toLowerCase();
+  for (const s of shares) {
+    if (!s.userId || !(s.amount > 0)) continue;
+    await entry({ providerUserId: s.userId, type: 'DEPOSIT_SETTLED', amount: 0, method: 'DIRECT', sourceType: type, sourceId: id, gross: s.amount, description: `Booking deposit for a ${label} - ${s.amount.toLocaleString()} settled to your bank by ${gateway}` });
+  }
+}
+
+/** Refunded deposit: the provider's part (already in their bank) is taken back from their balance. */
+export async function clawbackDeposit(type: string, id: string, shares: { userId: string; amount: number }[], reason: string) {
+  for (const s of shares) {
+    if (!s.userId || !(s.amount > 0)) continue;
+    await entry({ providerUserId: s.userId, type: 'DEPOSIT_CLAWBACK', amount: -s.amount, method: 'DIRECT', sourceType: type, sourceId: id, description: `Deposit refunded to the patient: ${reason}` });
   }
 }
 

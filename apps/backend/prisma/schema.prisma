@@ -117,22 +117,22 @@ enum PayableType {
 // ============ CORE USER ============
 
 model User {
-  id           String   @id @default(uuid())
-  email        String   @unique
-  phone        String?
-  passwordHash String
-  role         Role
-  name         String
-  avatarUrl    String?
+  id               String    @id @default(uuid())
+  email            String    @unique
+  phone            String?
+  passwordHash     String
+  role             Role
+  name             String
+  avatarUrl        String?
   // Set while a provider owes more cash commission than the limit (Admin -> Finance): hidden from search, no new requests.
   requestsPausedAt DateTime?
-  isActive     Boolean  @default(true)
+  isActive         Boolean   @default(true)
   // Only meaningful when role = ADMIN. A super admin can create/manage other
   // admin accounts; a regular admin cannot - this is what "super admin panel"
   // gates access to versus the plain admin views.
-  isSuperAdmin Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  isSuperAdmin     Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   patientProfile   PatientProfile?
   doctorProfile    DoctorProfile?
@@ -162,39 +162,39 @@ model User {
   bankAccounts       BankAccount[]
 
   // ---- Global / compliance ----
-  country            String               @default("NG")
-  currency           String               @default("NGN")
-  locale             String               @default("en")
-  timezone           String               @default("Africa/Lagos")
-  emailVerifiedAt    DateTime?
-  verifyRemindersSent Int      @default(0) // "please verify your email" reminders sent (automatic + admin)
-  verifyRemindedAt    DateTime?
-  phoneVerifiedAt    DateTime?
-  kycStatus          KycStatus            @default(NOT_STARTED)
-  verificationStatus ProviderVerification @default(UNVERIFIED)
-  verificationNote   String?
-  verifiedAt         DateTime?
-  failedLogins       Int                  @default(0)
-  lockedUntil        DateTime?
-  tokenVersion       Int                  @default(0)
-  lastLoginAt        DateTime?
-  termsAcceptedAt    DateTime?
-  privacyAcceptedAt  DateTime?
-  dataConsentAt       DateTime? // explicit consent to process health data (sign-up step)
-  providerTermsAt     DateTime? // provider terms accepted (licences, responsibility, data sharing)
+  country              String               @default("NG")
+  currency             String               @default("NGN")
+  locale               String               @default("en")
+  timezone             String               @default("Africa/Lagos")
+  emailVerifiedAt      DateTime?
+  verifyRemindersSent  Int                  @default(0) // "please verify your email" reminders sent (automatic + admin)
+  verifyRemindedAt     DateTime?
+  phoneVerifiedAt      DateTime?
+  kycStatus            KycStatus            @default(NOT_STARTED)
+  verificationStatus   ProviderVerification @default(UNVERIFIED)
+  verificationNote     String?
+  verifiedAt           DateTime?
+  failedLogins         Int                  @default(0)
+  lockedUntil          DateTime?
+  tokenVersion         Int                  @default(0)
+  lastLoginAt          DateTime?
+  termsAcceptedAt      DateTime?
+  privacyAcceptedAt    DateTime?
+  dataConsentAt        DateTime? // explicit consent to process health data (sign-up step)
+  providerTermsAt      DateTime? // provider terms accepted (licences, responsibility, data sharing)
   providerTermsVersion String?
-  pharmacySlaAt       DateTime? // pharmacies: Service Level Agreement with AI Brains Ventures Ltd (N-Health) accepted
-  pharmacySlaVersion  String?
+  pharmacySlaAt        DateTime? // pharmacies: Service Level Agreement with AI Brains Ventures Ltd (N-Health) accepted
+  pharmacySlaVersion   String?
   twoFactorMethod      String? // totp | email (null = off)
   twoFactorSecret      String? // authenticator secret, encrypted
   twoFactorPending     String? // secret being set up, encrypted
   twoFactorBackupCodes Json? // hashes of unused backup codes
   twoFactorEnabledAt   DateTime?
-  marketingOptIn     Boolean              @default(false)
-  referralCode       String?              @unique
-  referredById       String?
-  deletedAt          DateTime?
-  notificationPrefs  Json?
+  marketingOptIn       Boolean              @default(false)
+  referralCode         String?              @unique
+  referredById         String?
+  deletedAt            DateTime?
+  notificationPrefs    Json?
 
   institutionProfile  InstitutionProfile?
   kycVerifications    KycVerification[]
@@ -385,16 +385,16 @@ model AmbulanceProfile {
 }
 
 model NurseProfile {
-  id            String  @id @default(uuid())
-  userId        String  @unique
-  user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  licenseNumber String
-  tier          String  @default("LICENSED") // LICENSED | GRADUATE (fresh graduate awaiting NMCN licence: non-clinical support only)
-  school        String?
+  id             String  @id @default(uuid())
+  userId         String  @unique
+  user           User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  licenseNumber  String
+  tier           String  @default("LICENSED") // LICENSED | GRADUATE (fresh graduate awaiting NMCN licence: non-clinical support only)
+  school         String?
   graduationYear Int?
-  specialty     String?
-  hourlyRate    Decimal @default(0)
-  isAvailable   Boolean @default(true)
+  specialty      String?
+  hourlyRate     Decimal @default(0)
+  isAvailable    Boolean @default(true)
 
   nurseRequests NurseRequest[]
 
@@ -663,13 +663,13 @@ model Donation {
   status    DonationStatus @default(PENDING)
   createdAt DateTime       @default(now())
 
-  campaignId  String?
-  campaignRef DonationCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  anonymous   Boolean           @default(false)
-  message     String?
-  currency    String            @default("NGN")
-  reference   String?           @unique
-  allocations DonationAllocation[]
+  campaignId     String?
+  campaignRef    DonationCampaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  anonymous      Boolean              @default(false)
+  message        String?
+  currency       String               @default("NGN")
+  reference      String?              @unique
+  allocations    DonationAllocation[]
   transferSentAt DateTime? // the donor said they sent a bank transfer
 }
 
@@ -793,10 +793,10 @@ model SupportTicket {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  guestToken  String?   @unique // live chat from the help bubble without an account
-  channel     String    @default("form") // form | chat
+  guestToken    String?          @unique // live chat from the help bubble without an account
+  channel       String           @default("form") // form | chat
   lastMessageAt DateTime?
-  messages    SupportMessage[]
+  messages      SupportMessage[]
 
   @@index([status])
   @@index([createdAt])
@@ -985,8 +985,8 @@ model BankAccount {
   isPrimary  Boolean @default(true)
   isVerified Boolean @default(false)
 
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
   // Paystack transfer recipient (created once the account is resolved/verified)
   recipientCode         String?
   verifiedName          String?
@@ -1861,17 +1861,17 @@ model ProviderPageVisit {
 /// Reward coins a patient applied to part of a bill; the rest is paid by card or cash. N-Health pays the provider
 /// for the coin part. One per bill; refunded to the patient if the bill is cancelled.
 model CoinRedemption {
-  id          String   @id @default(uuid())
-  userId      String
-  payableType String
-  payableId   String
-  amount      Decimal  @db.Decimal(12, 2) // naira value of the coins (what N-Health funds)
-  coins       Int
-  reference   String   @unique
-  status      String   @default("ACTIVE") // ACTIVE | REFUNDED
+  id            String   @id @default(uuid())
+  userId        String
+  payableType   String
+  payableId     String
+  amount        Decimal  @db.Decimal(12, 2) // naira value of the coins (what N-Health funds)
+  coins         Int
+  reference     String   @unique
+  status        String   @default("ACTIVE") // ACTIVE | REFUNDED
   sponsorshipId String? // set when the coins came from someone helping the patient (refunds go back to them)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@unique([payableType, payableId])
   @@index([userId])
@@ -1969,4 +1969,31 @@ model DonationAllocation {
 
   @@index([donationId])
   @@index([disbursementId])
+}
+
+/// Booking deposit: part of the bill (default 50%) paid online when a service is booked, so only serious
+/// requests reach providers. Split at payment time: N-Health's commission + booking fee first, the provider gets
+/// the rest straight to their bank. The balance is paid after the service (card or cash). Emergencies never wait.
+model BookingDeposit {
+  id             String    @id @default(uuid())
+  payerId        String
+  payableType    String // APPOINTMENT | PHARMACY_ORDER | LAB_TEST | NURSE_REQUEST
+  payableId      String
+  providerUserId String?
+  amount         Decimal   @db.Decimal(12, 2)
+  platformPart   Decimal   @default(0) @db.Decimal(12, 2)
+  providerPart   Decimal   @default(0) @db.Decimal(12, 2)
+  status         String    @default("PENDING") // PENDING | PAID | WAIVED | CANCELLED | REFUNDED | KEPT
+  gateway        String?
+  internalRef    String?   @unique
+  gatewayRef     String?
+  plan           Json?
+  dueAt          DateTime
+  paidAt         DateTime?
+  closedAt       DateTime?
+  note           String?
+  createdAt      DateTime  @default(now())
+
+  @@unique([payableType, payableId])
+  @@index([status, dueAt])
 }

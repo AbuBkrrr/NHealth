@@ -35,7 +35,15 @@ interface ResolvedPayable {
  * from the database, never from the client, so nobody can pay less than
  * what's actually owed by tampering with the request body.
  */
-export async function resolvePayable(
+/** Amount still owed for a bill: a booking deposit paid at booking time is taken off. */
+export async function resolvePayable(payableType: string, payableId: string, patientId: string) {
+  const r = await resolveFullPayable(payableType, payableId, patientId);
+  const { paidDeposit } = await import('../services/deposits');
+  const dep = await paidDeposit(payableType, payableId);
+  return dep ? { ...r, amount: Math.max(0, Math.round((r.amount - dep.amount) * 100) / 100), depositPaid: dep.amount } : r;
+}
+
+async function resolveFullPayable(
   payableType: string,
   payableId: string,
   patientId: string
@@ -126,6 +134,8 @@ export async function createPayment(req: Request, res: Response) {
     const resolved = await resolvePayable(data.payableType, data.payableId, pp.id);
     const providerUserId = resolved.providerUserId;
     if (!providerUserId) throw ApiError.badRequest('Cash is not available for this item');
+    const { depositFor } = await import('../services/deposits');
+    if ((await depositFor(data.payableType, data.payableId))?.status === 'PENDING') throw ApiError.conflict('Pay the booking deposit first - the rest can be paid in cash after the service');
     // Coins already applied to part of the bill: the patient pays the rest in cash.
     const { coinCredit } = await import('../services/coinParts');
     const amount = Math.round((resolved.amount - (await coinCredit(data.payableType, data.payableId))) * 100) / 100;

@@ -16,6 +16,8 @@ export interface FinanceSettings {
   cashEnabled: boolean;
   /** Provider can't take new cash jobs once they owe more than this (₦). */
   cashDebtLimit: number;
+  depositPercent: number; // share of the bill paid online when booking (0 = off)
+  depositWindowMin: number; // minutes to pay it before the booking is cancelled
   /** Automatic payout schedule. */
   payoutSchedule: 'DAILY' | 'WEEKLY' | 'MANUAL';
   /** 0 = Sunday … 6 = Saturday (weekly). */
@@ -36,6 +38,8 @@ export const DEFAULT_FINANCE: FinanceSettings = {
   posTaxPercent: env.raw.POS_TAX_PERCENT,
   cashEnabled: true,
   cashDebtLimit: 20000,
+  depositPercent: 50,
+  depositWindowMin: 30,
   payoutSchedule: 'WEEKLY',
   payoutDay: 1,
   payoutHour: 10,
@@ -74,6 +78,8 @@ export async function saveFinance(patch: any, adminId: string): Promise<FinanceS
     posTaxPercent: clampPct(patch?.posTaxPercent, cur.posTaxPercent),
     cashEnabled: typeof patch?.cashEnabled === 'boolean' ? patch.cashEnabled : cur.cashEnabled,
     cashDebtLimit: clampNum(patch?.cashDebtLimit, cur.cashDebtLimit),
+    depositPercent: Math.min(90, clampPct(patch?.depositPercent, cur.depositPercent)),
+    depositWindowMin: Math.round(clampNum(patch?.depositWindowMin, cur.depositWindowMin, 5, 1440)),
     payoutSchedule: ['DAILY', 'WEEKLY', 'MANUAL'].includes(patch?.payoutSchedule) ? patch.payoutSchedule : cur.payoutSchedule,
     payoutDay: Math.round(clampNum(patch?.payoutDay, cur.payoutDay, 0, 6)),
     payoutHour: Math.round(clampNum(patch?.payoutHour, cur.payoutHour, 0, 23)),

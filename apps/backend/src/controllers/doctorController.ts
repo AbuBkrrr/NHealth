@@ -1,3 +1,4 @@
+import { assertDepositSettled, closeDeposit } from '../services/deposits';
 import { Request, Response } from 'express';
 import { drName, canPrescribe } from '../services/professions';
 import { z } from 'zod';
@@ -84,6 +85,7 @@ export async function respondToAppointment(req: Request, res: Response) {
   const appointment = await prisma.appointment.findUnique({ where: { id: req.params.id } });
   if (!appointment || appointment.doctorId !== doctor.id) throw ApiError.notFound('Appointment not found');
 
+  if (data.action !== 'CANCEL') await assertDepositSettled('APPOINTMENT', appointment.id);
   const updated = await prisma.appointment.update({
     where: { id: appointment.id },
     data: { status: ACTION_TO_STATUS[data.action], notes: data.notes ?? appointment.notes },
@@ -97,6 +99,7 @@ export async function respondToAppointment(req: Request, res: Response) {
     await notify(patient.userId, 'appointment', 'Appointment ' + (msg[updated.status] || updated.status.toLowerCase()), `Your appointment on ${appointment.scheduledAt.toISOString()} was ${msg[updated.status] || updated.status.toLowerCase()}.${data.notes ? ' Note: ' + data.notes : ''}`, { email: true, whatsapp: updated.status === 'CONFIRMED', data: { appointmentId: appointment.id } });
   }
   if (updated.status === 'CANCELLED') await refundCoinPayment('APPOINTMENT', appointment.id, 'declined by doctor');
+  if (updated.status === 'CANCELLED') await closeDeposit('APPOINTMENT', appointment.id, 'PROVIDER', 'the doctor declined');
   if (updated.status === 'COMPLETED') await accrueForSource('APPOINTMENT', appointment.id);
   // "Refer": hand the patient to another provider with a tracked referral.
   if ((req.body as any).referToUserId && patient) {

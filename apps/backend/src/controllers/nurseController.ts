@@ -1,3 +1,4 @@
+import { paidDeposit, closeDeposit, assertDepositSettled, openDeposit } from '../services/deposits';
 import { Request, Response } from 'express';
 import { isSupportService, GRADUATE_LIMIT, SUPPORT_SERVICES } from '../services/nurseServices';
 import { assertTakingRequests } from '../services/earnings';
@@ -119,6 +120,15 @@ export async function getRequestDetail(req: Request, res: Response) {
  * or a request the patient already targeted at this nurse specifically
  * (just needs this nurse to confirm they'll take it).
  */
+/** Nurse requests: the price is known once a nurse accepts, so the booking deposit is asked for then. */
+async function depositOnAccept(requestId: string, patientId: string) {
+  const p = await prisma.patientProfile.findUnique({ where: { id: patientId }, select: { userId: true } });
+  if (!p) return null;
+  const d = await openDeposit('NURSE_REQUEST', requestId, p.userId);
+  if (d?.status === 'PENDING') await notify(p.userId, 'payment', 'Pay your deposit to secure the nurse', `A nurse accepted your request. Pay the ${Number(d.amount).toLocaleString()} deposit to confirm - the rest is paid after the visit.`, { data: { payableType: 'NURSE_REQUEST', payableId: requestId, deposit: true } });
+  return d ? { amount: Number(d.amount), status: d.status, dueAt: d.dueAt } : null;
+}
+
 export async function acceptRequest(req: Request, res: Response) {
   const nurse = await getNurseProfile(req.user!.userId);
   const request = await prisma.nurseRequest.findUnique({ where: { id: req.params.id } });
@@ -134,8 +144,9 @@ export async function acceptRequest(req: Request, res: Response) {
   if (request.nurseId === nurse.id) {
     // Already targeted at this nurse - just confirm.
     const updated = await prisma.nurseRequest.update({ where: { id: request.id }, data: { status: 'ACCEPTED' } });
-    await notifyPatient(req, updated.patientId, 'nurse:accepted', updated);
-    return res.json(updated);
+    const deposit = await depositOnAccept(updated.id, updated.patientId);
+    await notifyPatient(req, updated.patientId, 'nurse:accepted', { ...updated, deposit });
+    return res.json({ ...updated, deposit });
   }
 
   const { count } = await prisma.nurseRequest.updateMany({
@@ -145,10 +156,11 @@ export async function acceptRequest(req: Request, res: Response) {
   if (count === 0) throw ApiError.conflict('This request has already been accepted by another nurse');
 
   const updated = await prisma.nurseRequest.findUnique({ where: { id: request.id } });
-  await notifyPatient(req, request.patientId, 'nurse:accepted', updated);
+  const deposit = await depositOnAccept(request.id, request.patientId);
+  await notifyPatient(req, request.patientId, 'nurse:accepted', { ...updated, deposit });
   req.app.get('io')?.to('role:NURSE').emit('nurse:claimed', { id: request.id });
 
-  res.json(updated);
+  res.json({ ...updated, deposit });
 }
 
 const NEXT_STATUS: Record<string, string[]> = {
@@ -173,9 +185,11 @@ export async function updateRequestStatus(req: Request, res: Response) {
     const payment = await prisma.payment.findFirst({
       where: { payableType: 'NURSE_REQUEST', payableId: request.id, status: 'CONFIRMED' },
     });
-    if (!payment) throw ApiError.conflict('Cannot start the visit before payment is confirmed');
+    if (!payment && !(await paidDeposit('NURSE_REQUEST', request.id))) throw ApiError.conflict('Cannot start the visit before payment (or the booking deposit) is confirmed');
   }
 
+  if (data.status === 'COMPLETED') await assertDepositSettled('NURSE_REQUEST', request.id);
+  if (data.status === 'CANCELLED') await closeDeposit('NURSE_REQUEST', request.id, 'PROVIDER', 'the nurse cancelled the visit');
   const updated = await prisma.nurseRequest.update({ where: { id: request.id }, data: { status: data.status } });
   await notifyPatient(req, request.patientId, 'nurse:status', { id: updated.id, status: updated.status });
   if (updated.status === 'COMPLETED') await accrueForSource('NURSE_REQUEST', updated.id);

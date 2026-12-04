@@ -55,6 +55,8 @@ export function FinancePage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
           <div className="field"><label>Allow cash payments</label><select disabled={!sa} value={String(s.cashEnabled)} onChange={(e) => set('cashEnabled', e.target.value === 'true')}><option value="true">Yes</option><option value="false">No</option></select></div>
           {num('cashDebtLimit', s.cashDebtLimit, 'Cash debt limit (₦)', 'Commission owed from cash jobs. Above this, the provider is hidden from search and gets no new requests until they pay; card payments they receive are used to pay it first')}
+          {num('depositPercent', s.depositPercent, 'Booking deposit (%)', 'Paid online when a patient books (appointments, pharmacy orders, lab tests, nurse visits once accepted). N-Health\'s commission and booking fee come out of it first, the rest goes straight to the provider. The rest of the bill is paid after the service. 0 turns it off; emergencies never wait for payment')}
+          {num('depositWindowMin', s.depositWindowMin, 'Time to pay the deposit (minutes)', 'Not paid in time: the booking is cancelled and the slot freed')}
         </div>
         <h3>Payouts</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
