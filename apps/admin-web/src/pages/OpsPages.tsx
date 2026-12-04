@@ -606,3 +606,51 @@ export function BankChecksPage() {
     </div>
   );
 }
+
+/** Cash jobs patients disputed, and providers whose cash jobs look like they dodge commission. */
+export function CashChecksPage() {
+  const [tab, setTab] = useState('OPEN');
+  const disputes = useList<any>('/admin-ops/cash-checks?status=' + (tab === 'RISK' ? 'OPEN' : tab));
+  const risk = useList<any>('/admin-ops/cash-risk');
+  const [msg, setMsg] = useState('');
+  const decide = async (d: any, charge: boolean) => {
+    const note = window.prompt(charge ? 'Note: why the commission is charged' : 'Note: why it is closed without commission') ?? null;
+    if (note === null) return;
+    try { await api.post(`/admin-ops/cash-checks/${d.id}`, { charge, note }); setMsg(charge ? 'Commission charged ✓' : 'Closed ✓'); disputes.reload(); risk.reload(); } catch (e) { setMsg(getErrorMessage(e)); }
+  };
+  const contact = async (u: any, about: string) => {
+    const message = window.prompt(`Message to ${u.name} (in-app, email and WhatsApp)`, about);
+    if (!message) return;
+    try { const r = (await api.post(`/admin-ops/verifications/${u.id}/contact`, { message })).data; setMsg('Sent by ' + r.sent.join(', ')); } catch (e) { setMsg(getErrorMessage(e)); }
+  };
+  return (
+    <div>
+      <h1 className="page-title">Cash checks</h1>
+      <p className="page-subtitle">Patients are asked whether they paid for each cash job. "Yes" charges the commission even if the provider never recorded it; cash jobs nobody confirms, cancels or reports as a no-show are charged 48h after the service. Disagreements land here.</p>
+      <div className="row-actions">{[['OPEN', 'To decide'], ['RISK', 'Providers to watch'], ['CHARGED', 'Charged'], ['CLOSED', 'Closed']].map(([k, l]) => <button key={k} className={tab === k ? '' : 'secondary'} onClick={() => setTab(k)}>{l}</button>)} <span>{msg}</span></div>
+      {tab === 'RISK' ? (
+        <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+          <p className="muted small" style={{ padding: '8px 12px' }}>Last 90 days of cash jobs. "Not recorded" = jobs only the patient confirmed or that were charged by the 48h rule. "Repeat cancels" = patients who cancelled 2+ cash jobs with this provider (a sign the deal moved off N-Health). Flagged providers: contact them, and suspend them from their user page if it continues.</p>
+          <table><thead><tr><th>Provider</th><th>Cash jobs</th><th>Recorded by them</th><th>Not recorded</th><th>No-shows</th><th>Patient said not paid</th><th>Repeat cancels</th><th>Score</th><th></th></tr></thead>
+            <tbody>{risk.items.length ? risk.items.map((r) => <tr key={r.provider.id} style={r.flagged ? { background: 'rgba(220,38,38,.06)' } : undefined}>
+              <td><Link to={`/users/${r.provider.id}`}>{r.provider.name}</Link><div className="muted small">{r.provider.role}{r.provider.requestsPausedAt ? ' · paused (owes commission)' : ''}</div></td>
+              <td>{r.jobs}</td><td>{r.recordedByProvider}</td><td>{r.onlyPatientConfirmed + r.autoCharged} ({r.unrecordedPct}%)</td><td>{r.noShows}</td><td>{r.patientSaidNotPaid}</td><td>{r.repeatCancels}</td>
+              <td><b>{r.score}</b>{r.flagged ? ' ⚠️' : ''}</td>
+              <td><button className="secondary" onClick={() => contact(r.provider, `Hello ${r.provider.name}, several of your cash jobs on N-Health were not recorded in the app (they were confirmed by patients or recorded automatically). Please tap "Received" for every cash payment and "No-show" if a patient doesn't come. Repeated unrecorded jobs can lead to suspension.`)}>Contact</button></td>
+            </tr>) : <tr><td colSpan={9} className="muted">No cash jobs to watch</td></tr>}</tbody></table>
+        </div>
+      ) : (
+        <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+          <table><thead><tr><th>Job</th><th>Patient</th><th>Provider</th><th>What happened</th><th></th></tr></thead>
+            <tbody>{disputes.items.length ? disputes.items.map((d) => <tr key={d.id}>
+              <td>{naira(d.amount)} cash {d.kind}<div className="muted small">{d.service ? new Date(d.service.at).toLocaleString() : fmt(d.createdAt)}</div></td>
+              <td>{d.patient?.name}<div className="muted small">{d.patient?.phone || ''}</div></td>
+              <td>{d.provider ? <Link to={`/users/${d.provider.id}`}>{d.provider.name}</Link> : '—'}<div className="muted small">{d.provider?.phone || ''}</div></td>
+              <td>{d.patientAnswer === 'PAID' ? 'Patient: paid' : d.patientAnswer === 'NOT_PAID' ? 'Patient: did not pay' : 'Patient: no answer'}{d.noShow ? ' · Provider: no-show' : ''}{d.note ? <div className="muted small">{d.note}</div> : null}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>{tab === 'OPEN' ? <>{d.provider ? <button className="secondary" onClick={() => contact(d.provider, `Hello ${d.provider.name}, about a cash ${d.kind} of ${naira(d.amount)} with ${d.patient?.name}: please tell us what happened (was it done, and were you paid?).`)}>Contact</button> : null} <button onClick={() => decide(d, true)}>Charge commission</button> <button className="secondary" onClick={() => decide(d, false)}>Close</button></> : null}</td>
+            </tr>) : <tr><td colSpan={5} className="muted">Nothing here</td></tr>}</tbody></table>
+        </div>
+      )}
+    </div>
+  );
+}

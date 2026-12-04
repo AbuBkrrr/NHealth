@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.04.1",
+    "date": "2026-12-04",
+    "title": "Fairer cash payments",
+    "items": [
+      "💵 Patients: after a cash visit or order, we ask if you paid. Answer to earn reward coins.",
+      "🩺 Providers: tap Received when paid, or No-show if the patient didn't come. Cash jobs nobody confirms are recorded as paid 48 hours after the service."
+    ]
+  },
+  {
     "version": "2026.12.04",
     "date": "2026-12-04",
     "title": "Card payments go straight to providers; cash commission settles automatically",

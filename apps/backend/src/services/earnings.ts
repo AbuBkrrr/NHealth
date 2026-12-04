@@ -105,9 +105,10 @@ async function completedSource(type: Source, id: string): Promise<{ done: boolea
  *  - CASH: provider already holds the money → -commission CASH_COMMISSION (debt)
  *  - ESCROW (PayScrow): settled directly to the provider's bank → informational entry only
  */
-export async function accrueForSource(type: Source, id: string) {
+export async function accrueForSource(type: Source, id: string, opts: { force?: boolean } = {}) {
   const src = await completedSource(type, id);
-  if (!src.done || !src.providerUserId) return null;
+  // force: the patient confirmed they paid cash (or the job was charged after 48h), even if the provider never closed it.
+  if ((!src.done && !opts.force) || !src.providerUserId) return null;
   const payment = await prisma.payment.findFirst({ where: { payableType: type as any, payableId: id, status: 'CONFIRMED' }, orderBy: { createdAt: 'desc' } });
   const escrow = payment ? null : await prisma.escrowTransaction.findFirst({ where: { purposeId: id, status: { in: ['in_escrow', 'completed', 'released'] } } });
   if (!payment && !escrow) return null;

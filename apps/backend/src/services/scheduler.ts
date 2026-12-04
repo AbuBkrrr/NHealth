@@ -67,6 +67,7 @@ export async function runOnce(now = new Date()) {
 
   // Providers' bank accounts not yet connected for card split payments (e.g. saved before Paystack went live)
   if (now.getUTCMinutes() === 37) await syncSubaccounts().catch((e) => console.error('[scheduler] subaccounts', e));
+  if (now.getUTCMinutes() % 15 === 7) await import('./cashChecks').then((m) => m.runCashChecks()).catch((e) => console.error('[scheduler] cash checks', e));
   if (now.getUTCMinutes() === 41) await syncAllRequestPauses().catch((e) => console.error('[scheduler] pauses', e));
 
   // Treatment requests: close offers / voting when their time is up

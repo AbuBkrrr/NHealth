@@ -274,6 +274,14 @@ r.put('/admin-ops/quests', ...A, requireSuperAdmin, h(quest.putSettings));
 r.get('/admin-ops/donation-partner', ...A, h(don.getPartner));
 r.get('/admin-ops/banks', ...A, h(fin.payoutBanks));
 r.get('/admin-ops/bank-reviews', ...A, h(fin.bankReviews));
+r.get('/admin-ops/cash-checks', ...A, h(async (req: any, res: any) => { const c = await import('../services/cashChecks'); res.json(await c.listDisputes(['OPEN', 'CHARGED', 'CLOSED'].includes(String(req.query.status)) ? String(req.query.status) : 'OPEN')); }));
+r.post('/admin-ops/cash-checks/:id', ...A, h(async (req: any, res: any) => {
+  const c = await import('../services/cashChecks');
+  const out = await c.decideDispute(req.params.id, req.body?.charge === true, String(req.body?.note || '').slice(0, 500), req.user.userId);
+  await (await import('../config/prisma')).prisma.adminAuditLog.create({ data: { actorId: req.user.userId, action: req.body?.charge === true ? 'CASH_JOB_CHARGED' : 'CASH_JOB_CLOSED', targetType: 'Payment', targetId: req.params.id, detail: String(req.body?.note || '').slice(0, 500) } });
+  res.json(out);
+}));
+r.get('/admin-ops/cash-risk', ...A, h(async (_req: any, res: any) => { const c = await import('../services/cashChecks'); res.json(await c.cashRisk()); }));
 r.post('/admin-ops/bank-reviews/:id', ...A, h(fin.decideBank));
 r.get('/admin-ops/insurance-broker', ...A, h(don.getBroker));
 r.put('/admin-ops/insurance-broker', ...A, requireSuperAdmin, h(don.putBroker));

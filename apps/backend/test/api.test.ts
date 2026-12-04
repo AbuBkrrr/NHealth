@@ -1624,3 +1624,61 @@ describe('cash-job commission (Bolt-style)', () => {
     expect(await prisma.notification.count({ where: { userId: doc.user.id, title: { contains: 'paused' } } })).toBe(1);
   });
 });
+
+describe('cash jobs the provider never records', () => {
+  it('asks the patient, charges on "yes" or after 48h, sends disputes to an admin and flags the provider', async () => {
+    const { runCashChecks, cashRisk } = await import('../src/services/cashChecks');
+    const doc = await register('DOCTOR', { specialty: 'GP', licenseNumber: 'MDCN-C' + uniq(), consultationFee: 10000 });
+    const pat = await register('PATIENT');
+    await request(app).put('/api/availability/me').set(auth(doc.token)).send({ timezone: 'Africa/Lagos', rules: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dayOfWeek: d, startTime: '08:00', endTime: '18:00', slotMinutes: 30 })) });
+    const dprof = await prisma.doctorProfile.findUniqueOrThrow({ where: { userId: doc.user.id } });
+    const day = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+    const slots = (await request(app).get(`/api/availability/${doc.user.id}/slots?date=${day}`).set(auth(pat.token))).body.slots;
+    const jobs: { appt: any; pay: any }[] = [];
+    for (let i = 0; i < 4; i++) {
+      const appt = (await request(app).post('/api/patient/appointments').set(auth(pat.token)).send({ doctorId: dprof.id, scheduledAt: slots[i].start })).body;
+      const pay = (await request(app).post('/api/payments').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt.id, method: 'CASH' })).body;
+      expect(pay.status).toBe('PENDING');
+      // The visit happened 50 hours ago; the doctor never tapped "Received" nor closed it.
+      await prisma.appointment.update({ where: { id: appt.id }, data: { scheduledAt: new Date(Date.now() - 50 * 3600_000) } });
+      jobs.push({ appt, pay });
+    }
+    const [silent, yes, no, noShow] = jobs;
+    const commission = (id: string) => prisma.providerLedgerEntry.count({ where: { providerUserId: doc.user.id, type: 'CASH_COMMISSION', sourceId: id } });
+
+    // Patient says they paid: confirmed and charged at once, with coins for answering.
+    const y = await request(app).post(`/api/payments/${yes.pay.id}/cash-answer`).set(auth(pat.token)).send({ paid: true });
+    expect(y.body).toMatchObject({ ok: true, coins: 5 });
+    expect(await commission(yes.appt.id)).toBe(1);
+    expect((await request(app).post(`/api/payments/${yes.pay.id}/cash-answer`).set(auth(pat.token)).send({ paid: true })).status).toBe(409);
+    // Patient says they didn't pay: held for an admin.
+    await request(app).post(`/api/payments/${no.pay.id}/cash-answer`).set(auth(pat.token)).send({ paid: false, note: 'Doctor did not show up' }).expect(200);
+    // Doctor reports a no-show (only the doctor can).
+    expect((await request(app).post(`/api/payments/${noShow.pay.id}/no-show`).set(auth(pat.token))).status).toBe(404);
+    await request(app).post(`/api/payments/${noShow.pay.id}/no-show`).set(auth(doc.token)).expect(200);
+
+    const r = await runCashChecks();
+    expect(r.charged).toBeGreaterThanOrEqual(1);
+    expect(await prisma.notification.count({ where: { userId: pat.user.id, type: 'cash_check' } })).toBeGreaterThanOrEqual(1);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: silent.pay.id } })).toMatchObject({ status: 'CONFIRMED', autoConfirmedAt: expect.any(Date) });
+    expect(await commission(silent.appt.id)).toBe(1);
+    expect(await commission(no.appt.id)).toBe(0);
+    expect(await commission(noShow.appt.id)).toBe(0);
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: noShow.pay.id } })).status).toBe('PENDING');
+
+    // The admin checks the disputed one and charges it.
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const { signToken } = await import('../src/utils/jwt');
+    const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const open = (await request(app).get('/api/admin-ops/cash-checks').set(auth(adminTok))).body;
+    expect(open.find((d: any) => d.id === no.pay.id)).toMatchObject({ patientAnswer: 'NOT_PAID', note: 'Doctor did not show up', provider: { id: doc.user.id } });
+    await request(app).post(`/api/admin-ops/cash-checks/${no.pay.id}`).set(auth(adminTok)).send({ charge: true, note: 'Doctor confirmed by phone' }).expect(200);
+    expect(await commission(no.appt.id)).toBe(1);
+    expect((await request(app).post(`/api/admin-ops/cash-checks/${no.pay.id}`).set(auth(adminTok)).send({ charge: true })).status).toBe(404);
+
+    // The doctor shows up on the watch list.
+    const watch = (await cashRisk()).find((x) => x.provider.id === doc.user.id)!;
+    expect(watch).toMatchObject({ jobs: 4, recordedByProvider: 0, onlyPatientConfirmed: 1, autoCharged: 1, noShows: 1, patientSaidNotPaid: 1 });
+    expect(watch.flagged).toBe(true);
+  });
+});

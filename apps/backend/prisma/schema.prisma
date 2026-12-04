@@ -739,10 +739,21 @@ model Payment {
   confirmedById String?
   confirmedBy   User?     @relation("ConfirmedPayments", fields: [confirmedById], references: [id])
 
+  // Cash jobs are not left to the provider alone (see services/cashChecks.ts):
+  // the patient is asked whether they paid; unanswered jobs are charged automatically 48h after the service.
+  cashAskedAt       DateTime?
+  patientAnswer     String? // PAID | NOT_PAID
+  patientAnsweredAt DateTime?
+  noShowReportedAt  DateTime? // provider says the patient never came
+  autoConfirmedAt   DateTime?
+  disputeStatus     String? // OPEN | CHARGED | CLOSED (admin decides)
+  disputeNote       String?
+
   createdAt DateTime @default(now())
 
   @@index([payerId])
   @@index([payableType, payableId])
+  @@index([method, status])
 }
 
 // ============ ADMIN ============
