@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.04.5",
+    "date": "2026-12-04",
+    "title": "Support chats open for admins",
+    "announce": false,
+    "items": [
+      "💬 Admins: tapping a live chat alert now opens the conversation so you can reply or close it in the app."
+    ]
+  },
+  {
     "version": "2026.12.04.4",
     "date": "2026-12-04",
     "title": "Confirm your email and verify your identity",
