@@ -482,6 +482,11 @@ export async function sendVerifyEmail(req: Request, res: Response) {
   const user = await prisma.user.findUnique({ where: { id: req.user!.userId } });
   if (!user) throw ApiError.notFound('User not found');
   if (user.emailVerifiedAt) return res.json({ message: 'Email already verified' });
+  // The confirm screen asks with ifNone when it opens: keep a code that is still valid instead of replacing it.
+  if (req.body?.ifNone) {
+    const live = await prisma.otpCode.findFirst({ where: { target: user.email, purpose: 'email_verify', usedAt: null, expiresAt: { gt: new Date() } } });
+    if (live) return res.json({ message: 'Code already sent', sent: false });
+  }
   await sendEmailVerification(user.id, user.email);
   res.json({ message: 'Verification code sent' });
 }

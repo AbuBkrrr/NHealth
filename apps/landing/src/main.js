@@ -8,7 +8,7 @@ import { registerSW } from './lib/push.js';
 import { initInstallPrompt } from './lib/install.js';
 import { initSupport } from './lib/support.js';
 import { toast, esc, $ } from './lib/ui.js';
-import { showEmailGate, hideEmailGate } from './lib/emailGate.js';
+import { showEmailGate, hideEmailGate, showKycNudge, hideKycNudge } from './lib/emailGate.js';
 import { t } from './lib/i18n.js';
 import { S, P, V } from './screens/index.js';
 
@@ -66,8 +66,13 @@ export function logout(msg) {
 }
 window.nhLogout = logout;
 setUnauthorizedHandler((m) => logout(m || 'Your session ended - please sign in again'));
-// New accounts: the "Confirm your email" screen covers the app from sign-up until the code is entered.
-subscribe((_s, p) => { if ('user' in p) { if (state.user?.mustConfirmEmail) showEmailGate(); else hideEmailGate(); } });
+// Unconfirmed accounts: the "Confirm your email" screen covers the app from sign-up until the code is entered.
+// Anyone who hasn't verified their identity gets a "Verify your identity" pop-up each time they open the app.
+subscribe((_s, p) => {
+  if (!('user' in p)) return;
+  if (!state.user) { hideEmailGate(); hideKycNudge(); return; }
+  if (state.user.mustConfirmEmail) showEmailGate(); else { hideEmailGate(); setTimeout(showKycNudge, 1500); }
+});
 setEmailGateHandler(() => { if (state.user) { setState({ user: { ...state.user, mustConfirmEmail: true } }); showEmailGate(); } });
 
 export async function refreshUnread() {
