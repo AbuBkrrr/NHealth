@@ -28,9 +28,9 @@ export function showEmailGate() {
   el.id = 'emailgate';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
-  el.style.cssText = 'position:fixed;inset:0;z-index:100000;background:var(--bg,#fff);overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px 16px';
-  el.innerHTML = `<div style="max-width:380px;width:100%;text-align:center">
-    <div style="font-size:56px;line-height:1">📧</div>
+  el.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px 16px';
+  el.innerHTML = `<div style="max-width:380px;width:100%;text-align:center;background:var(--surface,#fff);border-radius:20px;padding:24px 20px;box-shadow:0 20px 50px rgba(0,0,0,.25)">
+    <div style="font-size:48px;line-height:1">📧</div>
     <h2 style="margin:12px 0 4px">Confirm your email</h2>
     <p class="muted">We sent a 6-digit code to<br><b>${esc(u.email || '')}</b></p>
     <input id="egcode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"
