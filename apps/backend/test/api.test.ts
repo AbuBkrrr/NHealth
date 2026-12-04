@@ -1557,20 +1557,70 @@ describe('support reaches staff', () => {
 });
 
 describe('bank accounts are always checked with the bank', () => {
-  it('refuses a provider account in someone else\'s name, and an NGO account not in the NGO\'s name', async () => {
+  it('holds a provider account in someone else\'s name for an admin to approve or decline', async () => {
     const doc = await register('DOCTOR');
     const r = await request(app).post('/api/earnings/bank').set(auth(doc.token)).send({ bankCode: '044', accountNumber: '0099887766', bankName: 'Access Bank' });
-    expect(r.status).toBe(400);
-    expect(r.body.message || r.body.error).toMatch(/CARE FOUNDATION/);
-    expect(await prisma.bankAccount.count({ where: { userId: doc.user.id } })).toBe(0);
-    // The older endpoint runs the same check.
-    expect((await request(app).post('/api/provider/bank').set(auth(doc.token)).send({ bankCode: '044', accountNumber: '0099887766', bankName: 'Access Bank', accountName: 'Me' })).status).toBe(400);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ nameReview: 'PENDING', directSettlement: false });
+    const acct = await prisma.bankAccount.findFirstOrThrow({ where: { userId: doc.user.id } });
+    expect(acct).toMatchObject({ isVerified: true, verifiedName: 'CARE FOUNDATION', nameReview: 'PENDING', paystackSubaccount: null });
 
     const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const { signToken } = await import('../src/utils/jwt');
+    const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const list = (await request(app).get('/api/admin-ops/bank-reviews').set(auth(adminTok))).body;
+    expect(list.find((b: any) => b.id === acct.id)).toMatchObject({ bankSaysName: 'CARE FOUNDATION', provider: { name: 'DOCTOR Tester' } });
+    expect((await request(app).post(`/api/admin-ops/bank-reviews/${acct.id}`).set(auth(adminTok)).send({ approve: false })).status).toBe(400); // a reason is required
+    await request(app).post(`/api/admin-ops/bank-reviews/${acct.id}`).set(auth(adminTok)).send({ approve: false, note: 'Not your account' }).expect(200);
+    expect((await prisma.bankAccount.findUniqueOrThrow({ where: { id: acct.id } })).nameReview).toBe('DECLINED');
+    expect(await prisma.notification.count({ where: { userId: doc.user.id, title: 'Bank account not approved' } })).toBe(1);
+
+    // The older endpoint runs the same check and flags it again.
+    expect((await request(app).post('/api/provider/bank').set(auth(doc.token)).send({ bankCode: '044', accountNumber: '0099887766', bankName: 'Access Bank', accountName: 'Me' })).body.nameReview).toBe('PENDING');
+    await request(app).post(`/api/admin-ops/bank-reviews/${acct.id}`).set(auth(adminTok)).send({ approve: true, note: 'Called them: family business' }).expect(200);
+    expect((await prisma.bankAccount.findUniqueOrThrow({ where: { id: acct.id } })).nameReview).toBe('APPROVED');
+
+    // The NGO account is entered by an admin: a wrong name is refused straight away.
     const { saveDonationPartner } = await import('../src/services/settings');
     await expect(saveDonationPartner({ enabled: true, name: 'Hope Trust', bankCode: '058', accountNumber: '0123498765' }, admin.id)).rejects.toThrow(/doesn't match/);
     const ok = await saveDonationPartner({ enabled: false, name: 'Care Foundation', bankCode: '058', accountNumber: '0123498765', paystackSubaccount: '' }, admin.id);
     expect(ok).toMatchObject({ verified: true, accountName: 'CARE FOUNDATION', paystackSubaccount: 'ACCT_ngo_auto' });
     await saveDonationPartner({ enabled: false, name: 'Care Foundation', bankCode: '044', accountNumber: '0099887766', paystackSubaccount: 'ACCT_ngo' }, admin.id);
+  });
+});
+
+describe('cash-job commission (Bolt-style)', () => {
+  it('takes what a provider owes from their next card payment, and pauses new requests above the limit', async () => {
+    const { getFinance } = await import('../src/services/settings');
+    const { adjust, recoverDebtFromPlan, recordDirectSettlement, balanceOf } = await import('../src/services/earnings');
+    const limit = (await getFinance()).cashDebtLimit;
+    const doc = await register('DOCTOR');
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN' } });
+
+    // Owes a little: still bookable, and the next card payment pays it off first.
+    await adjust(doc.user.id, -300, 'Commission on cash appointment', admin.id);
+    const plan = await recoverDebtFromPlan({ total: 1100, gross: 1000, commissionRate: 10, commission: 100, patientFee: 100, platformAmount: 200, providerUserId: doc.user.id, payees: [{ userId: doc.user.id, role: 'PROVIDER', amount: 900 }] });
+    expect(plan.payees[0]).toMatchObject({ amount: 600, recovered: 300 });
+    expect(plan.platformAmount).toBe(500);
+    await recordDirectSettlement('APPOINTMENT', 'appt-' + uniq(), plan, { [doc.user.id]: true }, 'paystack');
+    expect((await balanceOf(doc.user.id)).owed).toBe(0);
+
+    // Owes more than the limit: paused, hidden from search, can't be booked.
+    await adjust(doc.user.id, -(limit + 500), 'Commission on cash jobs', admin.id);
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: doc.user.id }, include: { doctorProfile: true } });
+    expect(u.requestsPausedAt).toBeTruthy();
+    const pat = await register('PATIENT');
+    const docs = (await request(app).get('/api/providers/doctors').set(auth(pat.token))).body;
+    expect(docs.some((d: any) => d.userId === doc.user.id)).toBe(false);
+    const book = await request(app).post('/api/patient/appointments').set(auth(pat.token)).send({ doctorId: u.doctorProfile!.id, scheduledAt: new Date(Date.now() + 86400_000).toISOString(), type: 'IN_PERSON', reason: 'Check-up' });
+    expect(book.status).toBe(409);
+    // A card payment bigger than the whole share takes all of it; nothing reaches the provider's bank.
+    const all = await recoverDebtFromPlan({ total: 1100, gross: 1000, commissionRate: 10, commission: 100, patientFee: 100, platformAmount: 200, providerUserId: doc.user.id, payees: [{ userId: doc.user.id, role: 'PROVIDER', amount: 900 }] });
+    expect(all.payees[0]).toMatchObject({ amount: 0, recovered: 900 });
+
+    // Paying the balance lifts the pause.
+    await adjust(doc.user.id, limit + 500, 'Balance paid', admin.id);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: doc.user.id } })).requestsPausedAt).toBeNull();
+    expect(await prisma.notification.count({ where: { userId: doc.user.id, title: { contains: 'paused' } } })).toBe(1);
   });
 });

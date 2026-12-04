@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../../config/prisma';
+import { assertTakingRequests } from '../../services/earnings';
 import { ApiError } from '../../utils/ApiError';
 import { notify } from '../../services/notify';
 import { uid, str, num } from './util';
@@ -43,6 +44,7 @@ export async function doctorLabRequest(req: Request, res: Response) {
   if (!treats) throw ApiError.forbidden('You can only order tests for your own patients');
   const l = await prisma.labProfile.findUnique({ where: { id: String(req.body.labId) } });
   if (!l) throw ApiError.notFound('Lab not found');
+  await assertTakingRequests(l.userId);
   const cat = req.body.catalogId ? await prisma.labTestCatalog.findUnique({ where: { id: String(req.body.catalogId) } }) : null;
   const test = await prisma.labTest.create({ data: { patientId: patient.id, labId: l.id, catalogId: cat?.id, testType: cat?.name || str(req.body.testType, 160) || 'Lab test', fee: cat?.price ?? undefined, requestedByDoctorId: doc.id, notes: str(req.body.notes, 1000) } });
   await notify(l.userId, 'lab', 'Doctor test request 🔬', `A doctor requested ${test.testType} for a patient.`, { data: { labTestId: test.id } });

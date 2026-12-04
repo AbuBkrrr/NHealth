@@ -13,7 +13,7 @@ import { UserDetailPage } from './pages/UserDetailPage';
 import { AdminsPage } from './pages/AdminsPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { FinancePage, RevenuePage, IntegrationsPage } from './pages/FinancePages';
-import { OpsDashboardPage, VerificationsPage, KycPage, CampaignsPage, PayoutsPage, TicketsPage, CatalogPage } from './pages/OpsPages';
+import { OpsDashboardPage, VerificationsPage, KycPage, CampaignsPage, PayoutsPage, BankChecksPage, TicketsPage, CatalogPage } from './pages/OpsPages';
 import { ActivityPage } from './pages/ActivityPage';
 import { MarketingPage } from './pages/MarketingPage';
 import { FacilitiesPage } from './pages/FacilitiesPage';
@@ -128,6 +128,7 @@ export default function App() {
             <Route path="kyc" element={<KycPage />} />
             <Route path="campaigns" element={<CampaignsPage />} />
             <Route path="payouts" element={<PayoutsPage />} />
+            <Route path="bank-checks" element={<BankChecksPage />} />
             <Route path="tickets" element={<TicketsPage />} />
             <Route path="catalogs" element={<CatalogPage />} />
             <Route path="finance" element={<FinancePage />} />

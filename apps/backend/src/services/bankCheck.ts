@@ -1,4 +1,5 @@
 import { prisma } from '../config/prisma';
+import { notify } from './notify';
 
 // Words that say what kind of business it is, not whose it is ("XYZ PHARMACY LTD" vs "ABC PHARMACY LTD").
 const GENERIC = new Set(('ltd limited nig nigeria enterprise enterprises venture ventures global services service company plc and the of int international '
@@ -27,4 +28,30 @@ export async function knownNames(userId: string): Promise<string[]> {
 
 export function mismatchError(bankName: string, who = 'your name or business name on N-Health') {
   return Object.assign(new Error(`Your bank says this account belongs to "${bankName}", which doesn't match ${who}. Use an account in your own or your business's name. If the name is right, contact support to update your details.`), { status: 400 });
+}
+
+/** Holds an account whose bank name doesn't match the provider for an admin (Admin -> Finance -> Bank checks). */
+export async function flagBankForReview(bankAccountId: string) {
+  const b = await prisma.bankAccount.update({ where: { id: bankAccountId }, data: { nameReview: 'PENDING', nameReviewNote: null, nameReviewedById: null, nameReviewedAt: null }, include: { user: { select: { name: true } } } });
+  const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
+  for (const a of admins) await notify(a.id, 'bank_review', '🏦 Bank account to check', `${b.user.name} saved an account the bank says belongs to "${b.verifiedName || b.accountName}". Check it with them, then approve or decline.`, { data: { bankAccountId: b.id } });
+}
+
+/** Admin decision on a flagged account. Approve -> the card split is created; decline -> the provider is told why. */
+export async function decideBankReview(bankAccountId: string, approve: boolean, note: string, adminId: string) {
+  const b = await prisma.bankAccount.findUnique({ where: { id: bankAccountId } });
+  if (!b || !b.nameReview) throw Object.assign(new Error('This account is not waiting for a check'), { status: 404 });
+  if (!approve && !note) throw Object.assign(new Error('Say why the account was declined'), { status: 400 });
+  await prisma.bankAccount.update({ where: { id: b.id }, data: { nameReview: approve ? 'APPROVED' : 'DECLINED', nameReviewNote: note || null, nameReviewedById: adminId, nameReviewedAt: new Date() } });
+  let direct = false;
+  if (approve) {
+    const { ensureSubaccounts } = await import('./splits');
+    await ensureSubaccounts(b.id);
+    const fresh = await prisma.bankAccount.findUnique({ where: { id: b.id } });
+    direct = !!(fresh?.paystackSubaccount || fresh?.flutterwaveSubaccount);
+    await notify(b.userId, 'payment', '✅ Bank account approved', `Your account ${b.bankName} ••${b.accountNumber.slice(-4)} was approved.${direct ? ' Card payments now go straight into it.' : ' We are connecting it for card payments.'}`, { email: true });
+  } else {
+    await notify(b.userId, 'payment', 'Bank account not approved', `We could not approve ${b.bankName} ••${b.accountNumber.slice(-4)}: ${note}. Please add an account in your own or your business's name (Earnings → Change).`, { email: true });
+  }
+  return { ok: true, direct };
 }

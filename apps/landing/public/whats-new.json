@@ -2,10 +2,11 @@
   {
     "version": "2026.12.04",
     "date": "2026-12-04",
-    "title": "Card payments go straight to providers",
+    "title": "Card payments go straight to providers; cash commission settles automatically",
     "items": [
       "⚡ Providers: add your bank account once and your share of every card payment goes straight into it when the patient pays. N-Health only keeps its agreed commission.",
-      "🏦 Bank accounts are now always checked with the bank, and must be in the provider's own or business name.",
+      "🏦 Bank accounts are always checked with the bank. An account in a different name is checked by our team before card payments go to it.",
+      "💵 Commission from cash jobs is now taken from your next card payment. If it goes above the limit, new requests pause until it is paid.",
       "💚 Card donations to our partner NGO now go straight into its confirmed bank account."
     ]
   },

@@ -13,8 +13,61 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Inserts a ledger entry once per (provider, type, source). Returns false if it already existed. */
 async function entry(data: Prisma.ProviderLedgerEntryUncheckedCreateInput): Promise<boolean> {
-  try { await prisma.providerLedgerEntry.create({ data }); return true; }
+  try { await prisma.providerLedgerEntry.create({ data }); }
   catch (e: any) { if (e?.code === 'P2002') return false; throw e; }
+  await syncRequestPause(data.providerUserId).catch((e) => console.error('[pause]', e?.message));
+  return true;
+}
+
+/**
+ * Bolt-style debt limit: a provider who owes more commission from cash jobs than the limit (Admin -> Finance ->
+ * cash debt limit) is paused: hidden from search and can't take new requests until the balance is paid or recovered
+ * from card payments. Runs after every ledger change; also hourly in case the limit changed.
+ */
+export async function syncRequestPause(providerUserId: string) {
+  const fin = await getFinance();
+  const [b, u] = await Promise.all([balanceOf(providerUserId), prisma.user.findUnique({ where: { id: providerUserId }, select: { requestsPausedAt: true } })]);
+  if (!u) return;
+  const over = b.owed > fin.cashDebtLimit;
+  if (over && !u.requestsPausedAt) {
+    await prisma.user.update({ where: { id: providerUserId }, data: { requestsPausedAt: new Date() } });
+    await notify(providerUserId, 'payment', '⏸️ New requests paused', `You owe ${b.owed.toLocaleString()} in commission from cash jobs, above the ${fin.cashDebtLimit.toLocaleString()} limit. Patients can't find or book you until you pay your balance (Earnings → Pay balance). Card payments you receive also reduce it.`, { email: true });
+  } else if (!over && u.requestsPausedAt) {
+    await prisma.user.update({ where: { id: providerUserId }, data: { requestsPausedAt: null } });
+    await notify(providerUserId, 'payment', '▶️ You are receiving requests again', 'Your commission balance is back under the limit. Patients can find and book you again.');
+  }
+}
+/** Re-checks every provider with a ledger (e.g. after the admin changes the limit). */
+export async function syncAllRequestPauses() {
+  const ids = await prisma.providerLedgerEntry.groupBy({ by: ['providerUserId'] });
+  const paused = await prisma.user.findMany({ where: { requestsPausedAt: { not: null } }, select: { id: true } });
+  for (const id of new Set([...ids.map((r) => r.providerUserId), ...paused.map((u) => u.id)])) await syncRequestPause(id).catch(() => null);
+}
+/** Throws when a provider is paused for unpaid commission (used wherever a new request reaches a provider). */
+export async function assertTakingRequests(providerUserId: string, self = false) {
+  const u = await prisma.user.findUnique({ where: { id: providerUserId }, select: { requestsPausedAt: true } });
+  if (u?.requestsPausedAt) throw Object.assign(new Error(self
+    ? 'New requests are paused because you owe commission from cash jobs. Pay your balance in Earnings to start receiving requests again.'
+    : 'This provider is not taking new requests right now. Please choose another.'), { status: 409 });
+}
+
+/**
+ * Card payment for a provider who owes cash commission: their split is reduced by what they owe (up to their whole
+ * share) and N-Health keeps that part. When the payment clears, recordDirectSettlement posts it as DEBT_RECOVERED.
+ */
+export async function recoverDebtFromPlan(plan: SplitPlan): Promise<SplitPlan> {
+  const payees = [];
+  let recoveredTotal = 0;
+  for (const p of plan.payees) {
+    if (!p.userId || p.amount <= 0) { payees.push(p); continue; }
+    const { owed } = await balanceOf(p.userId);
+    const take = round2(Math.min(owed, p.amount));
+    if (take <= 0) { payees.push(p); continue; }
+    recoveredTotal += take;
+    const full = (p as any).fullAmount;
+    payees.push({ ...p, amount: round2(p.amount - take), recovered: take, ...(full != null ? { fullAmount: round2(full - take) } : {}) } as any);
+  }
+  return recoveredTotal ? { ...plan, payees, platformAmount: round2(plan.platformAmount + recoveredTotal) } : plan;
 }
 
 /** Is the underlying service finished (earnings only accrue for delivered services)? */
@@ -236,6 +289,7 @@ export async function recordSettlement(providerUserId: string, amount: number, r
 /** Admin adjustment (bonus, correction, chargeback). */
 export async function adjust(providerUserId: string, amount: number, description: string, adminId: string) {
   await prisma.providerLedgerEntry.create({ data: { providerUserId, type: 'ADJUSTMENT', amount, method: 'MANUAL', description, createdById: adminId } });
+  await syncRequestPause(providerUserId).catch(() => null);
   await notify(providerUserId, 'payment', 'Balance adjusted', `${amount >= 0 ? '+' : ''}${amount.toLocaleString()} - ${description}`);
 }
 
@@ -252,6 +306,11 @@ export async function recordDirectSettlement(type: string, id: string, plan: Spl
     // The part of their share the patient covered with reward coins is paid by N-Health into their balance.
     const coinPart = round2(Number((p as any).fullAmount ?? p.amount) - p.amount);
     if (coinPart > 0) await entry({ ...base, type: 'COIN_REDEMPTION', amount: coinPart, method: 'IN_APP', description: `Patient's reward coins on a ${label} (paid by N-Health)` });
+    const recovered = Number((p as any).recovered || 0);
+    if (recovered > 0 && await entry({ ...base, type: 'DEBT_RECOVERED', amount: recovered, method: 'DIRECT', description: `Cash-job commission recovered from a card payment for a ${label}` })) {
+      await notify(p.userId, 'payment', 'Commission balance reduced', `${recovered.toLocaleString()} of the commission you owed from cash jobs was taken from a card payment for a ${label}.`);
+    }
+    if (p.amount <= 0) continue; // the whole share went to the commission they owed
     if (settled[p.userId]) {
       await entry({ ...base, type: 'DIRECT_SETTLED', amount: 0, method: 'DIRECT', description: `${label} paid by card - ${p.amount.toLocaleString()} settled to your bank by ${gateway}` });
       await notify(p.userId, 'payment', 'Payment received 💳', `${p.amount.toLocaleString()} for a ${label} is being settled to your bank account by ${gateway}.`);

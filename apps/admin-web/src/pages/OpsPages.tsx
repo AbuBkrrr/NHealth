@@ -570,3 +570,39 @@ function RateForm() {
     </div>
   );
 }
+
+/** Payout accounts whose bank name differs from the provider's names: contact the provider, then approve or decline. */
+export function BankChecksPage() {
+  const [status, setStatus] = useState('PENDING');
+  const { items, error, reload } = useList<any>('/admin-ops/bank-reviews?status=' + status);
+  const [msg, setMsg] = useState('');
+  const act = async (b: any, approve: boolean) => {
+    const note = window.prompt(approve ? 'Note (optional): how you confirmed it' : 'Reason (sent to the provider)') ?? null;
+    if (note === null || (!approve && !note.trim())) return;
+    try { const r = (await api.post(`/admin-ops/bank-reviews/${b.id}`, { approve, note })).data; setMsg(approve ? `Approved ✓${r.direct ? ' Card payments now go straight to this account.' : ''}` : 'Declined; the provider was told.'); reload(); } catch (e) { setMsg(getErrorMessage(e)); }
+  };
+  const contact = async (b: any) => {
+    const message = window.prompt(`Message to ${b.provider.name} (in-app, email and WhatsApp)`, `Hello ${b.provider.name}, the bank account you added (${b.bankName} ••${b.accountNumber.slice(-4)}) is in the name "${b.bankSaysName}", which is different from your name on N-Health. Please reply with how this account is linked to you (for example your business registration) so we can approve it.`);
+    if (!message) return;
+    try { const r = (await api.post(`/admin-ops/verifications/${b.provider.id}/contact`, { message })).data; setMsg('Sent by ' + r.sent.join(', ')); } catch (e) { setMsg(getErrorMessage(e)); }
+  };
+  return (
+    <div>
+      <h1 className="page-title">Bank account checks</h1>
+      <p className="page-subtitle">The bank confirmed these accounts, but the name on them differs from the provider's name, ID or business name. No card payment goes to them until you approve. Contact the provider, then approve or decline.</p>
+      <div className="row-actions">{[['PENDING', 'To check'], ['APPROVED', 'Approved'], ['DECLINED', 'Declined']].map(([k, l]) => <button key={k} className={status === k ? '' : 'secondary'} onClick={() => setStatus(k)}>{l}</button>)} <span>{msg}</span></div>
+      {error && <div className="error-text">{error}</div>}
+      <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+        <table><thead><tr><th>Provider</th><th>Names on N-Health</th><th>Bank says</th><th>Account</th><th>Saved</th><th></th></tr></thead>
+          <tbody>{items.length ? items.map((b) => <tr key={b.id}>
+            <td><Link to={`/users/${b.provider.id}`}>{b.provider.name}</Link><div className="muted small">{b.provider.role}{b.provider.phone ? ' · ' + b.provider.phone : ''}</div></td>
+            <td>{b.provider.knownNames.join(' · ')}</td>
+            <td><b>{b.bankSaysName}</b></td>
+            <td>{b.bankName} · {b.accountNumber}</td>
+            <td>{new Date(b.savedAt).toLocaleDateString()}{b.note ? <div className="muted small">{b.note}</div> : null}</td>
+            <td style={{ whiteSpace: 'nowrap' }}>{status === 'PENDING' ? <><button className="secondary" onClick={() => contact(b)}>Contact</button> <button onClick={() => act(b, true)}>Approve</button> <button className="danger" onClick={() => act(b, false)}>Decline</button></> : null}</td>
+          </tr>) : <tr><td colSpan={6} className="muted">Nothing here</td></tr>}</tbody></table>
+      </div>
+    </div>
+  );
+}

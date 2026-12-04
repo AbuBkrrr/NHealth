@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { recoverDebtFromPlan } from '../../services/earnings';
 import { Request, Response } from 'express';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
@@ -30,6 +31,8 @@ export async function startCardPayment(req: Request, res: Response) {
     for (const a of accts) await readyForCard(a.id).catch(() => null);
     if (accts.length) plan = await planFor(payableType, payableId, uid(req));
   }
+  // Commission owed from cash jobs is taken from this payment's provider share first.
+  plan = await recoverDebtFromPlan(plan);
   const settled: Record<string, boolean> = {};
   const split = { paystack: [] as { subaccount: string; amount: number }[], flutterwave: [] as { id: string; amount: number }[] };
   for (const p of plan.payees) {

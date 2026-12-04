@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { drName } from '../services/professions';
+import { assertTakingRequests } from '../services/earnings';
 import { isSupportService, GRADUATE_LIMIT, SUPPORT_SERVICES } from '../services/nurseServices';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
@@ -79,6 +80,7 @@ export async function createAppointment(req: Request, res: Response) {
   const doctor = await prisma.doctorProfile.findUnique({ where: { id: data.doctorId }, include: { user: { select: { id: true, name: true, verificationStatus: true, isActive: true } } } });
   if (!doctor || !doctor.user.isActive) throw ApiError.notFound('Doctor not found');
   if (doctor.user.verificationStatus !== 'VERIFIED' && env.nodeEnv === 'production') throw ApiError.badRequest('This doctor is not yet verified');
+  await assertTakingRequests(doctor.user.id);
   const at = new Date(data.scheduledAt);
   if (!(await isBookable(doctor.user.id, at))) throw ApiError.conflict('That time slot is no longer available - please pick another');
   const fee = Number(doctor.consultationFee);
@@ -150,6 +152,7 @@ export async function createOrder(req: Request, res: Response) {
   const patient = await getPatientProfile(req.user!.userId);
   const pharmacy = await prisma.pharmacyProfile.findUnique({ where: { id: data.pharmacyId }, select: { id: true, userId: true, pharmacyName: true, deliveryFee: true } });
   if (!pharmacy) throw ApiError.notFound('Pharmacy not found');
+  await assertTakingRequests(pharmacy.userId);
   let rx: any = null;
   if (data.prescriptionId) {
     rx = await prisma.prescription.findUnique({ where: { id: data.prescriptionId } });
@@ -279,6 +282,7 @@ export async function createLabTest(req: Request, res: Response) {
   const patient = await getPatientProfile(req.user!.userId);
   const lab = await prisma.labProfile.findUnique({ where: { id: data.labId }, select: { id: true, userId: true } });
   if (!lab) throw ApiError.notFound('Lab not found');
+  await assertTakingRequests(lab.userId);
   const cat = req.body.catalogId ? await prisma.labTestCatalog.findUnique({ where: { id: String(req.body.catalogId) } }) : null;
   if (cat && cat.labId !== lab.id) throw ApiError.badRequest('That test is not offered by this lab');
   const test = await prisma.labTest.create({
@@ -384,8 +388,9 @@ const nurseRequestSchema = z.object({
 export async function requestNurse(req: Request, res: Response) {
   const data = nurseRequestSchema.parse(req.body);
   if (data.nurseId) {
-    const target = await prisma.nurseProfile.findUnique({ where: { id: data.nurseId }, select: { tier: true } });
+    const target = await prisma.nurseProfile.findUnique({ where: { id: data.nurseId }, select: { tier: true, userId: true } });
     if (target?.tier === 'GRADUATE' && !isSupportService(data.serviceType)) throw ApiError.badRequest(GRADUATE_LIMIT);
+    if (target) await assertTakingRequests(target.userId);
   }
   const patient = await getPatientProfile(req.user!.userId);
   const request = await prisma.nurseRequest.create({

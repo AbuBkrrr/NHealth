@@ -129,7 +129,7 @@ export async function createSubaccounts(o: { name: string; bankCode: string; acc
 /** A provider's payout account -> gateway subaccounts. Only for accounts whose name the bank has confirmed. Returns an error message if a gateway refused. */
 export async function ensureSubaccounts(bankAccountId: string): Promise<string | null> {
   const b = await prisma.bankAccount.findUnique({ where: { id: bankAccountId }, include: { user: true } });
-  if (!b || !b.isVerified) return null;
+  if (!b || !b.isVerified || b.nameReview === 'PENDING' || b.nameReview === 'DECLINED') return null; // waiting for / refused by an admin
   const fin = await getFinance();
   const r = await createSubaccounts({
     name: b.verifiedName || b.accountName || b.user.name, bankCode: b.bankCode, accountNumber: b.accountNumber, email: b.user.email, phone: b.user.phone,
@@ -174,7 +174,12 @@ export async function readyForCard(bankAccountId: string) {
     const { resolveAccount } = await import('./transfers');
     const name = await resolveAccount('paystack' as any, b.accountNumber, b.bankCode).catch(() => null);
     const { nameMatches, knownNames } = await import('./bankCheck');
-    if (name && !nameMatches(name, await knownNames(b.userId))) { console.warn(`[bank] ${b.id}: bank name "${name}" does not match the account holder; not connecting it`); return b; }
+    if (name && !nameMatches(name, await knownNames(b.userId)) && !b.nameReview) {
+      await prisma.bankAccount.update({ where: { id: b.id }, data: { verifiedName: name, isVerified: true } });
+      const { flagBankForReview } = await import('./bankCheck');
+      await flagBankForReview(b.id);
+      return prisma.bankAccount.findUnique({ where: { id: b.id } });
+    }
     if (name) b = await prisma.bankAccount.update({ where: { id: b.id }, data: { verifiedName: name, isVerified: true } });
   }
   if (b.isVerified && ((env.raw.PAYSTACK_SECRET_KEY && !b.paystackSubaccount) || (env.raw.FLUTTERWAVE_SECRET_KEY && !b.flutterwaveSubaccount))) await ensureSubaccounts(b.id);
@@ -183,7 +188,7 @@ export async function readyForCard(bankAccountId: string) {
 /** Backfill: every primary payout account without a gateway subaccount (e.g. saved before Paystack went live). */
 export async function syncSubaccounts(limit = 50) {
   if (!env.raw.PAYSTACK_SECRET_KEY && !env.raw.FLUTTERWAVE_SECRET_KEY) return 0;
-  const todo = await prisma.bankAccount.findMany({ where: { isPrimary: true, ...(env.raw.PAYSTACK_SECRET_KEY ? { paystackSubaccount: null } : { flutterwaveSubaccount: null }) }, take: limit, select: { id: true } });
+  const todo = await prisma.bankAccount.findMany({ where: { isPrimary: true, OR: [{ nameReview: null }, { nameReview: 'APPROVED' }], ...(env.raw.PAYSTACK_SECRET_KEY ? { paystackSubaccount: null } : { flutterwaveSubaccount: null }) }, take: limit, select: { id: true } });
   let ok = 0;
   for (const t of todo) { const b = await readyForCard(t.id).catch(() => null); if (b?.paystackSubaccount || b?.flutterwaveSubaccount) ok++; }
   if (todo.length) console.log(`[subaccounts] ${ok}/${todo.length} payout accounts ready for card payments`);

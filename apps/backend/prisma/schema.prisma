@@ -124,6 +124,8 @@ model User {
   role         Role
   name         String
   avatarUrl    String?
+  // Set while a provider owes more cash commission than the limit (Admin -> Finance): hidden from search, no new requests.
+  requestsPausedAt DateTime?
   isActive     Boolean  @default(true)
   // Only meaningful when role = ADMIN. A super admin can create/manage other
   // admin accounts; a regular admin cannot - this is what "super admin panel"
@@ -979,6 +981,11 @@ model BankAccount {
   verifiedName          String?
   // Split-payment subaccounts: card payments settle the provider's share straight to this account
   paystackSubaccount    String?
+  // Bank name differs from the provider's names: PENDING until an admin approves (APPROVED) or declines (DECLINED). null = name matched.
+  nameReview            String?
+  nameReviewNote        String?
+  nameReviewedById      String?
+  nameReviewedAt        DateTime?
   flutterwaveSubaccount String?
 
   @@unique([userId, accountNumber])

@@ -12,9 +12,12 @@ const verifyBanner = () => { setTimeout(bankBanner, 0); return (state.user.verif
 /** Until a provider adds a bank account (confirmed by the bank), patients can only pay them in cash. */
 async function bankBanner() {
   const box = document.querySelector('[data-bankb]'); if (!box) return;
+  if (state.user.requestsPausedAt) box.insertAdjacentHTML('beforebegin', '<div class="banner err">⏸️ New requests are paused because you owe commission from cash jobs. Pay your balance to appear in search again.<button class="btn btn-sm btn-primary" data-go="/provider/earnings">Pay</button></div>');
   const b = await get('/provider/bank').catch(() => undefined);
   if (b === undefined) return;
   box.innerHTML = !b ? '<div class="banner warn">🏦 Add your bank account so patients can pay you by card. Your share goes straight into your account the moment they pay.<button class="btn btn-sm btn-primary" data-go="/provider/earnings">Add bank</button></div>'
+    : b.nameReview === 'PENDING' ? '<div class="banner info small">🔎 The name on your bank account is different from your name on N-Health. Our team will check it with you; patients can pay you in cash meanwhile.</div>'
+    : b.nameReview === 'DECLINED' ? '<div class="banner warn">🏦 Your bank account was not approved. Add an account in your own or your business\'s name so patients can pay you by card.<button class="btn btn-sm btn-primary" data-go="/provider/earnings">Change</button></div>'
     : !b.isVerified ? '<div class="banner warn">🏦 We could not confirm your bank account yet. Check it so patients can pay you by card.<button class="btn btn-sm btn-primary" data-go="/provider/earnings">Check</button></div>' : '';
 }
 const stat = (n, l) => `<div class="provider-stat"><div class="number">${n}</div><div class="label">${l}</div></div>`;
