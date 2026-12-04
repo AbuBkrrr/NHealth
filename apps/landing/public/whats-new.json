@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.04",
+    "date": "2026-12-04",
+    "title": "Card payments go straight to providers",
+    "items": [
+      "⚡ Providers: add your bank account once and your share of every card payment goes straight into it when the patient pays. N-Health only keeps its agreed commission.",
+      "🏦 Bank accounts are now always checked with the bank, and must be in the provider's own or business name.",
+      "💚 Card donations to our partner NGO now go straight into its confirmed bank account."
+    ]
+  },
+  {
     "version": "2026.12.03",
     "date": "2026-12-03",
     "title": "Give to general health care, treatment requests and smoother payments",

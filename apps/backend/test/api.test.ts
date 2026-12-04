@@ -1,6 +1,9 @@
 import crypto from 'crypto';
 import request from 'supertest';
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
+// No real bank calls in tests: the bank "confirms" the NGO's account, and the card split is "created".
+vi.mock('../src/services/transfers', async (orig) => ({ ...(await orig<any>()), resolveAccount: vi.fn(async () => 'CARE FOUNDATION') }));
+vi.mock('../src/services/splits', async (orig) => ({ ...(await orig<any>()), createSubaccounts: vi.fn(async () => ({ paystackSubaccount: 'ACCT_ngo_auto' })) }));
 import { createApp } from '../src/app';
 import { prisma } from '../src/config/prisma';
 import { getOrCreateLedger, purchaseCredits } from '../src/services/creditsService';
@@ -733,7 +736,7 @@ describe('no licence needed: rewards-only coins, direct payments, NGO donations,
 
     // With the partner NGO switched on, donations go into the NGO's account and N-Health staff confirm transfers.
     const { saveDonationPartner } = await import('../src/services/settings');
-    await saveDonationPartner({ enabled: true, name: 'Care Foundation', regNumber: 'IT-12345', bankName: 'Access Bank', accountNumber: '0099887766', accountName: 'Care Foundation', paystackSubaccount: 'ACCT_ngo' }, admin.id);
+    await saveDonationPartner({ enabled: true, name: 'Care Foundation', regNumber: 'IT-12345', bankName: 'Access Bank', bankCode: '044', accountNumber: '0099887766', accountName: 'Care Foundation', paystackSubaccount: 'ACCT_ngo' }, admin.id);
     try {
       const d2 = await request(app).post(`/api/donations/campaigns/${c.id}/donate`).set(auth(donor.token)).send({ amount: 2000 });
       expect(d2.body).toMatchObject({ receiver: { kind: 'NGO', name: 'Care Foundation', regNumber: 'IT-12345' }, card: true, bank: { accountNumber: '0099887766' } });
@@ -790,7 +793,7 @@ describe('health quests and coin donations (Muslim Pro-style rewards)', () => {
     // Donating coins needs the partner NGO; N-Health owes the NGO their value
     expect((await request(app).post('/api/coins/donate').set(auth(pat.token)).send({ coins: 3 })).status).toBe(400);
     const { saveDonationPartner } = await import('../src/services/settings');
-    await saveDonationPartner({ enabled: true, name: 'Care Foundation', accountNumber: '0099887766' }, admin.id);
+    await saveDonationPartner({ enabled: true, name: 'Care Foundation', bankCode: '044', accountNumber: '0099887766' }, admin.id);
     try {
       expect((await request(app).post('/api/coins/donate').set(auth(pat.token)).send({ coins: 3 })).status).toBe(201);
       expect((await request(app).post('/api/coins/donate').set(auth(pat.token)).send({ coins: 500 })).status).toBe(400);
@@ -1415,7 +1418,7 @@ describe('general health care fund and treatment requests (offers + anonymous pe
     const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
     const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
     const { saveDonationPartner } = await import('../src/services/settings');
-    await saveDonationPartner({ enabled: true, name: 'Care Foundation', regNumber: 'IT-777', bankName: 'Access Bank', accountNumber: '0099887766', accountName: 'Care Foundation', paystackSubaccount: 'ACCT_ngo' }, admin.id);
+    await saveDonationPartner({ enabled: true, name: 'Care Foundation', regNumber: 'IT-777', bankName: 'Access Bank', bankCode: '044', accountNumber: '0099887766', accountName: 'Care Foundation', paystackSubaccount: 'ACCT_ngo' }, admin.id);
     try {
       const org = await register('PATIENT');
       const donor = await register('PATIENT');
@@ -1510,7 +1513,7 @@ describe('one donation, one record', () => {
     const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
     const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
     const { saveDonationPartner } = await import('../src/services/settings');
-    await saveDonationPartner({ enabled: true, name: 'Care Foundation', regNumber: 'IT-1', bankName: 'Access Bank', accountNumber: '0099887766', accountName: 'Care Foundation', paystackSubaccount: 'ACCT_ngo' }, admin.id);
+    await saveDonationPartner({ enabled: true, name: 'Care Foundation', regNumber: 'IT-1', bankName: 'Access Bank', bankCode: '044', accountNumber: '0099887766', accountName: 'Care Foundation', paystackSubaccount: 'ACCT_ngo' }, admin.id);
     try {
       const donor = await register('PATIENT');
       const gf = (await request(app).get('/api/donations/general').set(auth(donor.token))).body;
@@ -1550,5 +1553,24 @@ describe('support reaches staff', () => {
     await request(app).post(`/api/support/tickets/${old.body.id}/messages`).set(auth(u.token)).send({ message: 'Any update?' }).expect(201);
     const list = (await request(app).get('/api/admin-ops/tickets?status=open').set(auth(adminTok))).body;
     expect(list[0].id).toBe(old.body.id);
+  });
+});
+
+describe('bank accounts are always checked with the bank', () => {
+  it('refuses a provider account in someone else\'s name, and an NGO account not in the NGO\'s name', async () => {
+    const doc = await register('DOCTOR');
+    const r = await request(app).post('/api/earnings/bank').set(auth(doc.token)).send({ bankCode: '044', accountNumber: '0099887766', bankName: 'Access Bank' });
+    expect(r.status).toBe(400);
+    expect(r.body.message || r.body.error).toMatch(/CARE FOUNDATION/);
+    expect(await prisma.bankAccount.count({ where: { userId: doc.user.id } })).toBe(0);
+    // The older endpoint runs the same check.
+    expect((await request(app).post('/api/provider/bank').set(auth(doc.token)).send({ bankCode: '044', accountNumber: '0099887766', bankName: 'Access Bank', accountName: 'Me' })).status).toBe(400);
+
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const { saveDonationPartner } = await import('../src/services/settings');
+    await expect(saveDonationPartner({ enabled: true, name: 'Hope Trust', bankCode: '058', accountNumber: '0123498765' }, admin.id)).rejects.toThrow(/doesn't match/);
+    const ok = await saveDonationPartner({ enabled: false, name: 'Care Foundation', bankCode: '058', accountNumber: '0123498765', paystackSubaccount: '' }, admin.id);
+    expect(ok).toMatchObject({ verified: true, accountName: 'CARE FOUNDATION', paystackSubaccount: 'ACCT_ngo_auto' });
+    await saveDonationPartner({ enabled: false, name: 'Care Foundation', bankCode: '044', accountNumber: '0099887766', paystackSubaccount: 'ACCT_ngo' }, admin.id);
   });
 });

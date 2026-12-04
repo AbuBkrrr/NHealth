@@ -9,6 +9,7 @@ import { listBanks, resolveAccount, paystackRecipient, gatewayReady } from '../.
 import { initialize, enabledGateways, Gateway } from '../../services/gateways';
 import { uid, str, num } from './util';
 import { ensureSubaccounts } from '../../services/splits';
+import { nameMatches, knownNames, mismatchError } from '../../services/bankCheck';
 
 /** Next scheduled payout time (ISO) for display. */
 function nextPayout(fin: Awaited<ReturnType<typeof getFinance>>) {
@@ -69,6 +70,8 @@ export async function setPayoutBank(req: Request, res: Response) {
   let verifiedName: string | undefined; let recipientCode: string | undefined;
   if (g) {
     verifiedName = await resolveAccount(g as any, accountNumber, bankCode);
+    // Only accounts in the provider's own (or their business's) name: money can't be sent to someone else's account.
+    if (!nameMatches(verifiedName, await knownNames(me))) throw mismatchError(verifiedName);
     if (g === 'paystack') recipientCode = await paystackRecipient(verifiedName, accountNumber, bankCode).catch(() => undefined);
   } else if (!str(req.body.accountName, 120)) {
     // No bank-verification gateway configured: save as unverified (finance checks the name before a manual payout).
@@ -83,9 +86,12 @@ export async function setPayoutBank(req: Request, res: Response) {
   });
   // Bank changed -> old subaccounts point at the old account; recreate them for split settlements.
   await prisma.bankAccount.update({ where: { id: acct.id }, data: { paystackSubaccount: null, flutterwaveSubaccount: null } });
-  if (acct.isVerified) await ensureSubaccounts(acct.id);
+  const splitError = acct.isVerified ? await ensureSubaccounts(acct.id) : null;
   const fresh = await prisma.bankAccount.findUnique({ where: { id: acct.id } });
-  res.json({ bankName: acct.bankName, accountNumber: acct.accountNumber, accountName: acct.accountName, verified: acct.isVerified, directSettlement: !!(fresh?.paystackSubaccount || fresh?.flutterwaveSubaccount) });
+  const directSettlement = !!(fresh?.paystackSubaccount || fresh?.flutterwaveSubaccount);
+  if (acct.isVerified && !directSettlement && splitError) console.warn(`[bank] split setup for ${me} failed: ${splitError} (retried hourly)`);
+  res.json({ bankName: acct.bankName, accountNumber: acct.accountNumber, accountName: acct.accountName, verified: acct.isVerified, directSettlement,
+    note: directSettlement ? 'Card payments now go straight into this account.' : acct.isVerified ? 'We are connecting this account for card payments. This usually finishes within the hour.' : 'Saved. We will confirm it with your bank before any card payment goes to it.' });
 }
 
 /** POST /api/earnings/cash-out - instant payout of the available balance (once per 24h). */

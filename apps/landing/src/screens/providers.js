@@ -7,8 +7,16 @@ import { go } from '../lib/router.js';
 import { createMap } from '../lib/map.js';
 import { t } from '../lib/i18n.js';
 
-const verifyBanner = () => (state.user.verificationStatus !== 'VERIFIED'
-  ? `<div class="banner warn">⚕️ Your account is under review. Upload your ID, proof of address and health licence so we can verify you; you can set up your profile meanwhile.<button class="btn btn-sm btn-primary" data-go="/kyc">Documents</button></div>` : '');
+const verifyBanner = () => { setTimeout(bankBanner, 0); return (state.user.verificationStatus !== 'VERIFIED'
+  ? `<div class="banner warn">⚕️ Your account is under review. Upload your ID, proof of address and health licence so we can verify you; you can set up your profile meanwhile.<button class="btn btn-sm btn-primary" data-go="/kyc">Documents</button></div>` : '') + '<div data-bankb></div>'; };
+/** Until a provider adds a bank account (confirmed by the bank), patients can only pay them in cash. */
+async function bankBanner() {
+  const box = document.querySelector('[data-bankb]'); if (!box) return;
+  const b = await get('/provider/bank').catch(() => undefined);
+  if (b === undefined) return;
+  box.innerHTML = !b ? '<div class="banner warn">🏦 Add your bank account so patients can pay you by card. Your share goes straight into your account the moment they pay.<button class="btn btn-sm btn-primary" data-go="/provider/earnings">Add bank</button></div>'
+    : !b.isVerified ? '<div class="banner warn">🏦 We could not confirm your bank account yet. Check it so patients can pay you by card.<button class="btn btn-sm btn-primary" data-go="/provider/earnings">Check</button></div>' : '';
+}
 const stat = (n, l) => `<div class="provider-stat"><div class="number">${n}</div><div class="label">${l}</div></div>`;
 const welcome = (sub) => `<div class="welcome-text">${t('Hello')}, 👋 ${esc(state.user.name.split(' ')[0])}</div><div class="welcome-sub">${sub}</div>`;
 

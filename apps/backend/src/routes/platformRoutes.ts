@@ -272,6 +272,7 @@ r.get('/admin-ops/quests', ...A, h(quest.getSettings));
 r.put('/admin-ops/quests', ...A, requireSuperAdmin, h(quest.putSettings));
 // Donation partner NGO (receives donations directly) and transfers waiting for confirmation
 r.get('/admin-ops/donation-partner', ...A, h(don.getPartner));
+r.get('/admin-ops/banks', ...A, h(fin.payoutBanks));
 r.get('/admin-ops/insurance-broker', ...A, h(don.getBroker));
 r.put('/admin-ops/insurance-broker', ...A, requireSuperAdmin, h(don.putBroker));
 r.put('/admin-ops/donation-partner', ...A, requireSuperAdmin, h(don.putPartner));

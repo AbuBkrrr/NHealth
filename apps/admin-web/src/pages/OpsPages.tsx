@@ -320,19 +320,22 @@ export function CampaignsPage() {
 function DonationPartnerCard() {
   const [p, setP] = useState<any>(null);
   const [msg, setMsg] = useState('');
-  useEffect(() => { api.get('/admin-ops/donation-partner').then((r) => setP(r.data)).catch((e) => setMsg(getErrorMessage(e))); }, []);
+  const [banks, setBanks] = useState<{ code: string; name: string }[]>([]);
+  useEffect(() => { api.get('/admin-ops/donation-partner').then((r) => setP(r.data)).catch((e) => setMsg(getErrorMessage(e))); api.get('/admin-ops/banks').then((r) => setBanks(r.data || [])).catch(() => null); }, []);
   if (!p) return msg ? <div className="error-text">{msg}</div> : null;
   const f = (k: string, label: string, ph = '') => <label className="field" key={k}>{label}<input value={p[k] || ''} placeholder={ph} onChange={(e) => setP({ ...p, [k]: e.target.value })} /></label>;
-  const save = async () => { setMsg('Saving…'); try { setP((await api.put('/admin-ops/donation-partner', p)).data); setMsg('Saved ✓'); } catch (e) { setMsg(getErrorMessage(e)); } };
+  const save = async () => { setMsg('Checking the account with the bank…'); try { const r = (await api.put('/admin-ops/donation-partner', p)).data; setP(r); setMsg(r.verified ? `Saved ✓ The bank confirmed "${r.accountName}"${r.paystackSubaccount || r.flutterwaveSubaccount ? ' and card donations now go straight to it' : ''}.` : 'Saved ✓'); } catch (e) { setMsg(getErrorMessage(e)); } };
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Donation partner (registered NGO)</h3>
-      <p className="page-subtitle">When switched on, every money donation goes straight into this NGO's account: by card through its Paystack/Flutterwave subaccount (create one for the NGO's bank account in your Paystack or Flutterwave dashboard), or by bank transfer, which you confirm below from the NGO's statement.</p>
+      <p className="page-subtitle">When switched on, every money donation goes straight into this NGO's account: by card (the split to its account is set up automatically when you save) or by bank transfer, which you confirm below from the NGO's statement. The bank must confirm the account is in the NGO's name.</p>
       <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={!!p.enabled} onChange={(e) => setP({ ...p, enabled: e.target.checked })} style={{ width: 'auto' }} /> Send all donations to this NGO</label>
       <div className="mk-form">
         {f('name', 'NGO name')}{f('regNumber', 'CAC registration (IT) number', 'IT-123456')}{f('email', 'Contact email')}{f('website', 'Website')}
-        {f('bankName', 'Bank')}{f('accountNumber', 'Account number')}{f('accountName', 'Account name')}
-        {f('paystackSubaccount', 'Paystack subaccount code', 'ACCT_xxxxxxxx')}{f('flutterwaveSubaccount', 'Flutterwave subaccount ID', 'RS_xxxxxxxx')}
+        {banks.length ? <label className="field">Bank<select value={p.bankCode || ''} onChange={(e) => setP({ ...p, bankCode: e.target.value, bankName: banks.find((b) => b.code === e.target.value)?.name || '' })}><option value="">Choose…</option>{banks.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></label> : f('bankName', 'Bank')}
+        {f('accountNumber', 'Account number')}
+        <label className="field">Account name (from the bank){' '}<input value={p.accountName || ''} readOnly={banks.length > 0} onChange={(e) => setP({ ...p, accountName: e.target.value })} />{p.verified ? <small>✅ Confirmed by the bank</small> : null}</label>
+        <label className="field">Card split{' '}<input readOnly value={p.paystackSubaccount || p.flutterwaveSubaccount ? `⚡ Connected (${[p.paystackSubaccount, p.flutterwaveSubaccount].filter(Boolean).join(', ')})` : 'Not connected yet'} /></label>
       </div>
       <div className="row-actions"><button onClick={save}>Save</button> <span>{msg}</span></div>
     </div>
