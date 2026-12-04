@@ -23,17 +23,24 @@ const PURPOSE = { APPOINTMENT: 'appointment', PHARMACY_ORDER: 'pharmacy', LAB_TE
 export function depositModal({ payableType, payableId, deposit, title }) {
   return new Promise((resolve) => {
     const mins = Math.max(1, Math.round((new Date(deposit.dueAt) - Date.now()) / 60000));
+    const pol = deposit.policy || { freeCancelHours: 12, lateCancelFeePercent: 50 };
     modal(`<div class="modal-title">🔒 Secure your booking</div>
       <p class="muted small">${esc(title || 'Your booking')}</p>
       <div class="card mt8" style="padding:12px"><div style="font-size:22px;font-weight:700">${money(deposit.amount)}</div>
         <div class="small muted">Deposit to pay now. You pay the rest after the service (card or cash).</div></div>
-      <p class="small muted mt8">The provider is told once it's paid. Not paid within ${mins} min: the booking is cancelled.
-        If the provider declines or cancels, or you cancel before they confirm, you get it back in full.</p>
+      <div class="small mt8" style="text-align:left"><b>Cancellation policy</b><ul style="margin:4px 0 0 18px;padding:0">
+        <li>Not paid within ${mins} min: the booking is cancelled.</li>
+        <li>Provider declines or cancels: the whole deposit is refunded to your card.</li>
+        <li>You cancel before the provider confirms, or ${pol.freeCancelHours}+ hours before the service: the deposit is refunded except N-Health's booking fee.</li>
+        <li>You cancel later, or don't show up: N-Health's booking fee and ${pol.lateCancelFeePercent}% of the provider's part are kept, the rest is refunded to your card.</li>
+        <li>Refunds always go back to your card. You can dispute a no-show report.</li></ul></div>
+      <label class="check mt8"><input type="checkbox" id="dagree"> <span>I agree to the cancellation policy</span></label>
       <button class="btn btn-primary btn-block mt12" id="dpay">💳 Pay deposit</button>
       <button class="btn btn-outline btn-block mt8" data-later>Later</button>`, (box, close) => {
       box.querySelector('[data-later]').onclick = () => { close(); resolve(false); };
       $('#dpay', box).onclick = (e) => busy(e.target, async () => {
-        const r = await post('/booking-deposit', { payableType, payableId, returnUrl: webOrigin() + '/' });
+        if (!$('#dagree', box).checked) throw new Error('Please accept the cancellation policy');
+        const r = await post('/booking-deposit', { payableType, payableId, agree: true, returnUrl: webOrigin() + '/' });
         sessionStorage.setItem('nh_paid', r.internalRef);
         close(); resolve(true);
         if (r.checkoutUrl) location.href = r.checkoutUrl; else throw new Error('Checkout unavailable');

@@ -1687,9 +1687,13 @@ describe('cash jobs the provider never records', () => {
 describe('booking deposit (50% when booking, the rest after the service)', () => {
   it('holds the booking until the deposit is paid, splits it, takes it off the balance and the cash commission, refunds when the doctor declines, cancels unpaid bookings', async () => {
     const { expireDeposits } = await import('../src/services/deposits');
+    const { getFinance } = await import('../src/services/settings');
+    const prevLimit = (await getFinance()).cashDebtLimit;
     const gw = await import('../src/services/gateways');
     const doc = await register('DOCTOR', { specialty: 'GP', licenseNumber: 'MDCN-DP' + uniq(), consultationFee: 10000 });
     const pat = await register('PATIENT');
+    // Refunded deposits and cancellation fees go on the doctor's balance; keep them under the debt limit for this test.
+    await saveFinance({ cashDebtLimit: 10_000_000 }, doc.user.id);
     await prisma.bankAccount.create({ data: { userId: doc.user.id, bankCode: '058', bankName: 'GTBank', accountNumber: '02' + String(Date.now()).slice(-8), accountName: 'Dr D', isPrimary: true, isVerified: true, paystackSubaccount: 'ACCT_d' + uniq() } });
     await request(app).put('/api/availability/me').set(auth(doc.token)).send({ timezone: 'Africa/Lagos', rules: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dayOfWeek: d, startTime: '08:00', endTime: '18:00', slotMinutes: 30 })) });
     const dprof = await prisma.doctorProfile.findUniqueOrThrow({ where: { userId: doc.user.id } });
@@ -1706,11 +1710,14 @@ describe('booking deposit (50% when booking, the rest after the service)', () =>
 
     // Pay it: N-Health's commission + booking fee first, the rest straight to the doctor's bank.
     const start = await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt.id });
-    expect(start.status).toBe(200);
-    expect(start.body).toMatchObject({ amount: full.total / 2, balanceAfter: full.total / 2 });
+    expect(start.status).toBe(400); // must accept the cancellation policy
+    const start2 = await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt.id, agree: true });
+    expect(start2.status).toBe(200);
+    const startBody = start2.body;
+    expect(startBody).toMatchObject({ amount: full.total / 2, balanceAfter: full.total / 2 });
     const split = (gw.initialize as any).mock.calls.at(-1)[1].split.paystack[0];
     expect(split.amount).toBeCloseTo(full.total / 2 - full.platformAmount, 2);
-    const wb = JSON.stringify({ event: 'charge.success', data: { status: 'success', reference: start.body.internalRef, amount: (full.total / 2) * 100, currency: 'NGN', id: 991 } });
+    const wb = JSON.stringify({ event: 'charge.success', data: { status: 'success', reference: startBody.internalRef, amount: (full.total / 2) * 100, currency: 'NGN', id: 991 } });
     const sig = crypto.createHmac('sha512', 'sk_test_dummy').update(wb).digest('hex');
     expect((await request(app).post('/api/webhooks/paystack').set('Content-Type', 'application/json').set('x-paystack-signature', sig).send(wb)).status).toBe(200);
     expect((await request(app).get(`/api/booking-deposit?payableType=APPOINTMENT&payableId=${appt.id}`).set(auth(pat.token))).body.status).toBe('PAID');
@@ -1731,18 +1738,76 @@ describe('booking deposit (50% when booking, the rest after the service)', () =>
 
     // Doctor declines after a paid deposit: refunded in full, the doctor's part taken back from their balance.
     const appt2 = await book(1);
-    const s2 = (await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt2.id })).body;
+    const s2 = (await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: appt2.id, agree: true })).body;
     const wb2 = JSON.stringify({ event: 'charge.success', data: { status: 'success', reference: s2.internalRef, amount: s2.amount * 100, currency: 'NGN', id: 992 } });
     await request(app).post('/api/webhooks/paystack').set('Content-Type', 'application/json').set('x-paystack-signature', crypto.createHmac('sha512', 'sk_test_dummy').update(wb2).digest('hex')).send(wb2).expect(200);
     await request(app).post(`/api/doctor/appointments/${appt2.id}/respond`).set(auth(doc.token)).send({ action: 'CANCEL', notes: 'Away' }).expect(200);
     expect(gw.refund).toHaveBeenCalledWith('paystack', '992', s2.amount);
     expect((await prisma.bookingDeposit.findFirstOrThrow({ where: { payableId: appt2.id } })).status).toBe('REFUNDED');
-    expect((await balanceOf(doc.user.id)).balance).toBeCloseTo(-split.amount, 2);
+    // Their deposit share is taken back and N-Health's booking fee is charged to them (N-Health is paid on every booking).
+    expect((await balanceOf(doc.user.id)).balance).toBeCloseTo(-(split.amount + full.platformAmount), 2);
+
+    // Paid deposits for the next cases.
+    const paidBooking = async (i: number, gid: number) => {
+      const a = await book(i);
+      const sp = (await request(app).post('/api/booking-deposit').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: a.id, agree: true })).body;
+      const b = JSON.stringify({ event: 'charge.success', data: { status: 'success', reference: sp.internalRef, amount: sp.amount * 100, currency: 'NGN', id: gid } });
+      await request(app).post('/api/webhooks/paystack').set('Content-Type', 'application/json').set('x-paystack-signature', crypto.createHmac('sha512', 'sk_test_dummy').update(b).digest('hex')).send(b).expect(200);
+      await request(app).post(`/api/doctor/appointments/${a.id}/respond`).set(auth(doc.token)).send({ action: 'CONFIRM' }).expect(200);
+      return { a, amount: sp.amount as number };
+    };
+    const dep = (id: string) => prisma.bookingDeposit.findFirstOrThrow({ where: { payableId: id } });
+
+    // Patient cancels late (under 12h before the visit, after the doctor confirmed): N-Health's fee + half the doctor's part kept.
+    const late = await paidBooking(3, 993);
+    await prisma.appointment.update({ where: { id: late.a.id }, data: { scheduledAt: new Date(Date.now() + 2 * 3600_000) } });
+    await request(app).post(`/api/patient/appointments/${late.a.id}/cancel`).set(auth(pat.token)).send({}).expect(200);
+    expect(await dep(late.a.id)).toMatchObject({ status: 'PART_REFUNDED' });
+    expect(Number((await dep(late.a.id)).feeKept)).toBeCloseTo(late.amount - split.amount / 2, 2);
+    expect(gw.refund).toHaveBeenCalledWith('paystack', '993', split.amount / 2);
+
+    // Patient cancels early (days before): the doctor's part comes back in full, N-Health's booking fee is kept.
+    const early = await paidBooking(4, 994);
+    await request(app).post(`/api/patient/appointments/${early.a.id}/cancel`).set(auth(pat.token)).send({}).expect(200);
+    expect((await dep(early.a.id)).status).toBe('PART_REFUNDED');
+    expect(gw.refund).toHaveBeenCalledWith('paystack', '994', split.amount);
+
+    // No-show: only after the booked time; the patient disputes, an admin decides.
+    const ns = await paidBooking(5, 995);
+    expect((await request(app).post('/api/booking-deposit/no-show').set(auth(doc.token)).send({ payableType: 'APPOINTMENT', payableId: ns.a.id })).status).toBe(409);
+    await prisma.appointment.update({ where: { id: ns.a.id }, data: { scheduledAt: new Date(Date.now() - 3600_000) } });
+    await request(app).post('/api/booking-deposit/no-show').set(auth(doc.token)).send({ payableType: 'APPOINTMENT', payableId: ns.a.id }).expect(200);
+    await request(app).post('/api/booking-deposit/dispute').set(auth(pat.token)).send({ payableType: 'APPOINTMENT', payableId: ns.a.id, note: 'I was there' }).expect(200);
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const { signToken } = await import('../src/utils/jwt');
+    const adminTok = signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const open = (await request(app).get('/api/admin-ops/no-shows').set(auth(adminTok))).body;
+    const row = open.find((x: any) => x.payableId === ns.a.id);
+    expect(row).toMatchObject({ note: 'I was there', provider: { id: doc.user.id } });
+    await request(app).post(`/api/admin-ops/no-shows/${row.id}`).set(auth(adminTok)).send({ fee: true }).expect(200);
+    expect(await dep(ns.a.id)).toMatchObject({ status: 'PART_REFUNDED', disputeStatus: 'FEE' });
+
+    // Undisputed no-show: charged automatically after 48h.
+    const { runNoShows } = await import('../src/services/deposits');
+    const ns2 = await paidBooking(6, 996);
+    await prisma.appointment.update({ where: { id: ns2.a.id }, data: { scheduledAt: new Date(Date.now() - 3600_000) } });
+    await request(app).post('/api/booking-deposit/no-show').set(auth(doc.token)).send({ payableType: 'APPOINTMENT', payableId: ns2.a.id }).expect(200);
+    await prisma.bookingDeposit.updateMany({ where: { payableId: ns2.a.id }, data: { noShowAt: new Date(Date.now() - 49 * 3600_000) } });
+    expect(await runNoShows()).toBeGreaterThanOrEqual(1);
+    expect((await dep(ns2.a.id)).status).toBe('PART_REFUNDED');
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id: ns2.a.id } })).status).toBe('CANCELLED');
+
+    // Doctor cancels a paid booking: full refund plus goodwill coins (never coins instead of the refund).
+    const dc = await paidBooking(7, 997);
+    await request(app).post(`/api/doctor/appointments/${dc.a.id}/respond`).set(auth(doc.token)).send({ action: 'CANCEL' }).expect(200);
+    expect((await dep(dc.a.id)).status).toBe('REFUNDED');
+    expect(gw.refund).toHaveBeenCalledWith('paystack', '997', dc.amount);
 
     // Unpaid in time: the booking is cancelled and the slot freed.
-    const appt3 = await book(2);
+    const appt3 = await book(8);
     await prisma.bookingDeposit.updateMany({ where: { payableId: appt3.id }, data: { dueAt: new Date(Date.now() - 60_000) } });
     expect(await expireDeposits()).toBeGreaterThanOrEqual(1);
     expect((await prisma.appointment.findUniqueOrThrow({ where: { id: appt3.id } })).status).toBe('CANCELLED');
+    await saveFinance({ cashDebtLimit: prevLimit }, doc.user.id);
   });
 });

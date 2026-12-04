@@ -6,6 +6,7 @@ import { getFinance } from './settings';
 import { planFor, Payable, readyForCard, SplitPlan } from './splits';
 import { enabledGateways, initialize, refund, Gateway } from './gateways';
 import { notify } from './notify';
+import { grantRewardCoins } from './coins';
 
 /**
  * Booking deposits: when a patient books an appointment, orders from a pharmacy, books a lab test or has a
@@ -16,8 +17,8 @@ import { notify } from './notify';
  *    straight to the provider's bank. N-Health never holds the provider's money.
  *  - The provider can't confirm, start or complete until it is paid. Unpaid after the window: booking cancelled.
  *  - The balance is paid after the service, by card (split) or cash. Cash commission accounts for the deposit.
- *  - Provider declines/cancels, or the patient cancels before the provider confirms: deposit refunded.
- *    Patient cancels after the provider confirmed: the deposit is kept (cancellation fee).
+ *  - Cancellations and no-shows follow the policy the patient accepts before paying (see closeDeposit):
+ *    refunds always go back to the card, never to coins.
  *  - Providers who can't take card payments yet (no verified bank): deposit waived, they are nudged to add one.
  *  - Emergencies are never asked for a deposit: dispatch never waits on payment.
  */
@@ -100,6 +101,7 @@ export async function startDepositPayment(userId: string, body: any) {
   if (!d || d.payerId !== userId) throw ApiError.notFound('No deposit is due for this booking');
   if (d.status !== 'PENDING') throw ApiError.conflict(d.status === 'PAID' ? 'The deposit is already paid' : 'This deposit can no longer be paid');
   if (d.dueAt < new Date()) throw ApiError.conflict('The time to pay the deposit has passed - please book again');
+  if (body?.agree !== true) throw ApiError.badRequest('Please accept the cancellation policy first');
   const live = liveGateways();
   const gateway = (live.includes(body?.gateway) ? body.gateway : live[0]) as Gateway;
   if (!gateway) throw ApiError.badRequest('Card payments are not configured yet');
@@ -117,7 +119,7 @@ export async function startDepositPayment(userId: string, body: any) {
   const internalRef = 'DP-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const returnUrl = (typeof body?.returnUrl === 'string' && /^https?:\/\//.test(body.returnUrl) ? body.returnUrl : env.appUrl + '/') + '?paid=' + internalRef;
   const shares = sp.shares.map((s) => ({ userId: s.userId, amount: s.amount }));
-  await prisma.bookingDeposit.update({ where: { id: d.id }, data: { internalRef, gateway, platformPart: sp.platformPart, providerPart: sp.providerPart, plan: { shares } as any } });
+  await prisma.bookingDeposit.update({ where: { id: d.id }, data: { agreedAt: new Date(), internalRef, gateway, platformPart: sp.platformPart, providerPart: sp.providerPart, plan: { shares } as any } });
   await prisma.paymentGatewayLog.create({ data: {
     userId, gateway, internalRef, gatewayRef: 'pending', amount, currency: 'NGN', status: 'pending', purpose: 'booking_deposit',
     requestPayload: { depositId: d.id, payableType: type, payableId: id, shares, platformPart: sp.platformPart } as any,
@@ -143,33 +145,174 @@ export async function settleDeposit(depositId: string, gatewayRef: string) {
 }
 
 /**
- * The booking was cancelled. by = who cancelled. Patient cancelling after the provider confirmed keeps the
- * deposit with the provider and N-Health (cancellation fee); every other case refunds it in full.
+ * Cancellation policy (shown to the patient and accepted before they pay the deposit).
+ * N-Health's fee (its commission + booking fee part of the deposit, `platformPart`) is earned on every booking
+ * that was started, whoever cancels:
+ *  - Patient cancels (any time) or doesn't show up: N-Health's fee is not refunded. Of the provider's part:
+ *    cancelled before the provider confirms or `freeCancelHours`+ before the service -> refunded in full;
+ *    later, or a no-show -> `lateCancelFeePercent` of it is kept for the provider, the rest refunded.
+ *  - Provider declines or cancels (or reports a no-show N-Health finds false): the patient gets the whole deposit
+ *    back, plus goodwill coins, and N-Health's fee is charged to the provider's balance instead.
+ *  - N-Health cancels (e.g. a deposit paid after the booking expired): full refund, no fee.
+ * Refunds always go back to the card the patient paid with (never to coins). Whatever is refunded from the
+ * provider's part, which already reached their bank, is deducted from their balance and so from their next payout.
  */
+export const GOODWILL_COINS = 20;
+export const NO_SHOW_DISPUTE_HOURS = 48;
+
+export async function cancelPolicy() {
+  const fin = await getFinance();
+  return { freeCancelHours: fin.freeCancelHours, lateCancelFeePercent: fin.lateCancelFeePercent };
+}
+
+/** When the service is due (null when the booking has no set time, e.g. pharmacy orders). */
+async function serviceAt(type: string, id: string): Promise<Date | null> {
+  if (type === 'APPOINTMENT') return (await prisma.appointment.findUnique({ where: { id }, select: { scheduledAt: true } }))?.scheduledAt ?? null;
+  if (type === 'LAB_TEST') return (await prisma.labTest.findUnique({ where: { id }, select: { scheduledAt: true } }))?.scheduledAt ?? null;
+  if (type === 'NURSE_REQUEST') return (await prisma.nurseRequest.findUnique({ where: { id }, select: { scheduledAt: true } }))?.scheduledAt ?? null;
+  return null;
+}
+
+type Dep = NonNullable<Awaited<ReturnType<typeof depositFor>>>;
+
+/**
+ * Refunds `refundAmt` to the card. `fromProvider` of it is taken back from the provider's balance (their part already
+ * reached their bank); `providerFee` charges N-Health's fee to the provider when they caused the cancellation.
+ */
+async function settleCancelled(d: Dep, o: { refund: number; fromProvider: number; providerFee?: number }, reason: string, patientMsg: string) {
+  const amount = Number(d.amount);
+  const refundAmt = r2(Math.min(amount, Math.max(0, o.refund)));
+  const kept = r2(amount - refundAmt);
+  const status = refundAmt <= 0 ? 'KEPT' : kept > 0 ? 'PART_REFUNDED' : 'REFUNDED';
+  const claimed = await prisma.bookingDeposit.updateMany({ where: { id: d.id, status: 'PAID' }, data: { status, closedAt: new Date(), note: reason, refundedAmount: refundAmt, feeKept: kept } });
+  if (!claimed.count) return d;
+  if (refundAmt > 0) {
+    try {
+      if (d.gateway && d.gatewayRef) await refund(d.gateway as Gateway, d.gatewayRef, refundAmt);
+    } catch (e: any) {
+      console.error('[deposit] refund failed', d.id, e?.message);
+      await prisma.bookingDeposit.update({ where: { id: d.id }, data: { status: 'REFUND_DUE', note: `${reason} - refund failed: ${String(e?.message || e).slice(0, 200)}` } });
+      const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
+      for (const a of admins) await notify(a.id, 'payment', 'Deposit refund failed', `A ${refundAmt.toLocaleString()} deposit refund (${d.internalRef}) failed. Refund it in the gateway dashboard.`);
+    }
+  }
+  const { clawbackDeposit, chargeCancelFee } = await import('./earnings');
+  const providerPart = Number(d.providerPart);
+  const back = r2(Math.min(providerPart, Math.max(0, o.fromProvider)));
+  if (back > 0 && providerPart > 0) {
+    const shares: { userId: string; amount: number }[] = ((d.plan as any)?.shares || []).map((s: any) => ({ userId: s.userId, amount: r2((s.amount * back) / providerPart) }));
+    await clawbackDeposit(d.payableType, d.payableId, shares, reason);
+  }
+  if ((o.providerFee || 0) > 0 && d.providerUserId) await chargeCancelFee(d.payableType, d.payableId, d.providerUserId, r2(o.providerFee!), reason);
+  await notify(d.payerId, 'payment', refundAmt > 0 ? 'Deposit refunded 💸' : 'Deposit kept', patientMsg, { email: true, data: { payableType: d.payableType, payableId: d.payableId } });
+  return prisma.bookingDeposit.findUnique({ where: { id: d.id } });
+}
+
+/** Patient-side cancellation or no-show: N-Health's fee is kept; `pct` % of the provider's part is kept for them. */
+function patientSide(d: Dep, pct: number) {
+  const providerPart = Number(d.providerPart);
+  const refundAmt = r2(providerPart * (1 - pct / 100));
+  return { refund: refundAmt, fromProvider: refundAmt, kept: r2(Number(d.amount) - refundAmt) };
+}
+
+/** Provider-side cancellation: full refund, N-Health's fee charged to the provider. */
+const providerSide = (d: Dep) => ({ refund: Number(d.amount), fromProvider: Number(d.providerPart), providerFee: Number(d.platformPart) });
+
+/** The booking was cancelled. by = who cancelled; providerConfirmed = the provider had accepted it. */
 export async function closeDeposit(type: string, id: string, by: 'PATIENT' | 'PROVIDER' | 'SYSTEM', reason: string, providerConfirmed = false) {
   const d = await depositFor(type, id);
   if (!d) return null;
   if (d.status === 'PENDING') return prisma.bookingDeposit.update({ where: { id: d.id }, data: { status: 'CANCELLED', closedAt: new Date(), note: reason } });
   if (d.status !== 'PAID') return d;
-  if (by === 'PATIENT' && providerConfirmed) {
-    await notify(d.payerId, 'payment', 'Deposit kept', `You cancelled after the provider confirmed, so your ${Number(d.amount).toLocaleString()} deposit is kept as a cancellation fee.`);
-    return prisma.bookingDeposit.update({ where: { id: d.id }, data: { status: 'KEPT', closedAt: new Date(), note: reason } });
+  const amount = Number(d.amount);
+  if (by === 'PATIENT') {
+    const pol = await cancelPolicy();
+    const at = await serviceAt(type, id);
+    const late = providerConfirmed && (!at || at.getTime() - Date.now() < pol.freeCancelHours * 3600_000);
+    const p = patientSide(d, late ? pol.lateCancelFeePercent : 0);
+    return settleCancelled(d, p, reason, p.refund > 0
+      ? `You cancelled, so ${p.kept.toLocaleString()} of your deposit is kept (N-Health booking fee${late ? ' and late-cancellation fee' : ''}, as agreed when booking). ${p.refund.toLocaleString()} is being refunded to your card.`
+      : `You cancelled, so your ${amount.toLocaleString()} deposit is kept (booking and cancellation fees, as agreed when booking).`);
   }
-  const claimed = await prisma.bookingDeposit.updateMany({ where: { id: d.id, status: 'PAID' }, data: { status: 'REFUNDED', closedAt: new Date(), note: reason } });
-  if (!claimed.count) return d;
-  try {
-    if (d.gateway && d.gatewayRef) await refund(d.gateway as Gateway, d.gatewayRef, Number(d.amount));
-  } catch (e: any) {
-    console.error('[deposit] refund failed', d.id, e?.message);
-    await prisma.bookingDeposit.update({ where: { id: d.id }, data: { status: 'REFUND_DUE', note: `${reason} - refund failed: ${String(e?.message || e).slice(0, 200)}` } });
-    const admins = await prisma.user.findMany({ where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] as any } }, select: { id: true } });
-    for (const a of admins) await notify(a.id, 'payment', 'Deposit refund failed', `A ${Number(d.amount).toLocaleString()} deposit (${d.internalRef}) could not be refunded automatically. Refund it in the gateway dashboard.`);
+  if (by === 'PROVIDER') {
+    const r = await settleCancelled(d, providerSide(d), reason, `Your ${amount.toLocaleString()} deposit is being refunded to your card in full (${reason}).`);
+    await grantRewardCoins(d.payerId, GOODWILL_COINS, 'deposit_goodwill_' + d.id, 'Sorry your booking was cancelled').catch(() => null);
+    if (d.providerUserId && Number(d.platformPart) > 0) await notify(d.providerUserId, 'payment', 'Cancellation fee', `You cancelled a ${label(type)} the patient had paid a deposit for. The patient was refunded in full and N-Health's ${Number(d.platformPart).toLocaleString()} booking fee was charged to your balance.`);
+    return r;
   }
-  // The provider's share already reached their bank: it is taken back from their balance.
-  const { clawbackDeposit } = await import('./earnings');
-  await clawbackDeposit(type, id, ((d.plan as any)?.shares || []), reason);
-  await notify(d.payerId, 'payment', 'Deposit refunded 💸', `Your ${Number(d.amount).toLocaleString()} deposit is being refunded to your card (${reason}).`, { email: true });
-  return prisma.bookingDeposit.findUnique({ where: { id: d.id } });
+  return settleCancelled(d, { refund: amount, fromProvider: Number(d.providerPart) }, reason, `Your ${amount.toLocaleString()} deposit is being refunded to your card in full (${reason}).`);
+}
+
+/** Puts a booking in CANCELLED (deposit expiry, no-show). */
+async function cancelBooking(type: string, id: string, reason: string) {
+  if (type === 'APPOINTMENT') await prisma.appointment.updateMany({ where: { id, status: { in: ['PENDING', 'CONFIRMED'] } }, data: { status: 'CANCELLED', cancelReason: reason, cancelledBy: 'SYSTEM' } as any });
+  else if (type === 'PHARMACY_ORDER') await cancelOrder(id, reason);
+  else if (type === 'LAB_TEST') await prisma.labTest.updateMany({ where: { id, status: 'REQUESTED' }, data: { status: 'CANCELLED' } });
+  else if (type === 'NURSE_REQUEST') await prisma.nurseRequest.updateMany({ where: { id, status: { in: ['REQUESTED', 'ACCEPTED'] } }, data: { status: 'CANCELLED' } });
+}
+
+/** Provider: "the patient didn't come". The patient can dispute it within 48h; otherwise the late-cancel fee applies. */
+export async function reportNoShow(providerUserId: string, type: string, id: string) {
+  const d = await depositFor(type, id);
+  if (!d || d.providerUserId !== providerUserId) throw ApiError.notFound('No paid deposit for this booking');
+  if (d.status !== 'PAID') throw ApiError.conflict('There is no paid deposit to keep for this booking');
+  if (d.noShowAt) throw ApiError.conflict('Already reported');
+  const at = await serviceAt(type, id);
+  if (at && at > new Date()) throw ApiError.conflict('You can report a no-show only after the booked time');
+  await prisma.bookingDeposit.update({ where: { id: d.id }, data: { noShowAt: new Date() } });
+  const pol = await cancelPolicy();
+  const p = patientSide(d, pol.lateCancelFeePercent);
+  await notify(d.payerId, 'deposit_noshow', 'The provider says you didn\'t come', `For your ${label(type)}. ${p.kept.toLocaleString()} of your deposit will be kept (booking fee and no-show fee) and ${p.refund.toLocaleString()} refunded to your card. If you did come, tap to tell us within ${NO_SHOW_DISPUTE_HOURS} hours.`, { email: true, data: { payableType: type, payableId: id } });
+  return { ok: true };
+}
+
+/** Patient: "I did come" - the no-show goes to an admin instead of being charged. */
+export async function disputeNoShow(userId: string, type: string, id: string, note: string) {
+  const d = await depositFor(type, id);
+  if (!d || d.payerId !== userId || !d.noShowAt) throw ApiError.notFound('No no-show to dispute');
+  if (d.status !== 'PAID' || d.disputeStatus) throw ApiError.conflict('This has already been settled');
+  if (Date.now() - d.noShowAt.getTime() > NO_SHOW_DISPUTE_HOURS * 3600_000) throw ApiError.conflict('The time to dispute has passed - contact support');
+  await prisma.bookingDeposit.update({ where: { id: d.id }, data: { disputeStatus: 'OPEN', disputeNote: note || null } });
+  const admins = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
+  for (const a of admins) await notify(a.id, 'cash_dispute', 'No-show disputed', `A patient says they did attend a ${label(type)} the provider marked as a no-show. Review it in Cash checks.`);
+  return { ok: true };
+}
+
+/** Applies the no-show fee: booking cancelled, fee kept, the rest refunded to the card. */
+async function chargeNoShow(d: Dep, why: string) {
+  const pol = await cancelPolicy();
+  const p = patientSide(d, pol.lateCancelFeePercent);
+  await cancelBooking(d.payableType, d.payableId, 'No-show');
+  const r = await settleCancelled(d, p, why, `No-show: ${p.kept.toLocaleString()} of your deposit is kept (N-Health booking fee and no-show fee, as agreed when booking)${p.refund > 0 ? `; ${p.refund.toLocaleString()} is being refunded to your card` : ''}.`);
+  if (d.providerUserId) await notify(d.providerUserId, 'payment', 'No-show settled', `The no-show fee for a ${label(d.payableType)} was applied: you keep ${r2(Number(d.providerPart) - p.refund).toLocaleString()} of your deposit share.`);
+  return r;
+}
+
+/** Scheduler: undisputed no-shows are charged after 48h. */
+export async function runNoShows(now = new Date()) {
+  const due = await prisma.bookingDeposit.findMany({ where: { status: 'PAID', disputeStatus: null, noShowAt: { lt: new Date(now.getTime() - NO_SHOW_DISPUTE_HOURS * 3600_000) } }, take: 100 });
+  for (const d of due) await chargeNoShow(d, 'no-show (not disputed)');
+  return due.length;
+}
+
+/** Admin: list disputed no-shows. */
+export async function listNoShowDisputes(status = 'OPEN') {
+  const rows = await prisma.bookingDeposit.findMany({ where: { disputeStatus: status }, orderBy: { noShowAt: 'desc' }, take: 200 });
+  const ids = [...new Set(rows.flatMap((r) => [r.payerId, r.providerUserId].filter(Boolean) as string[]))];
+  const users = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, phone: true, email: true, role: true } });
+  const u = (id: string | null) => users.find((x) => x.id === id) || null;
+  return rows.map((r) => ({ id: r.id, payableType: r.payableType, payableId: r.payableId, amount: Number(r.amount), status: r.status, noShowAt: r.noShowAt, note: r.disputeNote, disputeStatus: r.disputeStatus, patient: u(r.payerId), provider: u(r.providerUserId) }));
+}
+
+/** Admin decides a disputed no-show: fee = it was a no-show; otherwise full refund. */
+export async function decideNoShow(depositId: string, fee: boolean, note: string) {
+  const d = await prisma.bookingDeposit.findUnique({ where: { id: depositId } });
+  if (!d || d.disputeStatus !== 'OPEN') throw ApiError.notFound('No open dispute');
+  await prisma.bookingDeposit.update({ where: { id: d.id }, data: { disputeStatus: fee ? 'FEE' : 'REFUND', disputeNote: [d.disputeNote, note && 'Admin: ' + note].filter(Boolean).join(' | ') || null } });
+  if (fee) return chargeNoShow(d, 'no-show (confirmed by N-Health)');
+  await cancelBooking(d.payableType, d.payableId, 'Disputed no-show');
+  // The provider's no-show report was wrong: like a provider cancellation, the fee is charged to them.
+  return settleCancelled(d, providerSide(d), 'no-show disputed - refunded', `We checked the no-show report and refunded your ${Number(d.amount).toLocaleString()} deposit to your card in full.`);
 }
 
 /** Scheduler: bookings whose deposit wasn't paid in time are cancelled. */
@@ -179,11 +322,7 @@ export async function expireDeposits(now = new Date()) {
   for (const d of due) {
     const ok = await prisma.bookingDeposit.updateMany({ where: { id: d.id, status: 'PENDING' }, data: { status: 'CANCELLED', closedAt: now, note: 'Deposit not paid in time' } });
     if (!ok.count) continue;
-    const where = { id: d.payableId };
-    if (d.payableType === 'APPOINTMENT') await prisma.appointment.updateMany({ where: { ...where, status: { in: ['PENDING', 'CONFIRMED'] } }, data: { status: 'CANCELLED', cancelReason: 'Deposit not paid in time', cancelledBy: 'SYSTEM' } as any });
-    else if (d.payableType === 'PHARMACY_ORDER') await cancelOrder(d.payableId);
-    else if (d.payableType === 'LAB_TEST') await prisma.labTest.updateMany({ where: { ...where, status: 'REQUESTED' }, data: { status: 'CANCELLED' } });
-    else if (d.payableType === 'NURSE_REQUEST') await prisma.nurseRequest.updateMany({ where: { ...where, status: { in: ['REQUESTED', 'ACCEPTED'] } }, data: { status: 'CANCELLED' } });
+    await cancelBooking(d.payableType, d.payableId, 'Deposit not paid in time');
     const { returnCoins } = await import('./coinParts');
     await returnCoins(d.payableType, d.payableId, 'booking cancelled').catch(() => null);
     await notify(d.payerId, 'payment', 'Booking cancelled', `Your ${label(d.payableType)} was cancelled because the deposit wasn't paid in time. You can book again.`);
@@ -193,11 +332,11 @@ export async function expireDeposits(now = new Date()) {
   return n;
 }
 
-async function cancelOrder(orderId: string) {
+async function cancelOrder(orderId: string, reason = 'Deposit not paid in time') {
   const o = await prisma.pharmacyOrder.findUnique({ where: { id: orderId } });
-  if (!o || o.status !== 'PENDING') return;
+  if (!o || !['PENDING', 'READY'].includes(o.status)) return;
   await prisma.$transaction([
-    prisma.pharmacyOrder.update({ where: { id: o.id }, data: { status: 'CANCELLED', declineReason: 'Deposit not paid in time' } }),
+    prisma.pharmacyOrder.update({ where: { id: o.id }, data: { status: 'CANCELLED', declineReason: reason } }),
     ...((o.items as any[]) || []).filter((i) => i.inventoryId).map((i) => prisma.inventory.updateMany({ where: { id: i.inventoryId }, data: { stock: { increment: i.qty } } })),
   ]);
 }

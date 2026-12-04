@@ -5,7 +5,8 @@
     "title": "Secure your booking with a deposit",
     "items": [
       "🔒 Patients: when you book a doctor, order from a pharmacy, book a lab test or a nurse accepts your request, pay a 50% deposit online to secure it. You pay the rest after the service, by card or cash.",
-      "↩️ If the provider declines or cancels, or you cancel before they confirm, the deposit comes back in full. Unpaid deposits cancel the booking after 30 minutes.",
+      "↩️ Refunds always go back to your card. Provider declines or cancels: you get the whole deposit back plus bonus coins. You cancel early: everything back except the booking fee. You cancel late or don't show up: the booking fee and part of the provider's share are kept. The policy is shown before you pay.",
+      "🚫 Providers: tap \"Didn't come\" after the booked time if a patient doesn't show. Patients have 48 hours to dispute.",
       "⭐ After a cash visit you can rate the provider in the same step as \"Did you pay?\".",
       "🚑 Emergencies never wait for payment."
     ]

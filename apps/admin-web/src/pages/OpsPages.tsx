@@ -610,8 +610,14 @@ export function BankChecksPage() {
 /** Cash jobs patients disputed, and providers whose cash jobs look like they dodge commission. */
 export function CashChecksPage() {
   const [tab, setTab] = useState('OPEN');
-  const disputes = useList<any>('/admin-ops/cash-checks?status=' + (tab === 'RISK' ? 'OPEN' : tab));
+  const disputes = useList<any>('/admin-ops/cash-checks?status=' + (tab === 'RISK' || tab === 'NOSHOW' ? 'OPEN' : tab));
   const risk = useList<any>('/admin-ops/cash-risk');
+  const noShows = useList<any>('/admin-ops/no-shows');
+  const decideNoShow = async (d: any, fee: boolean) => {
+    const note = window.prompt(fee ? 'Note: why the no-show fee applies' : 'Note: why the patient gets a full refund (the provider is charged the booking fee)') ?? null;
+    if (note === null) return;
+    try { await api.post(`/admin-ops/no-shows/${d.id}`, { fee, note }); setMsg(fee ? 'No-show fee applied ✓' : 'Refunded in full ✓'); noShows.reload(); } catch (e) { setMsg(getErrorMessage(e)); }
+  };
   const [msg, setMsg] = useState('');
   const decide = async (d: any, charge: boolean) => {
     const note = window.prompt(charge ? 'Note: why the commission is charged' : 'Note: why it is closed without commission') ?? null;
@@ -627,8 +633,20 @@ export function CashChecksPage() {
     <div>
       <h1 className="page-title">Cash checks</h1>
       <p className="page-subtitle">Patients are asked whether they paid for each cash job. "Yes" charges the commission even if the provider never recorded it; cash jobs nobody confirms, cancels or reports as a no-show are charged 48h after the service. Disagreements land here.</p>
-      <div className="row-actions">{[['OPEN', 'To decide'], ['RISK', 'Providers to watch'], ['CHARGED', 'Charged'], ['CLOSED', 'Closed']].map(([k, l]) => <button key={k} className={tab === k ? '' : 'secondary'} onClick={() => setTab(k)}>{l}</button>)} <span>{msg}</span></div>
-      {tab === 'RISK' ? (
+      <div className="row-actions">{[['OPEN', 'To decide'], ['NOSHOW', `Disputed no-shows${noShows.items.length ? ' (' + noShows.items.length + ')' : ''}`], ['RISK', 'Providers to watch'], ['CHARGED', 'Charged'], ['CLOSED', 'Closed']].map(([k, l]) => <button key={k} className={tab === k ? '' : 'secondary'} onClick={() => setTab(k)}>{l}</button>)} <span>{msg}</span></div>
+      {tab === 'NOSHOW' ? (
+        <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+          <p className="muted small" style={{ padding: '8px 12px' }}>The provider reported a no-show on a booking with a paid deposit and the patient says they came. "No-show fee" keeps N-Health's booking fee and the agreed share for the provider and refunds the rest. "Refund in full" gives the patient everything back and charges N-Health's booking fee to the provider.</p>
+          <table><thead><tr><th>Booking</th><th>Patient</th><th>Provider</th><th>Patient says</th><th></th></tr></thead>
+            <tbody>{noShows.items.length ? noShows.items.map((d) => <tr key={d.id}>
+              <td>{naira(d.amount)} deposit · {String(d.payableType).replace('_', ' ').toLowerCase()}<div className="muted small">No-show reported {fmt(d.noShowAt)}</div></td>
+              <td>{d.patient?.name}<div className="muted small">{d.patient?.phone || ''}</div></td>
+              <td>{d.provider ? <Link to={`/users/${d.provider.id}`}>{d.provider.name}</Link> : '—'}<div className="muted small">{d.provider?.phone || ''}</div></td>
+              <td>{d.note || <span className="muted">No note</span>}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>{d.provider ? <button className="secondary" onClick={() => contact(d.provider, `Hello ${d.provider.name}, the patient ${d.patient?.name} says they did attend the booking you marked as a no-show. Please tell us what happened.`)}>Contact</button> : null} <button onClick={() => decideNoShow(d, true)}>No-show fee</button> <button className="secondary" onClick={() => decideNoShow(d, false)}>Refund in full</button></td>
+            </tr>) : <tr><td colSpan={5} className="muted">No disputed no-shows</td></tr>}</tbody></table>
+        </div>
+      ) : tab === 'RISK' ? (
         <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
           <p className="muted small" style={{ padding: '8px 12px' }}>Last 90 days of cash jobs. "Not recorded" = jobs only the patient confirmed or that were charged by the 48h rule. "Repeat cancels" = patients who cancelled 2+ cash jobs with this provider (a sign the deal moved off N-Health). Flagged providers: contact them, and suspend them from their user page if it continues.</p>
           <table><thead><tr><th>Provider</th><th>Cash jobs</th><th>Recorded by them</th><th>Not recorded</th><th>No-shows</th><th>Patient said not paid</th><th>Repeat cancels</th><th>Score</th><th></th></tr></thead>

@@ -37,6 +37,7 @@ export async function notificationsScreen(el) {
     if (t === 'order') return go(r === 'PHARMACY' ? '/pharmacy/orders' : '/patient/orders');
     if (t === 'lab') return go(r === 'LAB' ? '/lab/tests' : r === 'DOCTOR' ? '/doctor/lab-results' : '/patient/labs?tab=results');
     if (t === 'emergency') return go(r === 'AMBULANCE' ? '/ambulance/requests' : '/patient/emergency');
+    if (t === 'deposit_noshow' && r === 'PATIENT') return noShowDispute(d.payableType, d.payableId);
     if (t === 'payment' && d.deposit && d.payableType && r === 'PATIENT') { const { payModal } = await import('./common.js'); return payModal({ payableType: d.payableType, payableId: d.payableId, title: 'Home-care visit' }); }
     if (t === 'payment') return go(r === 'PATIENT' ? '/patient/wallet' : '/provider/earnings');
     if (t === 'kyc') return go('/kyc');
@@ -612,6 +613,19 @@ export async function ticketScreen(el, { id }) {
   };
   await draw();
   return on('support:message', (d) => { if (!d?.ticketId || d.ticketId === id) draw(); });
+}
+
+/** Patient: the provider reported a no-show. "I did come" sends it to an admin instead of charging the fee. */
+export function noShowDispute(payableType, payableId) {
+  modal(`<div class="modal-title">🚫 The provider says you didn't come</div>
+    <p class="muted small">If that's right, nothing to do: the no-show fee you agreed to is kept from your deposit and the rest is refunded to your card. If you did come, tell us within 48 hours and N-Health will check.</p>
+    <textarea id="nsn" rows="3" maxlength="500" placeholder="What happened? (e.g. I was there at 10am, the clinic was closed)" style="width:100%"></textarea>
+    <button class="btn btn-primary btn-block mt8" id="nsd">I did come - dispute</button>`, (box, close) => {
+    $('#nsd', box).onclick = (e) => busy(e.target, async () => {
+      await post('/booking-deposit/dispute', { payableType, payableId, note: $('#nsn', box).value || '' });
+      close(); toast('Sent. N-Health will review it and get back to you.');
+    });
+  });
 }
 
 /** Patient: "Did you pay ₦X in cash?" (from the notification). Answers keep cash jobs honest; coins for answering. */

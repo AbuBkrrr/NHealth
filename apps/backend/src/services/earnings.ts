@@ -338,6 +338,11 @@ export async function recordDepositSettlement(type: string, id: string, shares: 
   }
 }
 
+/** Provider cancelled a booking the patient had paid a deposit for: N-Health's booking fee is charged to them. */
+export async function chargeCancelFee(type: string, id: string, providerUserId: string, amount: number, reason: string) {
+  await entry({ providerUserId, type: 'CANCEL_FEE', amount: -amount, method: 'DIRECT', sourceType: type, sourceId: id, description: `N-Health booking fee on a cancelled ${type.replace('_', ' ').toLowerCase()}: ${reason}` });
+}
+
 /** Refunded deposit: the provider's part (already in their bank) is taken back from their balance. */
 export async function clawbackDeposit(type: string, id: string, shares: { userId: string; amount: number }[], reason: string) {
   for (const s of shares) {
