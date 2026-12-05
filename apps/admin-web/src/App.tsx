@@ -16,6 +16,7 @@ import { FinancePage, RevenuePage, IntegrationsPage } from './pages/FinancePages
 import { OpsDashboardPage, VerificationsPage, KycPage, CampaignsPage, PayoutsPage, BankChecksPage, CashChecksPage, TicketsPage, CatalogPage } from './pages/OpsPages';
 import { ActivityPage } from './pages/ActivityPage';
 import { MarketingPage } from './pages/MarketingPage';
+import { ReleasesPage } from './pages/ReleasesPage';
 import { FacilitiesPage } from './pages/FacilitiesPage';
 import { GigsPage } from './pages/GigsPage';
 import { SecurityPage } from './pages/SecurityPage';
@@ -149,6 +150,14 @@ export default function App() {
               element={
                 <SuperAdminRoute>
                   <MarketingPage />
+                </SuperAdminRoute>
+              }
+            />
+            <Route
+              path="releases"
+              element={
+                <SuperAdminRoute>
+                  <ReleasesPage />
                 </SuperAdminRoute>
               }
             />

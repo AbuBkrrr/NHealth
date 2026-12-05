@@ -1920,3 +1920,22 @@ describe('marketing contact import', () => {
     expect(dry.body.recipients).toBe(1);
   });
 });
+
+describe('admin app-update announcements', () => {
+  it('lists releases and announces a chosen one once', async () => {
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const tok = (await import('../src/utils/jwt')).signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const list = await request(app).get('/api/admin-ops/releases').set(auth(tok)).expect(200);
+    expect(list.body.releases.length).toBeGreaterThan(0);
+    const v = list.body.releases[list.body.releases.length - 1].version;
+    await prisma.platformSetting.deleteMany({ where: { key: 'release_announcements' } });
+    await request(app).post('/api/admin-ops/releases/announce').set(auth(tok)).send({ version: v, title: 'Hello', body: 'New things' }).expect(202);
+    expect((await request(app).post('/api/admin-ops/releases/announce').set(auth(tok)).send({ version: v })).status).toBe(409);
+    expect((await request(app).post('/api/admin-ops/releases/announce').set(auth(tok)).send({ version: 'nope' })).status).toBe(404);
+    const after = await request(app).get('/api/admin-ops/releases').set(auth(tok)).expect(200);
+    expect(after.body.releases.find((r: any) => r.version === v).announced.title).toBe('Hello');
+    await new Promise((r) => setTimeout(r, 300));
+    await prisma.platformSetting.deleteMany({ where: { key: 'release_announcements' } });
+    await prisma.notification.deleteMany({ where: { type: 'update' } });
+  });
+});

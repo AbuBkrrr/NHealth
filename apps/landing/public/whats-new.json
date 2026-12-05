@@ -5,6 +5,7 @@
     "title": "Import marketing contacts",
     "announce": false,
     "items": [
+      "📣 Super admins choose which app updates are announced to all users (admin → App updates).",
       "📇 Admins can upload contacts (.vcf, .txt, .csv, .doc, .docx) on the Marketing page and message them in a broadcast."
     ]
   },

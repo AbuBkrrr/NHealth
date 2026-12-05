@@ -19,6 +19,7 @@ import * as ph from '../controllers/platform/pharmacyExt';
 import * as lab from '../controllers/platform/labExt';
 import * as priv from '../controllers/platform/privacy';
 import * as adm from '../controllers/platform/adminExt';
+import * as rel from '../controllers/platform/releasesAdmin';
 import * as kyc from '../controllers/kycController';
 import * as labCore from '../controllers/labController';
 import * as fin from '../controllers/platform/finance';
@@ -364,6 +365,9 @@ r.put('/admin-ops/marketing/settings', ...SA, h(mkt.putSettings));
 r.get('/admin-ops/marketing/broadcasts', ...SA, h(mkt.listBroadcasts));
 r.post('/admin-ops/marketing/import', ...SA, sensitiveLimiter, h(mkt.importContacts));
 r.get('/admin-ops/marketing/imports', ...SA, h(mkt.listImports));
+r.get('/admin-ops/releases', ...SA, h(rel.listReleases));
+r.post('/admin-ops/releases/announce', ...SA, sensitiveLimiter, h(rel.announce));
+r.put('/admin-ops/releases/settings', ...SA, h(rel.settings));
 r.post('/admin-ops/marketing/broadcasts', ...SA, sensitiveLimiter, h(mkt.broadcast));
 
 // Finance (fees are super-admin only)
