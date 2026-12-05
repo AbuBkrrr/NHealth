@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.05",
+    "date": "2026-12-05",
+    "title": "Import marketing contacts",
+    "announce": false,
+    "items": [
+      "📇 Admins can upload contacts (.vcf, .txt, .csv, .doc, .docx) on the Marketing page and message them in a broadcast."
+    ]
+  },
+  {
     "version": "2026.12.04.6",
     "date": "2026-12-04",
     "title": "Identity reminders",

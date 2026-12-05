@@ -277,12 +277,68 @@ function Leads({ ov, reload }: { ov: any; reload: () => void }) {
   );
 }
 
+/** Upload a contacts file (.vcf, .txt, .csv, .doc, .docx): preview what was found, then add the people as leads. */
+function ImportContacts({ onDone }: { onDone: () => void }) {
+  const [file, setFile] = useState<{ filename: string; data: string } | null>(null);
+  const [interest, setInterest] = useState('PATIENT');
+  const [consent, setConsent] = useState(false);
+  const [preview, setPreview] = useState<any>(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fl = e.target.files?.[0]; setPreview(null); setMsg(''); setConsent(false);
+    if (!fl) return setFile(null);
+    if (fl.size > 10 * 1024 * 1024) { setFile(null); return setMsg('The file must be under 10 MB'); }
+    const r = new FileReader();
+    r.onload = async () => {
+      const f2 = { filename: fl.name, data: String(r.result) };
+      setFile(f2); setBusy(true);
+      try { setPreview((await api.post('/admin-ops/marketing/import', { ...f2, preview: true })).data); } catch (err) { setMsg(getErrorMessage(err)); } finally { setBusy(false); }
+    };
+    r.readAsDataURL(fl);
+  };
+  const doImport = async () => {
+    if (!file || !consent) return;
+    setBusy(true);
+    try {
+      const r = (await api.post('/admin-ops/marketing/import', { ...file, interest, consent: true })).data;
+      setMsg(`✅ ${r.imported} contacts added${r.existing ? ` (${r.existing} were already leads or users)` : ''}. Pick "${r.source}" below to message them.`);
+      setPreview(null); setFile(null); onDone();
+    } catch (err) { setMsg(getErrorMessage(err)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card">
+      <h3>Import contacts</h3>
+      <p className="page-subtitle">Upload a contacts file: phone contacts exported as <b>.vcf</b>, or a <b>.txt</b>, <b>.csv</b>, <b>.doc</b> or <b>.docx</b> list with one person per line (name, phone and/or email). Nigerian numbers like 0803… are saved as +234803…. People already in your leads or registered on N-Health are skipped.</p>
+      <div className="mk-form">
+        <label className="field">File<input type="file" accept=".vcf,.vcard,.txt,.csv,.doc,.docx,text/vcard,text/plain,text/csv" onChange={pick} /></label>
+        <label className="field">These contacts are<select value={interest} onChange={(e) => setInterest(e.target.value)}>{INTERESTS.map((r) => <option key={r} value={r}>{r === 'LAB' ? 'DIAGNOSTIC CENTER' : r}</option>)}</select></label>
+      </div>
+      {busy && <p className="mk-sub">Reading…</p>}
+      {preview && (
+        <>
+          <p><b>{preview.new}</b> new contacts found ({preview.withPhone} with a phone, {preview.withEmail} with an email){preview.existing ? `, ${preview.existing} already known and skipped` : ''}.</p>
+          {preview.sample?.length > 0 && <table><thead><tr><th>Name</th><th>Phone</th><th>Email</th></tr></thead><tbody>{preview.sample.map((c: any, i: number) => <tr key={i}><td>{c.name}</td><td>{c.phone || '—'}</td><td>{c.email || '—'}</td></tr>)}</tbody></table>}
+          {preview.new > 0 && (
+            <>
+              <label style={{ display: 'block', margin: '10px 0' }}><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> These people agreed to receive messages from N-Health (required by the Nigeria Data Protection Act). Every message carries an unsubscribe option.</label>
+              <button disabled={!consent || busy} onClick={doImport}>Import {preview.new} contacts</button>
+            </>
+          )}
+        </>
+      )}
+      {msg && <p className="mk-sub">{msg}</p>}
+    </div>
+  );
+}
+
 function Broadcast({ links }: { links: any[] }) {
   const past = useLoad<any[]>('/admin-ops/marketing/broadcasts', []);
-  const [f, setF] = useState<any>({ channel: 'email', subject: '', body: 'Hello {{name}},\n\n', linkId: '', users: true, leads: true, roles: [] as string[], countries: '', leadInterests: [] as string[] });
+  const imports = useLoad<any[]>('/admin-ops/marketing/imports', []);
+  const [f, setF] = useState<any>({ channel: 'email', subject: '', body: 'Hello {{name}},\n\n', linkId: '', users: true, leads: true, roles: [] as string[], countries: '', leadInterests: [] as string[], leadSources: [] as string[] });
   const [msg, setMsg] = useState('');
   const payload = (dryRun: boolean) => ({ channel: f.channel, subject: f.subject, body: f.body, linkId: f.linkId || undefined, dryRun,
-    audience: { users: f.users, leads: f.leads, roles: f.roles, leadInterests: f.leadInterests, countries: f.countries.split(',').map((c: string) => c.trim()).filter(Boolean) } });
+    audience: { users: f.users, leads: f.leads, roles: f.roles, leadInterests: f.leadInterests, leadSources: f.leadSources, countries: f.countries.split(',').map((c: string) => c.trim()).filter(Boolean) } });
   const tog = (k: string, v: string) => setF({ ...f, [k]: f[k].includes(v) ? f[k].filter((x: string) => x !== v) : [...f[k], v] });
   const count = async () => { try { const r = await api.post('/admin-ops/marketing/broadcasts', payload(true)); setMsg(`${r.data.recipients} people will receive it.`); } catch (e) { setMsg(getErrorMessage(e)); } };
   const send = async () => {
@@ -294,6 +350,7 @@ function Broadcast({ links }: { links: any[] }) {
   };
   return (
     <>
+      <ImportContacts onDone={imports.reload} />
       <div className="card">
         <h3>Send a campaign</h3>
         <p className="page-subtitle">Goes only to users who ticked "marketing messages" and to leads who gave consent. Every email has an unsubscribe link; WhatsApp messages use your approved "nhealth_news" template, which has a "Stop promotions" button. Use {'{{name}}'} and {'{{link}}'} (the tracking link you pick, so you see who opened it).</p>
@@ -312,6 +369,11 @@ function Broadcast({ links }: { links: any[] }) {
           <label><input type="checkbox" checked={f.leads} onChange={(e) => setF({ ...f, leads: e.target.checked })} /> Leads who consented (not yet registered)</label>
           {f.leads && <span>Interest: {INTERESTS.map((r) => <label key={r}><input type="checkbox" checked={f.leadInterests.includes(r)} onChange={() => tog('leadInterests', r)} /> {r}</label>)}</span>}
         </div>
+        {f.leads && imports.data.length > 0 && (
+          <div className="mk-checks">
+            <span>Uploaded lists: {imports.data.map((x) => <label key={x.source}><input type="checkbox" checked={f.leadSources.includes(x.source)} onChange={() => tog('leadSources', x.source)} /> {x.source.replace(/^import: /, '')} ({x.count})</label>)} <span className="mk-sub">(none = all leads)</span></span>
+          </div>
+        )}
         <button className="outline" onClick={count}>Count recipients</button> <button onClick={send}>Send</button> {msg && <span className="mk-sub">{msg}</span>}
       </div>
       <div className="card">

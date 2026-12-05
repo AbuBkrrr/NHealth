@@ -362,6 +362,8 @@ r.get('/admin-ops/marketing/invites', ...SA, h(mkt.inviteReport));
 r.get('/admin-ops/marketing/settings', ...SA, h(mkt.getSettings));
 r.put('/admin-ops/marketing/settings', ...SA, h(mkt.putSettings));
 r.get('/admin-ops/marketing/broadcasts', ...SA, h(mkt.listBroadcasts));
+r.post('/admin-ops/marketing/import', ...SA, sensitiveLimiter, h(mkt.importContacts));
+r.get('/admin-ops/marketing/imports', ...SA, h(mkt.listImports));
 r.post('/admin-ops/marketing/broadcasts', ...SA, sensitiveLimiter, h(mkt.broadcast));
 
 // Finance (fees are super-admin only)

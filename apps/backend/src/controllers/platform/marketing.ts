@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { parseContactsFile, Contact } from '../../services/contactImport';
 import QRCode from 'qrcode';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
@@ -292,7 +293,7 @@ export async function getSettings(_req: Request, res: Response) { res.json(await
 export async function putSettings(req: Request, res: Response) { res.json(await saveMarketingSettings(req.body || {}, uid(req))); }
 
 // ------------------------------------------------------------------ broadcasts
-interface Audience { users?: boolean; roles?: string[]; countries?: string[]; leads?: boolean; leadInterests?: string[] }
+interface Audience { users?: boolean; roles?: string[]; countries?: string[]; leads?: boolean; leadInterests?: string[]; leadSources?: string[] }
 async function recipients(a: Audience, channel: 'email' | 'whatsapp') {
   const out: { name: string; to: string; unsub: string }[] = [];
   const seen = new Set<string>();
@@ -308,7 +309,7 @@ async function recipients(a: Audience, channel: 'email' | 'whatsapp') {
   }
   if (a.leads) {
     const leads = await prisma.marketingLead.findMany({
-      where: { consent: true, unsubscribed: false, userId: null, ...(a.leadInterests?.length ? { interest: { in: a.leadInterests } } : {}), ...(a.countries?.length ? { country: { in: a.countries } } : {}) },
+      where: { consent: true, unsubscribed: false, userId: null, ...(a.leadInterests?.length ? { interest: { in: a.leadInterests } } : {}), ...(a.leadSources?.length ? { source: { in: a.leadSources } } : {}), ...(a.countries?.length ? { country: { in: a.countries } } : {}) },
       take: 50_000,
     });
     for (const l of leads) { const to = channel === 'email' ? l.email : l.phone; if (to && !seen.has(to)) { seen.add(to); out.push({ name: l.name, to, unsub: unsubToken('l', l.id) }); } }
@@ -322,7 +323,7 @@ export async function broadcast(req: Request, res: Response) {
   const channel = b.channel === 'whatsapp' ? 'whatsapp' : 'email';
   const body = str(b.body, channel === 'whatsapp' ? 900 : 5000);
   const subject = str(b.subject, 150);
-  const audience: Audience = { users: !!b.audience?.users, leads: !!b.audience?.leads, roles: b.audience?.roles || [], countries: (b.audience?.countries || []).map((c: string) => String(c).toUpperCase()), leadInterests: b.audience?.leadInterests || [] };
+  const audience: Audience = { users: !!b.audience?.users, leads: !!b.audience?.leads, roles: b.audience?.roles || [], countries: (b.audience?.countries || []).map((c: string) => String(c).toUpperCase()), leadInterests: b.audience?.leadInterests || [], leadSources: (b.audience?.leadSources || []).map(String) };
   if (!audience.users && !audience.leads) throw ApiError.badRequest('Choose who receives it');
   const list = await recipients(audience, channel);
   if (b.dryRun) return res.json({ recipients: list.length, sample: list.slice(0, 5).map((r) => r.name) });
@@ -438,4 +439,47 @@ export async function devices(req: Request, res: Response) {
   if (q) rows = rows.filter((d) => JSON.stringify([d.model, d.os, d.browser, d.city, d.region, d.country, d.inApp, d.sources, d.accounts]).toLowerCase().includes(q));
   const count = (k: string) => Object.entries(rows.reduce((m: any, d: any) => { const v = d[k] || 'Unknown'; m[v] = (m[v] || 0) + 1; return m; }, {})).sort((a: any, b: any) => b[1] - a[1]).slice(0, 8);
   res.json({ total: rows.length, visits: visits.length, byType: count('deviceType'), byOs: count('os'), byCountry: count('country'), devices: rows.slice(0, 2000) });
+}
+
+const INTEREST_OK = ['PATIENT', 'DOCTOR', 'PHARMACY', 'LAB', 'NURSE', 'AMBULANCE', 'INSTITUTION', 'PARTNER', 'INVESTOR'];
+
+/**
+ * POST /api/admin-ops/marketing/import { filename, data (base64), interest, consent, preview }
+ * Reads contacts from a .vcf / .txt / .csv / .doc / .docx file and adds them as leads for broadcasts. Only contacts
+ * who agreed to hear from N-Health may be imported (NDPA): the admin must confirm that. Numbers and emails that are
+ * already a lead or a registered user are skipped.
+ */
+export async function importContacts(req: Request, res: Response) {
+  const b = req.body || {};
+  const filename = str(b.filename, 200);
+  if (!filename || typeof b.data !== 'string') throw ApiError.badRequest('Choose a file');
+  const buf = Buffer.from(String(b.data).replace(/^data:[^,]*,/, ''), 'base64');
+  if (!buf.length || buf.length > 10 * 1024 * 1024) throw ApiError.badRequest('The file must be under 10 MB');
+  let contacts: Contact[];
+  try { contacts = parseContactsFile(filename, buf); } catch (e: any) { throw ApiError.badRequest(/Use a/.test(e?.message) ? e.message : "We couldn't read contacts from this file"); }
+  contacts = contacts.slice(0, 20_000);
+  const phones = contacts.map((c) => c.phone).filter(Boolean) as string[];
+  const emails = contacts.map((c) => c.email).filter(Boolean) as string[];
+  const [leads, users] = await Promise.all([
+    prisma.marketingLead.findMany({ where: { OR: [{ phone: { in: phones } }, { email: { in: emails } }] }, select: { phone: true, email: true } }),
+    prisma.user.findMany({ where: { OR: [{ phone: { in: phones } }, { email: { in: emails } }] }, select: { phone: true, email: true } }),
+  ]);
+  const known = new Set([...leads, ...users].flatMap((x) => [x.phone, x.email?.toLowerCase()]).filter(Boolean) as string[]);
+  const fresh = contacts.filter((c) => !(c.phone && known.has(c.phone)) && !(c.email && known.has(c.email)));
+  const summary = { found: contacts.length, new: fresh.length, existing: contacts.length - fresh.length, withPhone: fresh.filter((c) => c.phone).length, withEmail: fresh.filter((c) => c.email).length };
+  if (b.preview) return res.json({ ...summary, sample: fresh.slice(0, 8) });
+  if (b.consent !== true) throw ApiError.badRequest('Confirm that these people agreed to receive messages from N-Health');
+  const interest = INTEREST_OK.includes(String(b.interest)) ? String(b.interest) : 'PATIENT';
+  const source = ('import: ' + filename).slice(0, 200);
+  for (let i = 0; i < fresh.length; i += 500) {
+    await prisma.marketingLead.createMany({ data: fresh.slice(i, i + 500).map((c) => ({ name: c.name, phone: c.phone, email: c.email, interest, consent: true, status: 'NEW', source })) });
+  }
+  await prisma.adminAuditLog.create({ data: { actorId: uid(req), action: 'MARKETING_CONTACTS_IMPORTED', targetType: 'MarketingLead', targetId: source, detail: `${fresh.length} added, ${summary.existing} already known` } }).catch(() => null);
+  res.status(201).json({ ...summary, imported: fresh.length, source });
+}
+
+/** GET /api/admin-ops/marketing/imports - uploaded contact lists, to pick in a broadcast. */
+export async function listImports(_req: Request, res: Response) {
+  const g = await prisma.marketingLead.groupBy({ by: ['source'], where: { source: { startsWith: 'import: ' } }, _count: true, _max: { createdAt: true } });
+  res.json(g.map((x) => ({ source: x.source, count: x._count, at: x._max.createdAt })).sort((a, b) => +new Date(b.at!) - +new Date(a.at!)));
 }
