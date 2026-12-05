@@ -407,7 +407,7 @@ function Settings() {
         <option value="waha">WAHA - free, separate marketing number (proof phase)</option>
         <option value="official">Official WhatsApp API - Meta / WhatsDesk (scale phase)</option>
       </select></label>
-      <p className="page-subtitle">Sign-in codes and account updates always use the official API. If the chosen connection isn't set up, the other one is used. API keys live in the backend environment, not here.</p>
+      <p className="page-subtitle">Sign-in codes and account updates always use the official API. If the chosen connection isn't connected (for example WAHA's phone is logged out or the number is restricted), campaigns use the other one automatically, also in the middle of a campaign. API keys live in the backend environment, not here.</p>
       <h3>Senders in use</h3>
       {!o.data ? <p className="mk-sub">{o.error || 'Checking…'}</p> : (
         <table><tbody>

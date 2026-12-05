@@ -5,7 +5,8 @@
     "title": "Marketing settings",
     "announce": false,
     "items": [
-      "🛠️ Admin Marketing settings show the WhatsApp numbers, SMS sender ID and email sender in use, explain where to find ad pixel IDs, and fix the sub-headline box layout."
+      "🛠️ Admin Marketing settings show the WhatsApp numbers, SMS sender ID and email sender in use, explain where to find ad pixel IDs, and fix the sub-headline box layout.",
+      "🔁 WhatsApp campaigns switch to the official API automatically when the WAHA marketing number is disconnected or restricted."
     ]
   },
   {
