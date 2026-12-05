@@ -1,4 +1,6 @@
-# WhatsApp set-up (N-Health sends no SMS)
+# WhatsApp set-up
+
+Codes and account updates use the official WhatsApp API below (Meta, or an official gateway such as WhatsDesk via `WHATSAPP_API_BASE`). Marketing broadcasts can instead go through WAHA on a separate number - choose in admin → Marketing → Settings.
 
 N-Health reaches people in the app (with push notifications), by email, and on WhatsApp. WhatsApp carries:
 - verification codes (phone check, password reset);

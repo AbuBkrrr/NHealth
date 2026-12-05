@@ -1918,6 +1918,12 @@ describe('marketing contact import', () => {
     expect(lists.body.find((x: any) => x.source === 'import: ' + filename).count).toBe(2);
     const dry = await request(app).post('/api/admin-ops/marketing/broadcasts').set(auth(tok)).send({ channel: 'email', dryRun: true, audience: { leads: true, leadSources: ['import: ' + filename] } }).expect(200);
     expect(dry.body.recipients).toBe(1);
+    const sms = await request(app).post('/api/admin-ops/marketing/broadcasts').set(auth(tok)).send({ channel: 'sms', dryRun: true, audience: { leads: true, leadSources: ['import: ' + filename] } }).expect(200);
+    expect(sms.body.recipients).toBe(1);
+    const routes = await request(app).get('/api/admin-ops/marketing/outreach').set(auth(tok)).expect(200);
+    expect(routes.body).toHaveProperty('whatsappRoute', 'waha');
+    const set = await request(app).put('/api/admin-ops/marketing/settings').set(auth(tok)).send({ whatsappRoute: 'official' }).expect(200);
+    expect(set.body.whatsappRoute).toBe('official');
   });
 });
 

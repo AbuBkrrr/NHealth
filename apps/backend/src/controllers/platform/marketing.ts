@@ -4,8 +4,9 @@ import QRCode from 'qrcode';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
-import { sendEmail } from '../../services/email';
-import { sendWhatsAppNews } from '../../services/whatsapp';
+import { sendEmail, sendMarketingEmail, brevoReady, brevoQuota } from '../../services/email';
+import { sendWhatsAppNews, sendWahaText, wahaReady, whatsappReady } from '../../services/whatsapp';
+import { sendSms, smsReady } from '../../services/sms';
 import { notify } from '../../services/notify';
 import { str, uid } from './util';
 import {
@@ -294,7 +295,7 @@ export async function putSettings(req: Request, res: Response) { res.json(await 
 
 // ------------------------------------------------------------------ broadcasts
 interface Audience { users?: boolean; roles?: string[]; countries?: string[]; leads?: boolean; leadInterests?: string[]; leadSources?: string[] }
-async function recipients(a: Audience, channel: 'email' | 'whatsapp') {
+async function recipients(a: Audience, channel: 'email' | 'whatsapp' | 'sms') {
   const out: { name: string; to: string; unsub: string }[] = [];
   const seen = new Set<string>();
   if (a.users) {
@@ -318,17 +319,40 @@ async function recipients(a: Audience, channel: 'email' | 'whatsapp') {
 }
 
 /** POST /api/admin-ops/marketing/broadcasts { channel, subject, body, audience, linkId, dryRun } */
+/** Which provider each channel uses right now (the WhatsApp route falls back to whichever connection is set up). */
+export async function outreachRoutes() {
+  const s = await getMarketingSettings();
+  const wa = s.whatsappRoute === 'official' ? (whatsappReady() ? 'official' : wahaReady() ? 'waha' : null) : (wahaReady() ? 'waha' : whatsappReady() ? 'official' : null);
+  return {
+    email: brevoReady() ? 'brevo' : env.raw.RESEND_API_KEY ? 'resend' : null,
+    sms: smsReady() ? 'smsala' : null,
+    whatsapp: wa as 'waha' | 'official' | null,
+    whatsappRoute: s.whatsappRoute,
+    brevo: brevoReady() ? await brevoQuota() : null,
+  };
+}
+
+/** GET /api/admin-ops/marketing/outreach - the providers behind each broadcast channel and today's email quota. */
+export async function outreachStatus(_req: Request, res: Response) { res.json(await outreachRoutes()); }
+
+const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+
 export async function broadcast(req: Request, res: Response) {
   const b = req.body || {};
-  const channel = b.channel === 'whatsapp' ? 'whatsapp' : 'email';
-  const body = str(b.body, channel === 'whatsapp' ? 900 : 5000);
+  const channel: 'email' | 'whatsapp' | 'sms' = b.channel === 'whatsapp' ? 'whatsapp' : b.channel === 'sms' ? 'sms' : 'email';
+  const body = str(b.body, channel === 'whatsapp' ? 900 : channel === 'sms' ? 480 : 5000);
   const subject = str(b.subject, 150);
   const audience: Audience = { users: !!b.audience?.users, leads: !!b.audience?.leads, roles: b.audience?.roles || [], countries: (b.audience?.countries || []).map((c: string) => String(c).toUpperCase()), leadInterests: b.audience?.leadInterests || [], leadSources: (b.audience?.leadSources || []).map(String) };
   if (!audience.users && !audience.leads) throw ApiError.badRequest('Choose who receives it');
   const list = await recipients(audience, channel);
-  if (b.dryRun) return res.json({ recipients: list.length, sample: list.slice(0, 5).map((r) => r.name) });
+  const routes = await outreachRoutes();
+  const provider = routes[channel];
+  const quota = channel === 'email' && provider === 'brevo' ? routes.brevo : null;
+  if (b.dryRun) return res.json({ recipients: list.length, sample: list.slice(0, 5).map((r) => r.name), provider, quota });
   if (!body) throw ApiError.badRequest('Write the message');
   if (channel === 'email' && !subject) throw ApiError.badRequest('Email needs a subject');
+  if (!provider && env.nodeEnv === 'production') throw ApiError.badRequest(channel === 'sms' ? 'SMS is not set up - add SMSALA_API_TOKEN and SMSALA_SENDER_ID to the backend environment' : channel === 'whatsapp' ? 'WhatsApp is not set up - add WAHA_URL (marketing number) or the official WHATSAPP_* keys' : 'Email is not set up - add BREVO_API_KEY or RESEND_API_KEY');
+  if (quota?.remaining != null && list.length > quota.remaining) throw ApiError.badRequest(`Brevo's daily limit allows ${quota.remaining} more emails today (${quota.used}/${quota.limit} used) - narrow the audience, e.g. pick one uploaded list, or send the rest tomorrow`);
 
   const link = b.linkId ? await prisma.marketingLink.findUnique({ where: { id: String(b.linkId) } }) : null;
   const trackUrl = link ? linkUrl(link.slug) + `?utm_source=${channel}&utm_medium=broadcast` : String(env.appUrl);
@@ -343,13 +367,16 @@ export async function broadcast(req: Request, res: Response) {
       const text = body.replace(/\{\{\s*name\s*\}\}/g, r.name.split(' ')[0]).replace(/\{\{\s*link\s*\}\}/g, trackUrl);
       let ok = false;
       try {
-        ok = channel === 'email'
-          ? await sendEmail(r.to, subject!, subject!, `<p>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p><p><a href="${trackUrl}">Open N-Health</a></p><p style="font-size:12px;color:#888">You receive this because you agreed to hear from N-Health. <a href="${unsubBase + r.unsub}">Unsubscribe</a></p>`)
-          : await sendWhatsAppNews(r.to, text + ' ' + trackUrl);
+        const withLink = text.includes(trackUrl) ? text : text + ' ' + trackUrl;
+        if (channel === 'email') ok = await sendMarketingEmail(r.to, subject!, `<p>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p><p><a href="${trackUrl}">Open N-Health</a></p><p style="font-size:12px;color:#888">You receive this because you agreed to hear from N-Health. <a href="${unsubBase + r.unsub}">Unsubscribe</a></p>`);
+        else if (channel === 'sms') ok = await sendSms(r.to, `${withLink}\nStop: ${unsubBase + r.unsub}`);
+        else if (provider === 'waha') ok = await sendWahaText(r.to, `${withLink}\n\nTo stop these messages: ${unsubBase + r.unsub}`);
+        else ok = await sendWhatsAppNews(r.to, withLink);
       } catch { ok = false; }
       ok ? sent++ : failed++;
       if ((sent + failed) % 20 === 0) await prisma.marketingBroadcast.update({ where: { id: bc.id }, data: { sent, failed } }).catch(() => null);
-      await new Promise((ok2) => setTimeout(ok2, channel === 'whatsapp' ? 250 : 150));
+      // WAHA uses a normal WhatsApp number: send slowly and irregularly so it isn't flagged as spam.
+      await wait(channel === 'whatsapp' && provider === 'waha' ? 4000 + Math.random() * 6000 : channel === 'email' ? 150 : 250);
     }
     await prisma.marketingBroadcast.update({ where: { id: bc.id }, data: { sent, failed, status: 'DONE' } }).catch(() => null);
   })().catch(() => null);

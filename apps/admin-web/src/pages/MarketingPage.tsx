@@ -337,10 +337,13 @@ function Broadcast({ links }: { links: any[] }) {
   const imports = useLoad<any[]>('/admin-ops/marketing/imports', []);
   const [f, setF] = useState<any>({ channel: 'email', subject: '', body: 'Hello {{name}},\n\n', linkId: '', users: true, leads: true, roles: [] as string[], countries: '', leadInterests: [] as string[], leadSources: [] as string[] });
   const [msg, setMsg] = useState('');
+  const routes = useLoad<any>('/admin-ops/marketing/outreach', null);
+  const via: Record<string, string> = { brevo: 'Brevo', resend: 'Resend', smsala: 'SMSala', waha: 'WAHA (marketing number)', official: 'official WhatsApp API' };
+  const prov = (c: string) => (routes.data ? (routes.data[c] ? via[routes.data[c]] : 'not set up') : '…');
   const payload = (dryRun: boolean) => ({ channel: f.channel, subject: f.subject, body: f.body, linkId: f.linkId || undefined, dryRun,
     audience: { users: f.users, leads: f.leads, roles: f.roles, leadInterests: f.leadInterests, leadSources: f.leadSources, countries: f.countries.split(',').map((c: string) => c.trim()).filter(Boolean) } });
   const tog = (k: string, v: string) => setF({ ...f, [k]: f[k].includes(v) ? f[k].filter((x: string) => x !== v) : [...f[k], v] });
-  const count = async () => { try { const r = await api.post('/admin-ops/marketing/broadcasts', payload(true)); setMsg(`${r.data.recipients} people will receive it.`); } catch (e) { setMsg(getErrorMessage(e)); } };
+  const count = async () => { try { const r = await api.post('/admin-ops/marketing/broadcasts', payload(true)); const q = r.data.quota; setMsg(`${r.data.recipients} people will receive it${q?.remaining != null ? ` (Brevo: ${q.remaining} of ${q.limit} emails left today)` : ''}.`); } catch (e) { setMsg(getErrorMessage(e)); } };
   const send = async () => {
     try {
       const n = (await api.post('/admin-ops/marketing/broadcasts', payload(true))).data.recipients;
@@ -353,9 +356,9 @@ function Broadcast({ links }: { links: any[] }) {
       <ImportContacts onDone={imports.reload} />
       <div className="card">
         <h3>Send a campaign</h3>
-        <p className="page-subtitle">Goes only to users who ticked "marketing messages" and to leads who gave consent. Every email has an unsubscribe link; WhatsApp messages use your approved "nhealth_news" template, which has a "Stop promotions" button. Use {'{{name}}'} and {'{{link}}'} (the tracking link you pick, so you see who opened it).</p>
+        <p className="page-subtitle">Goes only to users who ticked "marketing messages" and to leads who gave consent. Every email, SMS and WAHA WhatsApp message carries an unsubscribe link; official WhatsApp messages use your approved "nhealth_news" template, which has a "Stop promotions" button. SMS is cut at 480 characters (each 160 is billed as one SMS). WAHA sends one message every 4-10 seconds to protect the number. Use {'{{name}}'} and {'{{link}}'} (the tracking link you pick, so you see who opened it).</p>
         <div className="mk-form">
-          <label className="field">Channel<select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}><option value="email">Email (Resend)</option><option value="whatsapp">WhatsApp</option></select></label>
+          <label className="field">Channel<select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}><option value="email">Email ({prov('email')})</option><option value="sms">SMS ({prov('sms')})</option><option value="whatsapp">WhatsApp ({prov('whatsapp')})</option></select></label>
           {f.channel === 'email' && <label className="field">Subject<input value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></label>}
           <label className="field">Tracking link for {'{{link}}'}<select value={f.linkId} onChange={(e) => setF({ ...f, linkId: e.target.value })}><option value="">Home page (untracked)</option>{links.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select></label>
           <label className="field">Countries (codes, comma-separated, empty = all)<input value={f.countries} placeholder="NG, GH, KE" onChange={(e) => setF({ ...f, countries: e.target.value })} /></label>
@@ -397,6 +400,12 @@ function Settings() {
       <label className="field">Headline<input value={s.data.headline} onChange={(e) => set('headline', e.target.value)} /></label>
       <label className="field">Sub-headline<textarea rows={3} value={s.data.subheadline} onChange={(e) => set('subheadline', e.target.value)} /></label>
       <label className="field">WhatsApp number for "WhatsApp us" (international format)<input value={s.data.whatsappNumber} placeholder="+2348012345678" onChange={(e) => set('whatsappNumber', e.target.value)} /></label>
+      <h3>WhatsApp for campaigns</h3>
+      <label className="field">Send marketing broadcasts through<select value={s.data.whatsappRoute || 'waha'} onChange={(e) => set('whatsappRoute', e.target.value)}>
+        <option value="waha">WAHA - free, separate marketing number (proof phase)</option>
+        <option value="official">Official WhatsApp API - Meta / WhatsDesk (scale phase)</option>
+      </select></label>
+      <p className="page-subtitle">Sign-in codes and account updates always use the official API. If the chosen connection isn't set up, the other one is used. API keys live in the backend environment, not here.</p>
       <h3>Ad pixels (retargeting & ad conversion tracking)</h3>
       <p className="page-subtitle">Visitors are asked for consent first; pixels load only if they accept. Sign-ups and form leads are reported to the ad platforms as conversions.</p>
       <div className="mk-form">

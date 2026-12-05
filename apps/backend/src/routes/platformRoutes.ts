@@ -363,6 +363,7 @@ r.get('/admin-ops/marketing/invites', ...SA, h(mkt.inviteReport));
 r.get('/admin-ops/marketing/settings', ...SA, h(mkt.getSettings));
 r.put('/admin-ops/marketing/settings', ...SA, h(mkt.putSettings));
 r.get('/admin-ops/marketing/broadcasts', ...SA, h(mkt.listBroadcasts));
+r.get('/admin-ops/marketing/outreach', ...SA, h(mkt.outreachStatus));
 r.post('/admin-ops/marketing/import', ...SA, sensitiveLimiter, h(mkt.importContacts));
 r.get('/admin-ops/marketing/imports', ...SA, h(mkt.listImports));
 r.get('/admin-ops/releases', ...SA, h(rel.listReleases));
@@ -385,5 +386,6 @@ r.get('/admin-ops/revenue', ...A, h(fin.revenue));
 r.get('/admin-ops/integrations', ...A, requireSuperAdmin, h(integ.integrationStatus));
 r.post('/admin-ops/integrations/test-email', ...A, requireSuperAdmin, h(integ.testEmail));
 r.post('/admin-ops/integrations/test-whatsapp', ...A, requireSuperAdmin, h(integ.testWhatsApp));
+r.post('/admin-ops/integrations/test-sms', ...A, requireSuperAdmin, h(integ.testSms));
 
 export default r;

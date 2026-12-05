@@ -2,11 +2,12 @@
   {
     "version": "2026.12.05",
     "date": "2026-12-05",
-    "title": "Import marketing contacts",
+    "title": "Marketing outreach: contacts import, SMS and more",
     "announce": false,
     "items": [
       "📣 Super admins choose which app updates are announced to all users (admin → App updates).",
-      "📇 Admins can upload contacts (.vcf, .txt, .csv, .doc, .docx) on the Marketing page and message them in a broadcast."
+      "📇 Admins can upload contacts (.vcf, .txt, .csv, .doc, .docx) on the Marketing page and message them in a broadcast.",
+      "✉️ Marketing broadcasts can go by email through Brevo (daily quota shown), by SMS through SMSala, and on WhatsApp through WAHA (separate marketing number) or the official API (Meta/WhatsDesk)."
     ]
   },
   {

@@ -5,7 +5,9 @@ import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
 import { http } from '../../services/http';
 import { sendEmail } from '../../services/email';
-import { sendWhatsApp } from '../../services/whatsapp';
+import { sendWhatsApp, sendWahaText, lastWahaError } from '../../services/whatsapp';
+import { sendSms, lastSmsError } from '../../services/sms';
+import { brevoQuota } from '../../services/email';
 import { getSupportedBanks } from '../../services/payscrowService';
 import { uid } from './util';
 
@@ -64,8 +66,20 @@ export async function integrationStatus(_req: Request, res: Response) {
       return { ok: keyOk && r.status !== 401 && r.status !== 403 && hook, detail: `${r.status === 401 || r.status === 403 ? 'API key rejected' : 'API key accepted'} (HTTP ${r.status})${hook ? '' : ' • DIDIT_WEBHOOK_SECRET missing'} • workflow ${R.DIDIT_WORKFLOW_ID}` };
     }, { webhookUrl: `${base}/api/webhooks/didit`, lastWebhookAt: (await prisma.kycVerification.findFirst({ where: { NOT: { decision: { equals: null as any } } }, orderBy: { updatedAt: 'desc' }, select: { updatedAt: true } }).catch(() => null))?.updatedAt?.toISOString() ?? null }),
     check('WhatsApp Business (messages & codes)', !!(R.WHATSAPP_TOKEN && R.WHATSAPP_PHONE_NUMBER_ID), async () => {
-      const r = await http.get(`https://graph.facebook.com/${R.WHATSAPP_API_VERSION}/${R.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating`, { headers: { Authorization: `Bearer ${R.WHATSAPP_TOKEN}` }, ...T });
+      const r = await http.get(`${R.WHATSAPP_API_BASE.replace(/\/$/, '')}/${R.WHATSAPP_API_VERSION}/${R.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating`, { headers: { Authorization: `Bearer ${R.WHATSAPP_TOKEN}` }, ...T });
       return { ok: true, detail: `${r.data?.verified_name || ''} ${r.data?.display_phone_number || ''} • quality ${r.data?.quality_rating || 'n/a'} • templates ${R.WHATSAPP_TEMPLATE_OTP}, ${R.WHATSAPP_TEMPLATE_UPDATE}, ${R.WHATSAPP_TEMPLATE_NEWS}` };
+    }),
+    check('Brevo (marketing email)', !!R.BREVO_API_KEY, async () => {
+      const r = await http.get('https://api.brevo.com/v3/account', { headers: { 'api-key': R.BREVO_API_KEY! }, ...T });
+      const q = await brevoQuota();
+      const plan = (r.data?.plan || []).map((p: any) => `${p.type}${p.credits != null ? ` (${p.credits} credits)` : ''}`).join(', ');
+      return { ok: true, detail: `${r.data?.companyName || r.data?.email || 'Account'} • plan ${plan || 'n/a'} • ${q.used} sent today${q.limit ? ` of ${q.limit}` : ''}` };
+    }),
+    check('SMSala (marketing SMS)', !!R.SMSALA_API_TOKEN, async () => ({ ok: !!R.SMSALA_SENDER_ID, detail: R.SMSALA_SENDER_ID ? `Sender ID ${R.SMSALA_SENDER_ID} • ${R.SMSALA_BASE_URL} • use "Send test SMS" to confirm the token` : 'SMSALA_SENDER_ID missing (the approved sender name)' })),
+    check('WAHA (marketing WhatsApp)', !!R.WAHA_URL, async () => {
+      const r = await http.get(`${R.WAHA_URL!.replace(/\/$/, '')}/api/sessions/${encodeURIComponent(R.WAHA_SESSION)}`, { headers: R.WAHA_API_KEY ? { 'X-Api-Key': R.WAHA_API_KEY } : {}, ...T });
+      const st = r.data?.status || 'unknown';
+      return { ok: st === 'WORKING', detail: `Session "${R.WAHA_SESSION}" is ${st}${st === 'WORKING' ? ` • ${r.data?.me?.id?.replace('@c.us', '') || ''}` : ' - open the WAHA dashboard and scan the QR code with the marketing phone'}` };
     }),
     check('Cloudinary (files)', !!(R.CLOUDINARY_CLOUD_NAME && R.CLOUDINARY_API_KEY && R.CLOUDINARY_API_SECRET), async () => {
       const r = await http.get(`https://api.cloudinary.com/v1_1/${R.CLOUDINARY_CLOUD_NAME}/usage`, { auth: { username: R.CLOUDINARY_API_KEY!, password: R.CLOUDINARY_API_SECRET! }, ...T });
@@ -102,7 +116,19 @@ export async function testEmail(req: Request, res: Response) {
 export async function testWhatsApp(req: Request, res: Response) {
   const to = String(req.body?.to || '');
   if (!/^\+?\d{10,15}$/.test(to.replace(/\s/g, ''))) throw ApiError.badRequest('Enter a phone number');
+  if (req.body?.route === 'waha') {
+    if (!(await sendWahaText(to, 'This is a test message from the N-Health admin console. Marketing WhatsApp (WAHA) is working.'))) throw ApiError.badRequest(`WAHA did not send the message: ${lastWahaError || 'check WAHA_URL, WAHA_API_KEY and that the session is WORKING'}`);
+    return res.json({ ok: true, to });
+  }
   const ok = await sendWhatsApp(to, 'This is a test message from the N-Health admin console. WhatsApp is working.');
   if (!ok) throw ApiError.badRequest('WhatsApp did not accept the message - check WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID and that the "nhealth_update" template is approved');
+  res.json({ ok: true, to });
+}
+
+/** POST /api/admin-ops/integrations/test-sms { to } - one real SMS through SMSala. */
+export async function testSms(req: Request, res: Response) {
+  const to = String(req.body?.to || '');
+  if (!/^\+?\d{10,15}$/.test(to.replace(/\s/g, ''))) throw ApiError.badRequest('Enter a phone number');
+  if (!(await sendSms(to, 'N-Health test: SMS is working.'))) throw ApiError.badRequest(`SMSala did not accept the SMS: ${lastSmsError || 'check SMSALA_API_TOKEN and SMSALA_SENDER_ID'}`);
   res.json({ ok: true, to });
 }
