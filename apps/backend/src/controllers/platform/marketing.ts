@@ -7,6 +7,7 @@ import { ApiError } from '../../utils/ApiError';
 import { sendEmail, sendMarketingEmail, brevoReady, brevoQuota } from '../../services/email';
 import { sendWhatsAppNews, sendWahaText, wahaReady, whatsappReady } from '../../services/whatsapp';
 import { sendSms, smsReady } from '../../services/sms';
+import { http } from '../../services/http';
 import { notify } from '../../services/notify';
 import { str, uid } from './util';
 import {
@@ -332,8 +333,19 @@ export async function outreachRoutes() {
   };
 }
 
-/** GET /api/admin-ops/marketing/outreach - the providers behind each broadcast channel and today's email quota. */
-export async function outreachStatus(_req: Request, res: Response) { res.json(await outreachRoutes()); }
+/** GET /api/admin-ops/marketing/outreach - the providers and sender numbers behind each broadcast channel, and today's email quota. */
+export async function outreachStatus(_req: Request, res: Response) {
+  const R = env.raw;
+  const T = { timeout: 5000 };
+  const [waha, official] = await Promise.all([
+    R.WAHA_URL ? http.get(`${R.WAHA_URL.replace(/\/$/, '')}/api/sessions/${encodeURIComponent(R.WAHA_SESSION)}`, { headers: R.WAHA_API_KEY ? { 'X-Api-Key': R.WAHA_API_KEY } : {}, ...T })
+      .then((r) => ({ status: r.data?.status || 'unknown', number: r.data?.me?.id ? '+' + String(r.data.me.id).replace(/@.*/, '') : null })).catch(() => ({ status: 'unreachable', number: null })) : null,
+    R.WHATSAPP_TOKEN && R.WHATSAPP_PHONE_NUMBER_ID ? http.get(`${R.WHATSAPP_API_BASE.replace(/\/$/, '')}/${R.WHATSAPP_API_VERSION}/${R.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name`, { headers: { Authorization: `Bearer ${R.WHATSAPP_TOKEN}` }, ...T })
+      .then((r) => ({ number: r.data?.display_phone_number || null, name: r.data?.verified_name || null })).catch(() => ({ number: null, name: null })) : null,
+  ]);
+  const sender = brevoReady() ? (R.BREVO_SENDER || R.EMAIL_FROM) : R.EMAIL_FROM;
+  res.json({ ...(await outreachRoutes()), senders: { email: sender, sms: R.SMSALA_SENDER_ID || null, waha, official } });
+}
 
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
