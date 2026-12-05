@@ -15,7 +15,7 @@ const envSchema = z.object({
   // Integrations - each feature switches on when its key is present.
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default('N-Health <no-reply@nhealth.com.ng>'),
-  // WhatsApp Business (Meta Cloud API). N-Health sends no SMS: messages go in-app, by email and on WhatsApp.
+  // WhatsApp Business (official Cloud API) for codes and account updates. SMS is used only for opted-in marketing.
   WHATSAPP_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
@@ -23,6 +23,18 @@ const envSchema = z.object({
   WHATSAPP_TEMPLATE_UPDATE: z.string().default('nhealth_update'),
   WHATSAPP_TEMPLATE_NEWS: z.string().default('nhealth_news'),
   WHATSAPP_TEMPLATE_LANG: z.string().default('en'),
+  // Official WhatsApp API base: Meta's Graph API, or another official gateway (e.g. WhatsDesk) with the same API.
+  WHATSAPP_API_BASE: z.string().default('https://graph.facebook.com'),
+  // Marketing outreach only (never codes or account updates):
+  BREVO_API_KEY: z.string().optional(), // marketing emails through Brevo
+  BREVO_SENDER: z.string().optional(), // "Name <address>" verified in Brevo; defaults to EMAIL_FROM
+  BREVO_DAILY_LIMIT: z.coerce.number().default(300), // Brevo free plan: 300 emails/day; 0 = no limit
+  SMSALA_API_TOKEN: z.string().optional(), // marketing SMS through SMSala
+  SMSALA_SENDER_ID: z.string().optional(),
+  SMSALA_BASE_URL: z.string().default('https://api2.smsala.com'),
+  WAHA_URL: z.string().optional(), // self-hosted WAHA (WhatsApp HTTP API) for marketing on a separate number
+  WAHA_API_KEY: z.string().optional(),
+  WAHA_SESSION: z.string().default('default'),
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),

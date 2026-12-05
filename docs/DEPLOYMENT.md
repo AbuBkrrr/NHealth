@@ -44,7 +44,10 @@ See `apps/backend/.env.example` for the full list.
 | Feature | Variables | Provider dashboard steps |
 |---|---|---|
 | Email | `RESEND_API_KEY`, `EMAIL_FROM` | Verify the `nhealth.com.ng` domain in Resend (SPF/DKIM DNS records) |
-| WhatsApp (codes, alerts, news; no SMS) | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_*` | Meta WhatsApp Business; approve the three templates in docs/WHATSAPP.md |
+| WhatsApp, official (codes, alerts, news) | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_*`, `WHATSAPP_API_BASE` | Meta WhatsApp Business (or an official gateway such as WhatsDesk: set `WHATSAPP_API_BASE` to its URL); approve the three templates in docs/WHATSAPP.md |
+| Marketing email | `BREVO_API_KEY`, `BREVO_SENDER`, `BREVO_DAILY_LIMIT` | Brevo → SMTP & API → API keys; verify the sender/domain. Free plan sends 300 emails a day (the Broadcast page shows what is left) |
+| Marketing SMS | `SMSALA_API_TOKEN`, `SMSALA_SENDER_ID` | SMSala dashboard → API token; register the sender ID for Nigeria. Promotional SMS don't reach numbers on DND |
+| Marketing WhatsApp (WAHA) | `WAHA_URL`, `WAHA_API_KEY`, `WAHA_SESSION` | Run WAHA (`docker run -d -p 127.0.0.1:3000:3000 -e WAHA_API_KEY=… devlikeapro/waha`), scan the QR with a **separate** marketing phone. Choose WAHA or official in admin → Marketing → Settings |
 | Files | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | KYC, medical and invoice files are uploaded as *authenticated* (private) assets |
 | Paystack | `PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY` | Webhook URL: `https://<api>/api/webhooks/paystack` |
 | Flutterwave | `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_PUBLIC_KEY`, `FLUTTERWAVE_WEBHOOK_HASH` | Webhook URL: `https://<api>/api/webhooks/flutterwave`. Set the same secret hash in the dashboard |

@@ -86,9 +86,11 @@ export async function locate(ip: string | undefined, headers: Record<string, any
 export interface MarketingSettings {
   metaPixelId: string; googleTagId: string; tiktokPixelId: string;
   whatsappNumber: string; headline: string; subheadline: string;
+  /** Which WhatsApp connection sends marketing broadcasts: self-hosted WAHA (separate number) or the official API. */
+  whatsappRoute: 'waha' | 'official';
 }
 const DEFAULTS: MarketingSettings = {
-  metaPixelId: '', googleTagId: '', tiktokPixelId: '', whatsappNumber: '',
+  metaPixelId: '', googleTagId: '', tiktokPixelId: '', whatsappNumber: '', whatsappRoute: 'waha',
   headline: 'Healthcare in your pocket',
   subheadline: 'Book doctors, order medicines, get lab tests, nurses and ambulances - with verified providers, secure payments and your records in one place.',
 };
@@ -106,6 +108,7 @@ export async function saveMarketingSettings(patch: any, adminId: string) {
     whatsappNumber: clean(patch.whatsappNumber ?? cur.whatsappNumber, 20, /^\+?\d{7,15}$/) ?? cur.whatsappNumber,
     headline: clean(patch.headline ?? cur.headline, 120) || DEFAULTS.headline,
     subheadline: clean(patch.subheadline ?? cur.subheadline, 300) || DEFAULTS.subheadline,
+    whatsappRoute: patch.whatsappRoute === 'official' || patch.whatsappRoute === 'waha' ? patch.whatsappRoute : (cur.whatsappRoute || 'waha'),
   };
   await prisma.platformSetting.upsert({ where: { key: 'marketing' }, create: { key: 'marketing', value: next as any, updatedById: adminId }, update: { value: next as any, updatedById: adminId } });
   return next;

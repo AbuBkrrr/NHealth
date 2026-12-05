@@ -21,7 +21,7 @@ This is a summary for discussion with your lawyer, not legal advice.
 | **Selling insurance as an agent (for commission)** | **Not done.** The Nigerian Insurance Industry Reform Act 2025 (NIIRA) makes it unlawful to act as an insurance agent without a NAICOM licence, with fines and possible jail terms. NAICOM's InsurTech guidelines also cover digital distribution. To earn commission on policies, get a NAICOM corporate agent licence (at least one principal officer with a CIIN proficiency certificate), or partner with a licensed broker. HMO plans fall under NHIA; confirm with NHIA before taking any commission from HMOs | NAICOM / NHIA |
 | **Health insurance** | N-Health lists plans and accredited HMOs. "Request enrolment" passes the request to the HMO; the HMO enrols the person and collects the premium. N-Health never collects premiums | The HMO (NHIA) |
 | Health jobs | A free job board. Job seekers are never charged and employers choose who to hire, so N-Health isn't acting as a recruitment agency | — |
-| Messages | In-app, email and WhatsApp only (**no SMS**). Marketing goes only to people who opted in, with an opt-out | Meta (WhatsApp Business policy); NDPC (consent) |
+| Messages | Account messages: in-app, email and official WhatsApp only (no SMS). Marketing (opted-in people only, every message with an opt-out): email (Brevo), promotional SMS (SMSala) and WhatsApp (WAHA on a separate number, or the official API) | Meta (WhatsApp Business policy); NDPC (consent); NCC (promotional SMS: registered sender ID, DND numbers excluded by the networks) |
 | Identity checks | Didit, or the in-app form reviewed by N-Health staff. NIN is checked only through licensed partners | Didit / NIMC-licensed partners |
 
 ## What N-Health itself still needs

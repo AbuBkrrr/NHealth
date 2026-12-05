@@ -49,6 +49,9 @@ export function Layout() {
             <NavLink to="/marketing" className={({ isActive }) => `nav-link${isActive && new URLSearchParams(location.search).get('tab') !== 'leads' ? ' active' : ''}`}>
               Marketing
             </NavLink>
+            <NavLink to="/releases" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+              App updates
+            </NavLink>
             <NavLink to="/admins" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
               Admin Accounts
             </NavLink>

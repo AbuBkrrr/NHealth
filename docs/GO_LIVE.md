@@ -123,7 +123,7 @@ The backend is set up for **Didit API v3**:
 
 ---
 
-## Step 6 — WhatsApp Business (codes, emergency alerts, reminders; N-Health sends no SMS) (30 min + template approval)
+## Step 6 — WhatsApp Business (codes, emergency alerts, reminders) (30 min + template approval)
 
 Follow [docs/WHATSAPP.md](WHATSAPP.md):
 1. Create the WhatsApp Business app and phone number in Meta, and a permanent access token.

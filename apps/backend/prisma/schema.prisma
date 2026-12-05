@@ -1694,10 +1694,12 @@ model MarketingLead {
   status       String         @default("NEW") // NEW, CONTACTED, REGISTERED, LOST
   userId       String?
   unsubscribed Boolean        @default(false)
+  source       String? // "import: <file name>" for contacts uploaded by an admin
   createdAt    DateTime       @default(now())
 
   @@index([createdAt])
   @@index([email])
+  @@index([source])
 }
 
 /// Signup attributed to a marketing link (first touch on that device).

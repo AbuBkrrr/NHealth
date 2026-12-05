@@ -1899,3 +1899,49 @@ describe('admin KYC reminders', () => {
     expect((await request(app).post('/api/admin-ops/kyc/remind').set(auth(p.token)).send({ all: true })).status).toBe(403);
   });
 });
+
+describe('marketing contact import', () => {
+  it('previews, needs consent, imports new contacts and targets them in a broadcast', async () => {
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const tok = (await import('../src/utils/jwt')).signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const n = String(Date.now()).slice(-7);
+    const filename = `friends-${n}.txt`;
+    const data = Buffer.from(`Amina 0803${n}\nMusa musa-${n}@example.com\n`).toString('base64');
+    const pv = await request(app).post('/api/admin-ops/marketing/import').set(auth(tok)).send({ filename, data, preview: true }).expect(200);
+    expect(pv.body.new).toBe(2);
+    expect((await request(app).post('/api/admin-ops/marketing/import').set(auth(tok)).send({ filename, data })).status).toBe(400);
+    const r = await request(app).post('/api/admin-ops/marketing/import').set(auth(tok)).send({ filename, data, consent: true, interest: 'DOCTOR' }).expect(201);
+    expect(r.body.imported).toBe(2);
+    // Importing again adds nobody.
+    expect((await request(app).post('/api/admin-ops/marketing/import').set(auth(tok)).send({ filename, data, consent: true })).body.imported).toBe(0);
+    const lists = await request(app).get('/api/admin-ops/marketing/imports').set(auth(tok)).expect(200);
+    expect(lists.body.find((x: any) => x.source === 'import: ' + filename).count).toBe(2);
+    const dry = await request(app).post('/api/admin-ops/marketing/broadcasts').set(auth(tok)).send({ channel: 'email', dryRun: true, audience: { leads: true, leadSources: ['import: ' + filename] } }).expect(200);
+    expect(dry.body.recipients).toBe(1);
+    const sms = await request(app).post('/api/admin-ops/marketing/broadcasts').set(auth(tok)).send({ channel: 'sms', dryRun: true, audience: { leads: true, leadSources: ['import: ' + filename] } }).expect(200);
+    expect(sms.body.recipients).toBe(1);
+    const routes = await request(app).get('/api/admin-ops/marketing/outreach').set(auth(tok)).expect(200);
+    expect(routes.body).toHaveProperty('whatsappRoute', 'waha');
+    const set = await request(app).put('/api/admin-ops/marketing/settings').set(auth(tok)).send({ whatsappRoute: 'official' }).expect(200);
+    expect(set.body.whatsappRoute).toBe('official');
+  });
+});
+
+describe('admin app-update announcements', () => {
+  it('lists releases and announces a chosen one once', async () => {
+    const admin = await prisma.user.create({ data: { email: `adm-${uniq()}@test.io`, name: 'Admin', passwordHash: 'x', role: 'ADMIN', isSuperAdmin: true } });
+    const tok = (await import('../src/utils/jwt')).signToken({ userId: admin.id, role: 'ADMIN' as any, isSuperAdmin: true, tv: 0 } as any, process.env.JWT_SECRET!, '1h');
+    const list = await request(app).get('/api/admin-ops/releases').set(auth(tok)).expect(200);
+    expect(list.body.releases.length).toBeGreaterThan(0);
+    const v = list.body.releases[list.body.releases.length - 1].version;
+    await prisma.platformSetting.deleteMany({ where: { key: 'release_announcements' } });
+    await request(app).post('/api/admin-ops/releases/announce').set(auth(tok)).send({ version: v, title: 'Hello', body: 'New things' }).expect(202);
+    expect((await request(app).post('/api/admin-ops/releases/announce').set(auth(tok)).send({ version: v })).status).toBe(409);
+    expect((await request(app).post('/api/admin-ops/releases/announce').set(auth(tok)).send({ version: 'nope' })).status).toBe(404);
+    const after = await request(app).get('/api/admin-ops/releases').set(auth(tok)).expect(200);
+    expect(after.body.releases.find((r: any) => r.version === v).announced.title).toBe('Hello');
+    await new Promise((r) => setTimeout(r, 300));
+    await prisma.platformSetting.deleteMany({ where: { key: 'release_announcements' } });
+    await prisma.notification.deleteMany({ where: { type: 'update' } });
+  });
+});
