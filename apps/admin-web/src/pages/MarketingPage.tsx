@@ -390,6 +390,8 @@ function Broadcast({ links }: { links: any[] }) {
 
 function Settings() {
   const s = useLoad<any>('/admin-ops/marketing/settings', null);
+  const o = useLoad<any>('/admin-ops/marketing/outreach', null);
+  const sd = o.data?.senders;
   const [msg, setMsg] = useState('');
   if (!s.data) return <div className="empty-state">{s.error || 'Loading…'}</div>;
   const set = (k: string, v: string) => s.setData({ ...s.data, [k]: v });
@@ -405,9 +407,24 @@ function Settings() {
         <option value="waha">WAHA - free, separate marketing number (proof phase)</option>
         <option value="official">Official WhatsApp API - Meta / WhatsDesk (scale phase)</option>
       </select></label>
-      <p className="page-subtitle">Sign-in codes and account updates always use the official API. If the chosen connection isn't set up, the other one is used. API keys live in the backend environment, not here.</p>
+      <p className="page-subtitle">Sign-in codes and account updates always use the official API. If the chosen connection isn't connected (for example WAHA's phone is logged out or the number is restricted), campaigns use the other one automatically, also in the middle of a campaign. API keys live in the backend environment, not here.</p>
+      <h3>Senders in use</h3>
+      {!o.data ? <p className="mk-sub">{o.error || 'Checking…'}</p> : (
+        <table><tbody>
+          <tr><td>WhatsApp (WAHA, marketing)</td><td>{sd.waha ? `${sd.waha.number || 'no phone linked'} · ${sd.waha.status}` : 'Not set up (WAHA_URL)'}</td><td className="mk-sub">Change: in the WAHA dashboard, log the session out and scan the QR code with the new phone</td></tr>
+          <tr><td>WhatsApp (official)</td><td>{sd.official ? `${sd.official.number || '?'} ${sd.official.name ? '· ' + sd.official.name : ''}` : 'Not set up (WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID)'}</td><td className="mk-sub">Change: add the number in Meta WhatsApp Manager (or WhatsDesk), then update WHATSAPP_PHONE_NUMBER_ID</td></tr>
+          <tr><td>SMS (SMSala)</td><td>{sd.sms ? `Sender ID "${sd.sms}"` : 'Not set up (SMSALA_API_TOKEN, SMSALA_SENDER_ID)'}</td><td className="mk-sub">SMS shows a sender name, not a number. Register new ones in SMSala, then update SMSALA_SENDER_ID</td></tr>
+          <tr><td>Email ({o.data.email || 'not set up'})</td><td>{sd.email}{o.data.brevo?.limit ? ` · ${o.data.brevo.remaining}/${o.data.brevo.limit} left today` : ''}</td><td className="mk-sub">Change: BREVO_SENDER (verified in Brevo)</td></tr>
+        </tbody></table>
+      )}
       <h3>Ad pixels (retargeting & ad conversion tracking)</h3>
       <p className="page-subtitle">Visitors are asked for consent first; pixels load only if they accept. Sign-ups and form leads are reported to the ad platforms as conversions.</p>
+      <ul className="mk-sub">
+        <li><b>Meta:</b> business.facebook.com → Events Manager → Connect data sources → Web → create a Pixel/dataset → copy its ID (15-16 digits).</li>
+        <li><b>Google:</b> analytics.google.com → Admin → Data streams → your web stream → Measurement ID (G-…); or Google Ads → Goals → Conversions → Google tag (AW-…).</li>
+        <li><b>TikTok:</b> ads.tiktok.com → Tools → Events → Web events → set up manually → copy the Pixel ID.</li>
+        <li>Add {'nhealth.com.ng'} as the website/domain in each one.</li>
+      </ul>
       <div className="mk-form">
         <label className="field">Meta (Facebook/Instagram) Pixel ID<input value={s.data.metaPixelId} placeholder="123456789012345" onChange={(e) => set('metaPixelId', e.target.value)} /></label>
         <label className="field">Google tag ID (GA4 / Ads)<input value={s.data.googleTagId} placeholder="G-XXXXXXX or AW-XXXXXXX" onChange={(e) => set('googleTagId', e.target.value)} /></label>

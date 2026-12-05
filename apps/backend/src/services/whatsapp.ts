@@ -53,6 +53,23 @@ export const sendWhatsAppNews = (to: string, text: string) => send(to, env.raw.W
 export const wahaReady = () => !!env.raw.WAHA_URL;
 export let lastWahaError = '';
 
+/** The WAHA session's state ('WORKING', 'SCAN_QR_CODE', 'FAILED', 'STOPPED', 'unreachable'), cached for a minute. */
+let wahaCache: { at: number; status: string; number: string | null } | null = null;
+export async function wahaStatus(fresh = false): Promise<{ status: string; number: string | null }> {
+  if (!wahaReady()) return { status: 'not set up', number: null };
+  if (!fresh && wahaCache && Date.now() - wahaCache.at < 60_000) return wahaCache;
+  try {
+    const r = await http.get(`${env.raw.WAHA_URL!.replace(/\/$/, '')}/api/sessions/${encodeURIComponent(env.raw.WAHA_SESSION)}`,
+      { headers: env.raw.WAHA_API_KEY ? { 'X-Api-Key': env.raw.WAHA_API_KEY } : {}, timeout: 5000 });
+    wahaCache = { at: Date.now(), status: String(r.data?.status || 'unknown'), number: r.data?.me?.id ? '+' + String(r.data.me.id).replace(/@.*/, '') : null };
+  } catch { wahaCache = { at: Date.now(), status: 'unreachable', number: null }; }
+  return wahaCache;
+}
+/** True when WAHA is set up and its WhatsApp session is connected. */
+export const wahaWorking = async (fresh = false) => (await wahaStatus(fresh)).status === 'WORKING';
+/** Tests only. */
+export const resetWahaCache = () => { wahaCache = null; };
+
 /** A free-text WhatsApp message through WAHA (https://waha.devlike.pro). Marketing broadcasts only. */
 export async function sendWahaText(to: string, text: string): Promise<boolean> {
   const phone = normalisePhone(to);

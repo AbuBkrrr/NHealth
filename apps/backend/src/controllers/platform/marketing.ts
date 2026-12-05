@@ -5,8 +5,9 @@ import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
 import { sendEmail, sendMarketingEmail, brevoReady, brevoQuota } from '../../services/email';
-import { sendWhatsAppNews, sendWahaText, wahaReady, whatsappReady } from '../../services/whatsapp';
+import { sendWhatsAppNews, sendWahaText, wahaStatus, wahaWorking, whatsappReady } from '../../services/whatsapp';
 import { sendSms, smsReady } from '../../services/sms';
+import { http } from '../../services/http';
 import { notify } from '../../services/notify';
 import { str, uid } from './util';
 import {
@@ -322,7 +323,9 @@ async function recipients(a: Audience, channel: 'email' | 'whatsapp' | 'sms') {
 /** Which provider each channel uses right now (the WhatsApp route falls back to whichever connection is set up). */
 export async function outreachRoutes() {
   const s = await getMarketingSettings();
-  const wa = s.whatsappRoute === 'official' ? (whatsappReady() ? 'official' : wahaReady() ? 'waha' : null) : (wahaReady() ? 'waha' : whatsappReady() ? 'official' : null);
+  // WAHA counts only while its WhatsApp session is connected; otherwise campaigns use the official API.
+  const waha = await wahaWorking();
+  const wa = s.whatsappRoute === 'official' ? (whatsappReady() ? 'official' : waha ? 'waha' : null) : (waha ? 'waha' : whatsappReady() ? 'official' : null);
   return {
     email: brevoReady() ? 'brevo' : env.raw.RESEND_API_KEY ? 'resend' : null,
     sms: smsReady() ? 'smsala' : null,
@@ -332,8 +335,18 @@ export async function outreachRoutes() {
   };
 }
 
-/** GET /api/admin-ops/marketing/outreach - the providers behind each broadcast channel and today's email quota. */
-export async function outreachStatus(_req: Request, res: Response) { res.json(await outreachRoutes()); }
+/** GET /api/admin-ops/marketing/outreach - the providers and sender numbers behind each broadcast channel, and today's email quota. */
+export async function outreachStatus(_req: Request, res: Response) {
+  const R = env.raw;
+  const T = { timeout: 5000 };
+  const [waha, official] = await Promise.all([
+    R.WAHA_URL ? wahaStatus(true) : null,
+    R.WHATSAPP_TOKEN && R.WHATSAPP_PHONE_NUMBER_ID ? http.get(`${R.WHATSAPP_API_BASE.replace(/\/$/, '')}/${R.WHATSAPP_API_VERSION}/${R.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name`, { headers: { Authorization: `Bearer ${R.WHATSAPP_TOKEN}` }, ...T })
+      .then((r) => ({ number: r.data?.display_phone_number || null, name: r.data?.verified_name || null })).catch(() => ({ number: null, name: null })) : null,
+  ]);
+  const sender = brevoReady() ? (R.BREVO_SENDER || R.EMAIL_FROM) : R.EMAIL_FROM;
+  res.json({ ...(await outreachRoutes()), senders: { email: sender, sms: R.SMSALA_SENDER_ID || null, waha, official } });
+}
 
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -361,7 +374,8 @@ export async function broadcast(req: Request, res: Response) {
 
   // Send in the background, gently (providers rate-limit bulk sending).
   (async () => {
-    let sent = 0, failed = 0;
+    let sent = 0, failed = 0, wahaFails = 0;
+    let via = provider;
     const unsubBase = String(env.publicUrl).replace(/\/$/, '') + '/api/mkt/unsubscribe?t=';
     for (const r of list) {
       const text = body.replace(/\{\{\s*name\s*\}\}/g, r.name.split(' ')[0]).replace(/\{\{\s*link\s*\}\}/g, trackUrl);
@@ -370,13 +384,22 @@ export async function broadcast(req: Request, res: Response) {
         const withLink = text.includes(trackUrl) ? text : text + ' ' + trackUrl;
         if (channel === 'email') ok = await sendMarketingEmail(r.to, subject!, `<p>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p><p><a href="${trackUrl}">Open N-Health</a></p><p style="font-size:12px;color:#888">You receive this because you agreed to hear from N-Health. <a href="${unsubBase + r.unsub}">Unsubscribe</a></p>`);
         else if (channel === 'sms') ok = await sendSms(r.to, `${withLink}\nStop: ${unsubBase + r.unsub}`);
-        else if (provider === 'waha') ok = await sendWahaText(r.to, `${withLink}\n\nTo stop these messages: ${unsubBase + r.unsub}`);
+        else if (via === 'waha') ok = await sendWahaText(r.to, `${withLink}\n\nTo stop these messages: ${unsubBase + r.unsub}`);
         else ok = await sendWhatsAppNews(r.to, withLink);
       } catch { ok = false; }
+      // If WAHA's session drops mid-campaign (phone logged out, number restricted), carry on through the official API.
+      if (via === 'waha') {
+        wahaFails = ok ? 0 : wahaFails + 1;
+        if (wahaFails >= 3 && !(await wahaWorking(true)) && whatsappReady()) {
+          via = 'official';
+          console.warn('[marketing] WAHA is not connected - continuing broadcast', bc.id, 'through the official WhatsApp API');
+          if (!ok) { try { ok = await sendWhatsAppNews(r.to, text.includes(trackUrl) ? text : text + ' ' + trackUrl); } catch { ok = false; } }
+        }
+      }
       ok ? sent++ : failed++;
       if ((sent + failed) % 20 === 0) await prisma.marketingBroadcast.update({ where: { id: bc.id }, data: { sent, failed } }).catch(() => null);
       // WAHA uses a normal WhatsApp number: send slowly and irregularly so it isn't flagged as spam.
-      await wait(channel === 'whatsapp' && provider === 'waha' ? 4000 + Math.random() * 6000 : channel === 'email' ? 150 : 250);
+      await wait(channel === 'whatsapp' && via === 'waha' ? 4000 + Math.random() * 6000 : channel === 'email' ? 150 : 250);
     }
     await prisma.marketingBroadcast.update({ where: { id: bc.id }, data: { sent, failed, status: 'DONE' } }).catch(() => null);
   })().catch(() => null);

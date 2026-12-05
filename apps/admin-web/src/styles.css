@@ -132,13 +132,16 @@ th { color: var(--text-secondary); font-weight: 600; font-size: 12px; text-trans
 .badge-role { background: var(--primary-light); color: var(--primary-dark); }
 .badge-super { background: #FEF7E0; color: #B06000; }
 
-input, select {
+input, select, textarea {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 14px;
   width: 100%;
+  box-sizing: border-box;
 }
+textarea { display: block; font-family: inherit; resize: vertical; }
+label.field { display: block; }
 
 button {
   border: none;
