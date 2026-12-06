@@ -1,6 +1,7 @@
 // App updates: tells people when a new version is ready (Update now = one tap) and shows what changed after updating.
 // Release notes live in public/whats-new.json (newest first); add an entry for every user-facing change.
 import { esc, modal, $ } from './ui.js';
+import { state } from './store.js';
 
 /* global __RELEASE__ */
 export const RUNNING = typeof __RELEASE__ !== 'undefined' ? __RELEASE__ : '0';
@@ -12,6 +13,8 @@ const store = { get: (k) => { try { return localStorage.getItem(k); } catch { re
 async function notes() {
   try { const r = await fetch('/whats-new.json', { cache: 'no-store' }); return r.ok ? await r.json() : []; } catch { return []; }
 }
+/** Notes people see: not silent fixes ("announce": false), and admin-only changes ("admin": true) only for admins. */
+const visible = (rels) => rels.filter((r) => r.announce !== false && (!r.admin || state.user?.role === 'ADMIN'));
 const list = (rels) => rels.map((r) => `<div style="margin:10px 0"><b>${esc(r.title)}</b><div class="small muted">${esc(r.date || r.version)}</div>
   <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;line-height:1.6">${(r.items || []).map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`).join('');
 
@@ -33,7 +36,7 @@ export async function applyUpdate() {
 /** Shows the "Update ready" bar with what is new. */
 export async function showUpdateReady() {
   if (banner || reloading) return;
-  const rels = (await notes()).filter((r) => newer(r.version, RUNNING));
+  const rels = visible((await notes()).filter((r) => newer(r.version, RUNNING)));
   const head = rels[0];
   banner = document.createElement('div');
   banner.setAttribute('role', 'status');
@@ -55,7 +58,7 @@ export async function showWhatsNew(force = false) {
   const seen = store.get(SEEN);
   store.set(SEEN, RUNNING);
   if (!force && (!seen || !newer(RUNNING, seen))) return;
-  const rels = (await notes()).filter((r) => !newer(r.version, RUNNING) && (force || newer(r.version, seen)));
+  const rels = visible((await notes()).filter((r) => !newer(r.version, RUNNING) && (force || newer(r.version, seen))));
   const shown = force ? rels.slice(0, 3) : rels;
   if (!shown.length) return;
   modal(`<h3 style="margin:0 0 4px">✨ ${force ? "What's new" : "You're up to date"}</h3><p class="small muted" style="margin:0">${force ? 'Recent changes to N-Health' : 'Here is what changed in this update'}</p>${list(shown)}<button class="btn btn-primary btn-block mt8" data-close>Got it</button>`,

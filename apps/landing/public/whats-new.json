@@ -6,8 +6,10 @@
     "announce": false,
     "items": [
       "🛠️ Admin Marketing settings show the WhatsApp numbers, SMS sender ID and email sender in use, explain where to find ad pixel IDs, and fix the sub-headline box layout.",
-      "🔁 WhatsApp campaigns switch to the official API automatically when the WAHA marketing number is disconnected or restricted."
-    ]
+      "🔁 WhatsApp campaigns switch to the official API automatically when the WAHA marketing number is disconnected or restricted.",
+      "🔕 Admin-only changes and silent fixes no longer pop up for users after an update."
+    ],
+    "admin": true
   },
   {
     "version": "2026.12.05",
@@ -18,7 +20,8 @@
       "📣 Super admins choose which app updates are announced to all users (admin → App updates).",
       "📇 Admins can upload contacts (.vcf, .txt, .csv, .doc, .docx) on the Marketing page and message them in a broadcast.",
       "✉️ Marketing broadcasts can go by email through Brevo (daily quota shown), by SMS through SMSala, and on WhatsApp through WAHA (separate marketing number) or the official API (Meta/WhatsDesk)."
-    ]
+    ],
+    "admin": true
   },
   {
     "version": "2026.12.04.6",
@@ -37,7 +40,8 @@
     "announce": false,
     "items": [
       "💬 Admins: tapping a live chat alert now opens the conversation so you can reply or close it in the app."
-    ]
+    ],
+    "admin": true
   },
   {
     "version": "2026.12.04.4",
