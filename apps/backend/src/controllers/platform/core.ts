@@ -12,7 +12,7 @@ import { vapidPublicKey, notify } from '../../services/notify';
 import { storeFile, parseDataUri } from '../../services/storage';
 import { distanceKm } from '../../utils/geo';
 import { getFinance, getDonationPartner } from '../../services/settings';
-import { str, num, uid, page } from './util';
+import { str, num, uid, page, nearRank } from './util';
 export const PRIVACY_ACK_DAYS = 7, PRIVACY_RESOLVE_DAYS = 30;
 import { COIN_VALUE_NGN, INVITE_REWARD_COINS, toCoins } from '../../services/coins';
 
@@ -116,10 +116,11 @@ export async function directory(req: Request, res: Response) {
   });
   const lat = num(req.query.lat), lng = num(req.query.lng);
   const city = str(req.query.city)?.toLowerCase();
-  let items: any[] = users.map(flatten).filter((x: any) => !city || String(x.city || x.location || '').toLowerCase().includes(city));
+  let items: any[] = users.map((u: any) => ({ ...flatten(u), state: (u.doctorProfile || u.nurseProfile || u.pharmacyProfile || u.labProfile || u.institutionProfile)?.state ?? null })).filter((x: any) => !city || String(x.city || x.location || '').toLowerCase().includes(city));
   if (lat !== undefined && lng !== undefined) items = items.map((x) => ({ ...x, distanceKm: x.lat != null && x.lng != null ? Math.round(distanceKm(lat, lng, x.lat, x.lng) * 10) / 10 : null }));
-  const sort = str(req.query.sort);
-  items.sort((a, b) => sort === 'distance' ? (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9)
+  const sort = str(req.query.sort), st = str(req.query.state, 40);
+  // Nearest: within 50 km first, then the patient's state (when their position is only approximate), then by distance.
+  items.sort((a, b) => sort === 'distance' ? nearRank(b.distanceKm, b.state, st) - nearRank(a.distanceKm, a.state, st) || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9)
     : sort === 'fee' ? (a.fee ?? 1e12) - (b.fee ?? 1e12)
     : (Number(b.verified) - Number(a.verified)) || (b.rating ?? 0) - (a.rating ?? 0));
   res.json(items.slice(0, 100));

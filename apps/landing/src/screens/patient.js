@@ -16,6 +16,25 @@ const roughPos = (p) => p && p.accuracy > 3000;
 /** Query part for "near me" searches: the exact position if we have one, and the person's state (used when the position is rough). */
 const nearQ = (p) => (p && !roughPos(p) ? `&lat=${p.lat}&lng=${p.lng}` : '') + (state.user?.patientProfile?.state ? '&state=' + encodeURIComponent(state.user.patientProfile.state) : '');
 
+const NEAR_KM = 50;
+/**
+ * Every "near me" list: if nothing is within NEAR_KM, or the position is missing or only approximate (computers and phones
+ * with GPS off report the internet provider's city), a banner at the top asks the person to turn on GPS and reloads with it.
+ */
+function gpsAsk(box, p, kms, reload) {
+  if (!box) return;
+  const exact = p && !roughPos(p);
+  if (exact && kms.some((k) => k != null && k <= NEAR_KM)) return;
+  const msg = !p ? 'Turn on location (GPS) to see the services nearest to you.'
+    : !exact ? 'Your location is only approximate, so these may not be the nearest. Turn on GPS to see what is closest to you.'
+    : `Nothing on N-Health within ${NEAR_KM} km of you yet, so places further away are shown. If that looks wrong, turn on GPS and try again.`;
+  box.insertAdjacentHTML('afterbegin', `<div class="banner warn small" data-gpsask>📍 ${msg} <button class="btn btn-sm btn-primary" data-gps style="margin-top:6px">📍 Use my GPS</button></div>`);
+  $('[data-gps]', box).onclick = (e) => busy(e.target, async () => {
+    try { myPos = await locatePrecise({ target: 100, timeout: 20000 }); reload(); }
+    catch (err) { if (err.denied) locationHelp(); else toast('⚠️ ' + err.message); }
+  });
+}
+
 // ================= HOME =================
 export async function homeScreen(el) {
   const u = state.user;
@@ -74,13 +93,17 @@ export async function homeScreen(el) {
   pos().then(async (p) => {
     const exact = p && !roughPos(p), st = state.user?.patientProfile?.state || '';
     const mine = exact ? (await get(`/directory?type=INSTITUTION&sort=distance&lat=${p.lat}&lng=${p.lng}`).catch(() => [])).filter((x) => x.distanceKm != null && x.distanceKm <= 50).slice(0, 2) : [];
+    const kms = mine.map((x) => x.distanceKm);
     let rows = mine.map((x) => item({ avatarHtml: '<div class="avatar institution-avatar">🏥</div>', title: esc(x.name), sub: '📍 ' + x.distanceKm + ' km • ' + (x.rating ? '⭐ ' + x.rating : esc(x.title)), trailing: verifiedBadge(x.verified), attrs: `data-go="/provider/${x.userId}"` }));
     if (rows.length < 2 && (exact || st)) {
       const ls = await get(`/facilities/search?limit=${2 - rows.length}&category=${FIND.HOSPITAL.cats}` + (exact ? `&lat=${p.lat}&lng=${p.lng}` : '&state=' + encodeURIComponent(st))).catch(() => []);
+      kms.push(...ls.map((x) => x.distanceKm));
       rows = rows.concat(ls.map((x) => item({ avatarHtml: '<div class="avatar institution-avatar">🏥</div>', title: esc(x.name), sub: (x.distanceKm != null ? '📍 ' + x.distanceKm + ' km • ' : '') + esc([x.lga, x.state].filter(Boolean).join(', ')), attrs: 'data-go="/patient/find?type=HOSPITAL"' })));
     }
     if (!rows.length) rows = [item({ icon: '📍', title: 'See hospitals near you', sub: 'Turn on location (GPS), or choose your state', attrs: 'data-go="/patient/find?type=HOSPITAL"' })];
-    if ($('#fac', el)) $('#fac', el).innerHTML = card(cardHead('🏥 Find Facility', '<a class="link" data-go="/patient/find?type=HOSPITAL" style="color:var(--institution-color)">Search</a>') + rows.join('') + (exact ? '' : '<div class="small muted" style="margin:6px 4px 0">' + (st ? `In ${esc(st)}. ` : '') + 'Your exact location is not available on this device.</div>'), 'style="border:2px solid var(--institution-color)"');
+    if (!$('#fac', el)) return;
+    $('#fac', el).innerHTML = card(cardHead('🏥 Find Facility', '<a class="link" data-go="/patient/find?type=HOSPITAL" style="color:var(--institution-color)">Search</a>') + rows.join('') + (exact || !st ? '' : `<div class="small muted" style="margin:6px 4px 0">Showing ${esc(st)}.</div>`), 'style="border:2px solid var(--institution-color)"');
+    gpsAsk($('#fac .card', el) || $('#fac', el), p, kms, () => homeScreen(el));
   }).catch(() => null);
   get('/directory?verified=1&sort=rating').then((list) => {
     const top = list.filter((x) => ['DOCTOR', 'NURSE'].includes(x.role)).slice(0, 2);
@@ -429,6 +452,7 @@ function erChooser(box, nums, redraw) {
     if (!hs.length) {
       hl.innerHTML = card(empty('🏥', 'No emergency units on N-Health near you yet.', `<a class="btn btn-danger btn-sm" href="tel:${nums[0]}">📞 Call ${nums[0]}</a> <button class="btn btn-outline btn-sm" id="toamb">🚑 Request an ambulance</button>`));
       $('#toamb', hl).onclick = () => { sessionStorage.setItem('nh_em_mode', 'amb'); redraw(); };
+      gpsAsk(hl, pos, [], () => list(myPos));
       unlisted();
       return;
     }
@@ -449,6 +473,7 @@ function erChooser(box, nums, redraw) {
         <div class="small muted">${fresh ? 'Updated ' + ago(h.erUpdatedAt) : '⚠️ Not updated recently - call to confirm'}</div>
         <div class="row mt8">${h.erOpen ? `<button class="btn btn-danger btn-sm grow" data-goto="${h.id}" data-name="${esc(h.name)}">🚨 Go here - tell them I'm coming</button>` : ''}${h.phone ? `<a class="btn btn-outline btn-sm" href="tel:${esc(h.phone)}">📞</a>` : ''}</div>`, h.erOpen ? '' : 'style="opacity:.7"');
     }).join('');
+    gpsAsk(hl, pos, hs.map((h) => h.distanceKm), () => list(myPos));
     unlisted();
     hl.onclick = async (e) => {
       const b = e.target.closest('[data-goto]'); if (!b) return;
@@ -680,13 +705,15 @@ export async function findScreen(el, _p, q) {
       const list = await get(`/medicines/search?q=${encodeURIComponent(qv.trim())}` + nearQ(p)).catch(() => []);
       box.innerHTML = list.length ? list.map(medCard).join('')
         : empty('💊', 'No pharmacy on N-Health has this in stock yet. Try another name or brand.');
+      gpsAsk(box, p, list.map((m) => m.distanceKm), load);
       return;
     }
-    if (!p && !st && qv.trim().length < 2 && type !== 'HMO') { box.innerHTML = empty('📍', 'Share your location or choose a state to see what is near you.'); return; }
+    if (!p && !st && qv.trim().length < 2 && type !== 'HMO') { box.innerHTML = empty('📍', 'Share your location or choose a state to see what is near you.'); gpsAsk(box, p, [], load); return; }
     const url = `/facilities/search?limit=40&category=${f.cats}` + (qv.trim().length >= 2 ? '&q=' + encodeURIComponent(qv.trim()) : '') + (st ? '&state=' + encodeURIComponent(st) : '') + (p ? `&lat=${p.lat}&lng=${p.lng}` : '');
     const list = await get(url).catch(() => []);
     box.innerHTML = (type === 'BLOOD' ? `<div class="banner info" data-go="/patient/donations">❤️ Need blood urgently? Post a blood request and nearby donors are alerted.</div>` : '')
       + (list.length ? list.map((x) => listingCard(x, { blood: type === 'BLOOD' })).join('') + '<p class="small muted center">Data: GRID3 (CC BY 4.0), © OpenStreetMap contributors, NHIA, NBSA</p>' : empty('🔍', 'Nothing found here yet.'));
+    if (!st && type !== 'HMO') gpsAsk(box, p, list.map((x) => x.distanceKm), load);
   };
   $$('[data-ft]', el).forEach((c) => (c.onclick = () => { type = c.dataset.ft; $$('[data-ft]', el).forEach((x) => x.classList.toggle('active', x === c)); load(); }));
   let t; $('#fq', el).oninput = (e) => { clearTimeout(t); qv = e.target.value; t = setTimeout(load, 350); };
@@ -703,22 +730,23 @@ const medCard = (m) => card(`<div class="row"><div class="avatar pharmacy-avatar
 // ================= PROVIDERS & FACILITIES =================
 const TYPES = [['ALL', 'All'], ['DOCTOR', '👨‍⚕️ Doctors'], ['ALLIED', '🦷 Specialists'], ['NURSE', '👩‍⚕️ Nurses'], ['PHARMACY', '💊 Pharmacies'], ['LAB', '🔬 Diagnostic centers'], ['AMBULANCE', '🚑 Ambulance'], ['INSTITUTION', '🏥 Facilities']];
 export async function providersScreen(el, _p, q, facilitiesOnly = false) {
-  let type = facilitiesOnly ? 'INSTITUTION' : q.type || 'ALL', sort = 'rating', qv = '';
+  let type = facilitiesOnly ? 'INSTITUTION' : q.type || 'ALL', sort = 'distance', qv = '';
   el.innerHTML = appBar({ title: facilitiesOnly ? '🏥 Facilities' : '🏥 Providers', back: '/patient/home' }) +
     `<div class="form-group"><input id="pq" placeholder="🔍 Search name, specialty, hospital…"></div>
     ${facilitiesOnly ? '' : `<div class="hscroll">${TYPES.map(([k, l]) => `<span class="chip ${k === type ? 'active' : ''}" data-t="${k}">${l}</span>`).join('')}</div>`}
-    <div class="row between mb8"><span class="muted" id="cnt"></span><select id="sort" style="border:none;background:none;font-size:12px;color:var(--primary)"><option value="rating">Top rated</option><option value="distance">Nearest</option><option value="fee">Lowest fee</option></select></div>
+    <div class="row between mb8"><span class="muted" id="cnt"></span><select id="sort" style="border:none;background:none;font-size:12px;color:var(--primary)"><option value="distance">Nearest</option><option value="rating">Top rated</option><option value="fee">Lowest fee</option></select></div>
     <div id="pl">${skeleton(4)}</div><div id="unl"></div>`;
   const load = async () => {
-    const p = sort === 'distance' || ['INSTITUTION', 'LAB', 'PHARMACY'].includes(type) ? await pos() : myPos;
+    const p = await pos();
     // Specialists = dentists, optometrists, physios… (doctor profile with an allied profession); Doctors = medical doctors only
     const tq = type === 'ALLIED' ? 'DOCTOR&profession=ALLIED' : type === 'DOCTOR' ? 'DOCTOR&profession=DOCTOR' : type;
-    const list = await get(`/directory?type=${tq}&q=${encodeURIComponent(qv)}&sort=${sort}` + (p ? `&lat=${p.lat}&lng=${p.lng}` : ''));
+    const list = await get(`/directory?type=${tq}&q=${encodeURIComponent(qv)}&sort=${sort}` + nearQ(p));
     $('#cnt', el).textContent = list.length + ' found';
     $('#pl', el).innerHTML = list.length ? list.map((x) => x.role === 'INSTITUTION'
       ? `<div class="facility-card" data-go="/provider/${x.userId}"><div class="facility-header"><div><div class="facility-name">${esc(x.name)}</div><div class="facility-type">${esc(x.title)}</div></div>${verifiedBadge(x.verified)}</div><div class="facility-stats"><span>📍 ${esc(x.location || '—')}</span>${x.distanceKm != null ? `<span>${x.distanceKm} km</span>` : ''}<span>⭐ ${x.rating || 'New'}</span>${x.beds != null ? `<span>🛏️ ${x.beds} beds free</span>` : ''}${x.emergencyCare ? '<span>🚨 24h emergency</span>' : ''}</div></div>`
       : `<div class="provider-detail-card" data-go="/provider/${x.userId}"><div class="row">${avatar(x.role, x.avatarUrl)}<div class="grow"><div class="provider-name">${esc(x.role === 'DOCTOR' ? drName(x.name, x.profession) : x.name)} ${verifiedBadge(x.verified)}</div><div class="provider-specialty">${esc(x.title || '')}</div></div></div>
         <div class="provider-info"><div><span class="label">Rating</span> ⭐ ${x.rating || 'New'} (${x.reviewCount || 0})</div>${x.experience ? `<div><span class="label">Experience</span> ${x.experience} yrs</div>` : ''}${x.fee ? `<div><span class="label">Fee</span> ${money(x.fee)}</div>` : ''}${x.distanceKm != null ? `<div><span class="label">Distance</span> ${x.distanceKm} km</div>` : x.location ? `<div><span class="label">Location</span> ${esc(x.location)}</div>` : ''}</div></div>`).join('') : empty('🔍', 'No providers on N-Health match your search yet');
+    if (sort === 'distance' && !qv.trim()) gpsAsk($('#pl', el), p, list.map((x) => x.distanceKm), load);
     // Facilities in Nigeria that are not on N-Health yet (public registries): still findable, with directions.
     const cats = LISTING_CATS[type];
     const box = $('#unl', el);
@@ -793,11 +821,13 @@ export async function pharmacyScreen(el, _p, q) {
         const [meds, shops] = await Promise.all([get(`/medicines/search?q=${encodeURIComponent(term)}` + nearQ(p)).catch(() => []), get(`/directory?type=PHARMACY&q=${encodeURIComponent(term)}&sort=distance` + loc).catch(() => [])]);
         r.innerHTML = (meds.length ? `<div class="section-title" style="margin:6px 4px">💊 In stock</div>` + meds.map(medCard).join('') : empty('💊', `No pharmacy on N-Health has "${esc(term)}" in stock yet. Try another name or brand.`))
           + (shops.length ? `<div class="section-title" style="margin:12px 4px 6px">🏪 Pharmacies named "${esc(term)}"</div>` + card(shops.map(shopItem).join('')) : '');
+        gpsAsk(r, p, meds.map((m) => m.distanceKm), () => draw());
       };
       if (phq.trim().length >= 2) search();
-      const list = await get('/directory?type=PHARMACY&sort=' + (p ? 'distance' : 'rating') + loc);
+      const list = await get('/directory?type=PHARMACY&sort=distance' + nearQ(p));
       if (!$('#phl', tb)) return;
       $('#phl', tb).innerHTML = `<div class="banner info">💡 Over-the-counter drugs can be bought directly. Prescription-only medicines need a prescription from your doctor.</div>` + (list.length ? card(list.map(shopItem).join('')) : empty('💊', 'No pharmacies yet in your area'));
+      gpsAsk($('#phl', tb), p, list.map((x) => x.distanceKm), () => draw());
     } else if (tab === 'rx') {
       const rx = await get('/patient/prescriptions');
       tb.innerHTML = rx.length ? rx.map((r) => card(`${item({ icon: '📄', title: esc(drName(r.doctor?.user?.name, r.doctor?.profession)), sub: dateOnly(r.issuedAt), trailing: badge(r.status) })}${(r.medications || []).map((m) => `<div class="kv"><span class="k">💊 ${esc(m.name)}</span><span class="v">${esc(m.dosage)} • ${esc(m.frequency)} • ${m.durationDays}d</span></div>`).join('')}
@@ -920,8 +950,10 @@ export async function labsScreen(el, _p, q) {
     if (tab === 'book') {
       tb.innerHTML = `<div class="form-group"><input id="lq" placeholder="🔍 Search tests: CBC, Malaria, Lipid profile, Genotype…"></div><div class="hscroll mb8">${['CBC', 'Malaria', 'Lipid', 'Genotype', 'Blood group', 'HbA1c', 'Typhoid', 'Urinalysis', 'Pregnancy', 'COVID'].map((c) => `<span class="chip" data-lq="${c}">${c}</span>`).join('')}</div><div id="ll"></div>`;
       const load = async (qv = '') => {
-        const list = await get('/labs/catalog?q=' + encodeURIComponent(qv) + (q.lab ? '&labId=' + q.lab : '') + nearQ(await pos()));
+        const p = await pos();
+        const list = await get('/labs/catalog?q=' + encodeURIComponent(qv) + (q.lab ? '&labId=' + q.lab : '') + nearQ(p));
         $('#ll', tb).innerHTML = list.length ? list.map((c) => card(`${item({ avatarHtml: '<div class="avatar lab-avatar">🧪</div>', title: esc(c.name), sub: `${esc(c.lab.labName)}${c.distanceKm != null ? ' • 📍 ' + c.distanceKm + ' km' : c.lab.city || c.lab.state ? ' • 📍 ' + esc(c.lab.city || c.lab.state) : ''} • ⏱️ ${c.turnaroundHours}h${c.lab.homeCollection ? ' • 🏠 home collection' : ''}`, trailing: `<b>${money(c.price)}</b>` })}${c.preparation ? `<div class="muted small">ℹ️ ${esc(c.preparation)}</div>` : ''}<button class="btn btn-lab btn-sm btn-block mt8" data-book='${esc(JSON.stringify({ id: c.id, labId: c.lab.id, name: c.name, price: c.price, home: c.lab.homeCollection, lab: c.lab.labName }))}'>Book test</button>`)).join('') : empty('🔬', 'No tests found');
+        if (!q.lab) gpsAsk($('#ll', tb), p, list.map((c) => c.distanceKm), () => load(qv));
       };
       let tmr; $('#lq', tb).oninput = (e) => { clearTimeout(tmr); tmr = setTimeout(() => load(e.target.value), 300); };
       $$('[data-lq]', tb).forEach((c) => (c.onclick = () => { $('#lq', tb).value = c.dataset.lq; load(c.dataset.lq); }));
