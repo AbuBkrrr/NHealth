@@ -97,7 +97,7 @@ export async function getStats(req: Request, res: Response) {
 export async function listAvailableRequests(req: Request, res: Response) {
   const requests = await prisma.emergencyRequest.findMany({
     where: { ambulanceId: null, status: 'REQUESTED' },
-    include: { patient: { include: { user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
     orderBy: { requestedAt: 'asc' },
   });
   res.json(requests);
@@ -108,7 +108,7 @@ export async function listMyRequests(req: Request, res: Response) {
   const { status } = req.query;
   const requests = await prisma.emergencyRequest.findMany({
     where: { ambulanceId: ambulance.id, status: status ? (String(status) as any) : undefined },
-    include: { patient: { include: { user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
     orderBy: { requestedAt: 'desc' },
   });
   res.json(requests);
@@ -118,7 +118,7 @@ export async function getRequestDetail(req: Request, res: Response) {
   const ambulance = await getAmbulanceProfile(req.user!.userId);
   const request = await prisma.emergencyRequest.findUnique({
     where: { id: req.params.id },
-    include: { patient: { include: { user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
   });
   if (!request) throw ApiError.notFound('Request not found');
   // Anyone can view an unclaimed request (to decide whether to accept it);

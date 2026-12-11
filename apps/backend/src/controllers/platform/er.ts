@@ -64,7 +64,7 @@ function patientCard(p: any) {
   const age = p.dateOfBirth ? Math.floor((Date.now() - new Date(p.dateOfBirth).getTime()) / (365.25 * 86400e3)) : null;
   return { name: p.user.name, phone: p.user.phone, gender: p.gender, age, bloodType: p.bloodType, genotype: p.genotype, allergies: p.allergies, chronicConditions: p.chronicConditions, currentMedications: p.currentMedications, emergencyContact: p.emergencyContact, emergencyPhone: p.emergencyPhone, avatarUrl: p.user.avatarUrl };
 }
-const withPatient = { patient: { include: { user: { select: { name: true, phone: true, avatarUrl: true } } } } } as const;
+const withPatient = { patient: { select: { id: true, userId: true, user: { select: { name: true, phone: true, avatarUrl: true } } } } } as const;
 const forHospital = (a: any) => ({ ...a, patient: patientCard(a.patient), distanceKm: a.lat != null ? Math.round(km({ lat: a.lat, lng: a.lng }, a.hosp) * 10) / 10 : null, hosp: undefined });
 const hospitalSelect = { id: true, userId: true, name: true, phone: true, address: true, city: true, lat: true, lng: true } as const;
 

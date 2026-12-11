@@ -75,7 +75,7 @@ export function readChallenge(token: string): { userId: string; role: string } |
 /** Security policy (Admin → Account security): whether every admin must use 2FA. */
 export async function getSecurityPolicy(): Promise<{ requireAdmin2fa: boolean }> {
   const row = await prisma.platformSetting.findUnique({ where: { key: 'security' } }).catch(() => null);
-  return { requireAdmin2fa: false, ...((row?.value as any) || {}) };
+  return { requireAdmin2fa: true, ...((row?.value as any) || {}) }; // on by default (NDPA s.39); a super admin can turn it off
 }
 export async function saveSecurityPolicy(patch: any, adminId: string) {
   const next = { ...(await getSecurityPolicy()), ...(typeof patch?.requireAdmin2fa === 'boolean' ? { requireAdmin2fa: patch.requireAdmin2fa } : {}) };

@@ -67,7 +67,7 @@ export async function listTests(req: Request, res: Response) {
   const tests = await prisma.labTest.findMany({
     where: { labId: lab.id, status: status ? (String(status) as any) : undefined },
     include: {
-      patient: { include: { user: { select: { id: true, name: true, avatarUrl: true } } } },
+      patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, avatarUrl: true } } } },
       result: true,
     },
     orderBy: { createdAt: 'desc' },
@@ -89,7 +89,7 @@ export async function getTestDetail(req: Request, res: Response) {
   const test = await prisma.labTest.findUnique({
     where: { id: req.params.id },
     include: {
-      patient: { include: { user: { select: { id: true, name: true, avatarUrl: true, phone: true } } } },
+      patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, avatarUrl: true, phone: true } } } },
       result: true,
     },
   });
@@ -190,7 +190,7 @@ export async function getResultPdf(req: Request, res: Response) {
   const test = await prisma.labTest.findUnique({
     where: { id: req.params.id },
     include: {
-      patient: { include: { user: { select: { name: true, id: true } } } },
+      patient: { select: { id: true, userId: true, user: { select: { name: true, id: true } } } },
       result: true,
     },
   });

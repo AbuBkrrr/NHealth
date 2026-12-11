@@ -24,6 +24,9 @@ const NAVS = {
   ADMIN: { cls: 'admin-nav', items: [['/admin', '🛡️', 'Admin'], ['/messages', '💬', 'Messages'], ['/profile', '👤', 'Profile']] },
 };
 onNav((path) => {
+  // Ad pixels (loaded only on the pitch page, after consent) must never see health screens: leave them behind with a
+  // fresh page load before any screen other than the pitch, sign-up and legal pages.
+  if (window.__nhPixels && !/^\/(go|auth|legal)(\/|$)/.test(path || '')) { location.reload(); return; }
   const host = $('#nav-host');
   const nav = path && NAVS[state.user?.role];
   if (!nav || path.startsWith('/chat/')) { host.innerHTML = ''; return; }

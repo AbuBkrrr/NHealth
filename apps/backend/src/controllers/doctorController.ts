@@ -62,7 +62,7 @@ export async function listAppointments(req: Request, res: Response) {
       doctorId: doctor.id,
       status: status ? (String(status) as any) : undefined,
     },
-    include: { patient: { include: { user: { select: { id: true, name: true, avatarUrl: true } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, avatarUrl: true } } } } },
     orderBy: { scheduledAt: 'asc' },
   });
   res.json(appointments);
@@ -209,7 +209,7 @@ export async function getPrescriptionPdf(req: Request, res: Response) {
     where: { id: req.params.id },
     include: {
       doctor: { include: { user: { select: { name: true } } } },
-      patient: { include: { user: { select: { name: true } } } },
+      patient: { select: { id: true, userId: true, user: { select: { name: true } } } },
     },
   });
   if (!prescription || prescription.doctorId !== doctor.id) throw ApiError.notFound('Prescription not found');

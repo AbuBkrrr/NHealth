@@ -21,7 +21,7 @@ export function latestRelease(): { version: string; title: string; items?: strin
   try { const f = releasesFile(); return f ? JSON.parse(fs.readFileSync(f, 'utf8'))[0] || null : null; } catch { return null; }
 }
 
-type Release = { version: string; date?: string; title: string; items?: string[]; announce?: boolean };
+type Release = { version: string; date?: string; title: string; items?: string[]; announce?: boolean; admin?: boolean };
 type Sent = { at: string; by: string | null; sent: number; title: string; body: string; status: 'SENDING' | 'DONE' };
 
 export function allReleases(): Release[] {
@@ -90,6 +90,6 @@ export async function sendAnnouncement(version: string, msg: { title: string; bo
  */
 export async function announceRelease(): Promise<number> {
   const rel = latestRelease();
-  if (!rel?.version || rel.announce === false || !(await autoAnnounce())) return 0;
+  if (!rel?.version || rel.announce === false || (rel as Release).admin || !(await autoAnnounce())) return 0;
   return (await sendAnnouncement(rel.version, defaultMessage(rel), null, true)) || 0;
 }

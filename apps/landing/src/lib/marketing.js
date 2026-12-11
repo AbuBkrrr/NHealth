@@ -82,17 +82,20 @@ export function adPixels(cfg) {
 function inject(src) { const s = document.createElement('script'); s.async = true; s.src = src; document.head.appendChild(s); }
 function loadPixels(cfg) {
   if (loaded) return; loaded = true;
+  window.__nhPixels = true; // main.js reloads the page before any app (health) screen, so the trackers never see one
   if (cfg.metaPixelId) {
     /* eslint-disable */
     !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];}(window,document);
     /* eslint-enable */
     inject('https://connect.facebook.net/en_US/fbevents.js');
+    window.fbq.disablePushState = true; // no automatic page views on in-app navigation
     window.fbq('init', cfg.metaPixelId); window.fbq('track', 'PageView');
   }
   if (cfg.googleTagId) {
     inject('https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(cfg.googleTagId));
     window.dataLayer = window.dataLayer || []; window.gtag = function () { window.dataLayer.push(arguments); };
-    window.gtag('js', new Date()); window.gtag('config', cfg.googleTagId);
+    window.gtag('js', new Date());
+    window.gtag('config', cfg.googleTagId, { page_location: location.origin + location.pathname }); // the #/route part is never sent
   }
   if (cfg.tiktokPixelId) {
     const ttq = (window.ttq = window.ttq || []);

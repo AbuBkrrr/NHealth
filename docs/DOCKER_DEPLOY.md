@@ -99,11 +99,17 @@ The second command restarts only the N-Health API, now with your keys. `docs/GO_
 | Status | `cd /opt/nhealth && docker compose ps` |
 | Restart N-Health only | `cd /opt/nhealth && docker compose restart` |
 | Backup now | `/etc/cron.daily/nhealth-backup` (saved in `/var/backups/nhealth`, kept 14 days) |
-| Restore a backup | `docker exec -i nhealth-db pg_restore --clean -U nhealth -d nhealth < /var/backups/nhealth/db-XXXX.dump` |
+| Restore a backup | `age -d -i backup.key /var/backups/nhealth/db-XXXX.dump.age \| docker exec -i nhealth-db pg_restore --clean -U nhealth -d nhealth` |
 | Stop N-Health | `cd /opt/nhealth && docker compose down` (data is kept in the volumes) |
 
-Copy the backups off the server regularly. From your PC:
+**Encrypt the backups and keep a copy off the server (required by NDPA s.39).** Run once:
 
-```powershell
-scp root@102.68.85.97:/var/backups/nhealth/* .
+```bash
+curl -fsSL https://raw.githubusercontent.com/AbuBkrrr/NHealth/main/deploy/docker/protect-backups.sh -o /root/protect-backups.sh && sudo bash /root/protect-backups.sh
 ```
+
+It prints a private key once - save it in a password manager and on paper; it is not kept on the server. Then either copy
+backups to another machine every night (`sudo bash /root/protect-backups.sh --offsite user@host:/path`) or download them
+from your PC (`scp root@102.68.85.97:/var/backups/nhealth/*.age .`). Every 3 months, test a restore: put the key in
+`/root/backup.key`, run `sudo bash /root/protect-backups.sh --test-restore /root/backup.key`, then `shred -u /root/backup.key`.
+The result is logged in `/etc/nhealth/restore-tests.log`.

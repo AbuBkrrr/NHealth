@@ -3,7 +3,8 @@ import { env } from '../src/config/env';
 import { http } from '../src/services/http';
 import { prisma } from '../src/config/prisma';
 import { sendSms } from '../src/services/sms';
-import { sendWahaText } from '../src/services/whatsapp';
+import { sendWahaText, resetWahaCache } from '../src/services/whatsapp';
+import { outreachRoutes } from '../src/controllers/platform/marketing';
 import { sendMarketingEmail, brevoQuota } from '../src/services/email';
 
 const R = env.raw as any;
@@ -46,5 +47,21 @@ describe('marketing outreach providers', () => {
     expect(await brevoQuota()).toEqual({ used: 2, limit: 2, remaining: 0 });
     expect(await sendMarketingEmail('c@example.com', 'Hello', '<p>Hi</p>')).toBe(false);
     expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses WAHA for campaigns only while its session is connected, else the official API', async () => {
+    Object.assign(R, { WAHA_URL: 'http://waha:3000', WAHA_SESSION: 'default', WHATSAPP_TOKEN: 't', WHATSAPP_PHONE_NUMBER_ID: '1' });
+    await prisma.platformSetting.deleteMany({ where: { key: 'marketing' } });
+    const get = vi.spyOn(http, 'get').mockResolvedValue({ data: { status: 'WORKING', me: { id: '2348031234567@c.us' } } } as any);
+    resetWahaCache();
+    expect((await outreachRoutes()).whatsapp).toBe('waha');
+    expect(get.mock.calls[0][0]).toBe('http://waha:3000/api/sessions/default');
+    get.mockResolvedValue({ data: { status: 'FAILED' } } as any);
+    resetWahaCache();
+    expect((await outreachRoutes()).whatsapp).toBe('official');
+    get.mockRejectedValue(new Error('down'));
+    resetWahaCache();
+    delete R.WHATSAPP_TOKEN;
+    expect((await outreachRoutes()).whatsapp).toBe(null);
   });
 });

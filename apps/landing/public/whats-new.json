@@ -1,5 +1,41 @@
 [
   {
+    "version": "2026.12.11.1",
+    "date": "2026-12-11",
+    "title": "Admin security and privacy requests",
+    "announce": false,
+    "admin": true,
+    "items": [
+      "🔐 Two-step verification is now required for admin accounts by default (a super admin can turn it off on the Security page).",
+      "🔒 Privacy requests show a \"resolve by\" date (30 days) in Support, and are emailed to the DPO.",
+      "📋 New policies in docs/policies: retention, data protection, incident response, training, vendor register, DPIA, audit plan."
+    ]
+  },
+  {
+    "version": "2026.12.11",
+    "date": "2026-12-11",
+    "title": "More privacy for your health data",
+    "announce": false,
+    "items": [
+      "🔒 Pharmacies, labs, nurses and ambulances now receive only your name and contact for an order or visit, never your health profile.",
+      "🍪 Ad cookies (if you accept them) stay on our public pages and never run on your health screens. The privacy policy lists every service we use.",
+      "📨 New \"Privacy / my personal data\" option in Help & Support: it goes straight to our Data Protection Officer, who replies within 7 days and resolves it within 30.",
+      "🧹 Old login codes, notifications and marketing location data are now deleted automatically. The privacy policy lists how long we keep each kind of data."
+    ]
+  },
+  {
+    "version": "2026.12.05.1",
+    "date": "2026-12-05",
+    "title": "Marketing settings",
+    "announce": false,
+    "items": [
+      "🛠️ Admin Marketing settings show the WhatsApp numbers, SMS sender ID and email sender in use, explain where to find ad pixel IDs, and fix the sub-headline box layout.",
+      "🔁 WhatsApp campaigns switch to the official API automatically when the WAHA marketing number is disconnected or restricted.",
+      "🔕 Admin-only changes and silent fixes no longer pop up for users after an update."
+    ],
+    "admin": true
+  },
+  {
     "version": "2026.12.05",
     "date": "2026-12-05",
     "title": "Marketing outreach: contacts import, SMS and more",
@@ -8,7 +44,8 @@
       "📣 Super admins choose which app updates are announced to all users (admin → App updates).",
       "📇 Admins can upload contacts (.vcf, .txt, .csv, .doc, .docx) on the Marketing page and message them in a broadcast.",
       "✉️ Marketing broadcasts can go by email through Brevo (daily quota shown), by SMS through SMSala, and on WhatsApp through WAHA (separate marketing number) or the official API (Meta/WhatsDesk)."
-    ]
+    ],
+    "admin": true
   },
   {
     "version": "2026.12.04.6",
@@ -27,7 +64,8 @@
     "announce": false,
     "items": [
       "💬 Admins: tapping a live chat alert now opens the conversation so you can reply or close it in the app."
-    ]
+    ],
+    "admin": true
   },
   {
     "version": "2026.12.04.4",

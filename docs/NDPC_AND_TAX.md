@@ -28,6 +28,8 @@ This is a checklist to take to the Nigeria Data Protection Commission (NDPC) and
 | Location | Emergencies, finding care nearby, ambulance tracking | Database |
 | Payment references (no card numbers) | Payments | Database; cards handled by Paystack/Flutterwave |
 | Marketing opens (random ID, device, city) | Measuring campaigns | Database (IP stored only as a hash) |
+| Merchant onboarding: pharmacy/lab licences, CAC documents, payout bank details | Verifying providers, paying them | Database; documents in private storage; payouts via Paystack/Flutterwave |
+| Imported marketing contacts (name, phone, email, source file) | Campaigns to people who agreed | Database (admin confirms consent on upload) |
 
 **Processors** (the NDPC asks about data sharing and transfers outside Nigeria):
 - Paystack and Flutterwave (payments)
@@ -36,6 +38,8 @@ This is a checklist to take to the Nigeria Data Protection Commission (NDPC) and
 - Resend (email)
 - Meta WhatsApp Business (messages)
 - Cloudinary (files)
+- Brevo (marketing email), SMSala (marketing SMS), WAHA (self-hosted, marketing WhatsApp on a separate number)
+- Meta, Google and TikTok ad pixels (public pages only, after cookie consent; never on health screens)
 - your VPS host
 
 Get a data processing agreement (DPA) with each one. Most publish a standard DPA.

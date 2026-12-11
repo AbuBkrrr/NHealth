@@ -13,6 +13,7 @@ import { storeFile, parseDataUri } from '../../services/storage';
 import { distanceKm } from '../../utils/geo';
 import { getFinance, getDonationPartner } from '../../services/settings';
 import { str, num, uid, page } from './util';
+export const PRIVACY_ACK_DAYS = 7, PRIVACY_RESOLVE_DAYS = 30;
 import { COIN_VALUE_NGN, INVITE_REWARD_COINS, toCoins } from '../../services/coins';
 
 /** GET /api/config - public runtime configuration for the apps. */
@@ -224,10 +225,18 @@ export async function createTicket(req: Request, res: Response) {
   const u = await prisma.user.findUnique({ where: { id: uid(req) } });
   const subject = str(req.body.subject, 200), message = str(req.body.message, 5000);
   if (!subject || !message) throw ApiError.badRequest('Subject and message are required');
-  const t = await prisma.supportTicket.create({ data: { userId: u!.id, userName: u!.name, userEmail: u!.email, subject, message, category: str(req.body.category, 50) || 'general', priority: req.body.priority === 'high' ? 'high' : 'normal', lastMessageAt: new Date() } });
+  const category = str(req.body.category, 50) || 'general';
+  const privacy = category === 'privacy'; // a data-protection request or complaint (NDPA s.34-38, s.46) goes to the DPO
+  const t = await prisma.supportTicket.create({ data: { userId: u!.id, userName: u!.name, userEmail: u!.email, subject, message, category, priority: privacy || req.body.priority === 'high' ? 'high' : 'normal', lastMessageAt: new Date() } });
   // Staff are alerted (in the console and by email) - before, a ticket from the support form reached nobody.
   const { tellStaff } = await import('./support');
   await tellStaff(t, message, true);
+  if (privacy) {
+    const { sendEmail } = await import('../../services/email');
+    const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+    await sendEmail(env.raw.DPO_EMAIL, `Privacy request: ${subject}`, 'New privacy request', `<p>From ${esc(u!.name)} (user ${u!.id}). Acknowledge within ${PRIVACY_ACK_DAYS} days and resolve within ${PRIVACY_RESOLVE_DAYS} days.</p><p>${esc(message)}</p>`).catch(() => false);
+    await notify(u!.id, 'support', 'We received your privacy request', `Our Data Protection Officer will reply within ${PRIVACY_ACK_DAYS} days and resolve it within ${PRIVACY_RESOLVE_DAYS} days. If you are not satisfied, you can complain to the Nigeria Data Protection Commission (ndpc.gov.ng).`).catch(() => {});
+  }
   res.status(201).json(t);
 }
 export async function myTickets(req: Request, res: Response) {
