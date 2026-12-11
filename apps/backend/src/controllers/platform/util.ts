@@ -21,3 +21,7 @@ export async function ensureOwner<T extends { userId?: string; ownerId?: string 
   if (!rec || (rec.userId ?? rec.ownerId) !== userId) throw ApiError.notFound(what + ' not found');
   return rec;
 }
+
+/** 2 = within 50 km of the patient, 1 = in the patient's state, 0 = elsewhere. Sorts nearby results first. */
+export const nearRank = (km: number | null | undefined, state?: string | null, myState?: string) =>
+  km != null && km <= 50 ? 2 : myState && state && state.toLowerCase() === myState.toLowerCase() ? 1 : 0;

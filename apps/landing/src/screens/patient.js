@@ -13,6 +13,8 @@ let myPos = null;
 async function pos(fresh = false) { if (myPos && !fresh) return myPos; try { myPos = await locate({ timeout: fresh ? 15000 : 6000, fresh }); } catch { myPos = null; } return myPos; }
 /** Computers and phones with GPS off report a network position (often the internet provider's city, e.g. Lagos), not where the person is. */
 const roughPos = (p) => p && p.accuracy > 3000;
+/** Query part for "near me" searches: the exact position if we have one, and the person's state (used when the position is rough). */
+const nearQ = (p) => (p && !roughPos(p) ? `&lat=${p.lat}&lng=${p.lng}` : '') + (state.user?.patientProfile?.state ? '&state=' + encodeURIComponent(state.user.patientProfile.state) : '');
 
 // ================= HOME =================
 export async function homeScreen(el) {
@@ -675,7 +677,7 @@ export async function findScreen(el, _p, q) {
     const p = st ? null : await pos();
     if (type === 'MEDICINE') {
       if (qv.trim().length < 2) { box.innerHTML = empty('💊', 'Type the name of a medicine to see which pharmacies have it in stock.'); return; }
-      const list = await get(`/medicines/search?q=${encodeURIComponent(qv.trim())}` + (p ? `&lat=${p.lat}&lng=${p.lng}` : '')).catch(() => []);
+      const list = await get(`/medicines/search?q=${encodeURIComponent(qv.trim())}` + nearQ(p)).catch(() => []);
       box.innerHTML = list.length ? list.map(medCard).join('')
         : empty('💊', 'No pharmacy on N-Health has this in stock yet. Try another name or brand.');
       return;
@@ -788,7 +790,7 @@ export async function pharmacyScreen(el, _p, q) {
         const term = phq.trim();
         if (term.length < 2) { r.innerHTML = ''; return; }
         r.innerHTML = skeleton(2);
-        const [meds, shops] = await Promise.all([get(`/medicines/search?q=${encodeURIComponent(term)}` + loc).catch(() => []), get(`/directory?type=PHARMACY&q=${encodeURIComponent(term)}&sort=distance` + loc).catch(() => [])]);
+        const [meds, shops] = await Promise.all([get(`/medicines/search?q=${encodeURIComponent(term)}` + nearQ(p)).catch(() => []), get(`/directory?type=PHARMACY&q=${encodeURIComponent(term)}&sort=distance` + loc).catch(() => [])]);
         r.innerHTML = (meds.length ? `<div class="section-title" style="margin:6px 4px">💊 In stock</div>` + meds.map(medCard).join('') : empty('💊', `No pharmacy on N-Health has "${esc(term)}" in stock yet. Try another name or brand.`))
           + (shops.length ? `<div class="section-title" style="margin:12px 4px 6px">🏪 Pharmacies named "${esc(term)}"</div>` + card(shops.map(shopItem).join('')) : '');
       };
@@ -918,8 +920,8 @@ export async function labsScreen(el, _p, q) {
     if (tab === 'book') {
       tb.innerHTML = `<div class="form-group"><input id="lq" placeholder="🔍 Search tests: CBC, Malaria, Lipid profile, Genotype…"></div><div class="hscroll mb8">${['CBC', 'Malaria', 'Lipid', 'Genotype', 'Blood group', 'HbA1c', 'Typhoid', 'Urinalysis', 'Pregnancy', 'COVID'].map((c) => `<span class="chip" data-lq="${c}">${c}</span>`).join('')}</div><div id="ll"></div>`;
       const load = async (qv = '') => {
-        const list = await get('/labs/catalog?q=' + encodeURIComponent(qv) + (q.lab ? '&labId=' + q.lab : ''));
-        $('#ll', tb).innerHTML = list.length ? list.map((c) => card(`${item({ avatarHtml: '<div class="avatar lab-avatar">🧪</div>', title: esc(c.name), sub: `${esc(c.lab.labName)} • ⏱️ ${c.turnaroundHours}h${c.lab.homeCollection ? ' • 🏠 home collection' : ''}`, trailing: `<b>${money(c.price)}</b>` })}${c.preparation ? `<div class="muted small">ℹ️ ${esc(c.preparation)}</div>` : ''}<button class="btn btn-lab btn-sm btn-block mt8" data-book='${esc(JSON.stringify({ id: c.id, labId: c.lab.id, name: c.name, price: c.price, home: c.lab.homeCollection, lab: c.lab.labName }))}'>Book test</button>`)).join('') : empty('🔬', 'No tests found');
+        const list = await get('/labs/catalog?q=' + encodeURIComponent(qv) + (q.lab ? '&labId=' + q.lab : '') + nearQ(await pos()));
+        $('#ll', tb).innerHTML = list.length ? list.map((c) => card(`${item({ avatarHtml: '<div class="avatar lab-avatar">🧪</div>', title: esc(c.name), sub: `${esc(c.lab.labName)}${c.distanceKm != null ? ' • 📍 ' + c.distanceKm + ' km' : c.lab.city || c.lab.state ? ' • 📍 ' + esc(c.lab.city || c.lab.state) : ''} • ⏱️ ${c.turnaroundHours}h${c.lab.homeCollection ? ' • 🏠 home collection' : ''}`, trailing: `<b>${money(c.price)}</b>` })}${c.preparation ? `<div class="muted small">ℹ️ ${esc(c.preparation)}</div>` : ''}<button class="btn btn-lab btn-sm btn-block mt8" data-book='${esc(JSON.stringify({ id: c.id, labId: c.lab.id, name: c.name, price: c.price, home: c.lab.homeCollection, lab: c.lab.labName }))}'>Book test</button>`)).join('') : empty('🔬', 'No tests found');
       };
       let tmr; $('#lq', tb).oninput = (e) => { clearTimeout(tmr); tmr = setTimeout(() => load(e.target.value), 300); };
       $$('[data-lq]', tb).forEach((c) => (c.onclick = () => { $('#lq', tb).value = c.dataset.lq; load(c.dataset.lq); }));

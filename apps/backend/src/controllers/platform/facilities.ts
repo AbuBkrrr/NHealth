@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../utils/ApiError';
-import { str, num, uid } from './util';
+import { str, num, uid, nearRank } from './util';
 
 export const CATEGORIES: Record<string, string> = {
   TEACHING_HOSPITAL: 'Teaching hospital', FEDERAL_MEDICAL_CENTRE: 'Federal Medical Centre', GENERAL_HOSPITAL: 'General hospital',
@@ -208,9 +208,11 @@ export async function searchMedicines(req: Request, res: Response) {
   });
   const out = items.map((i) => ({
     id: i.id, name: i.name, brand: i.brand, unit: i.unit, category: i.category, price: Number(i.price), inStock: i.stock, requiresPrescription: i.requiresPrescription,
-    pharmacy: { id: i.pharmacy.id, userId: i.pharmacy.userId, name: i.pharmacy.pharmacyName, address: [i.pharmacy.address, i.pharmacy.city, i.pharmacy.state].filter(Boolean).join(', '), homeDelivery: i.pharmacy.homeDelivery, verified: i.pharmacy.user.verificationStatus === 'VERIFIED' },
+    pharmacy: { id: i.pharmacy.id, userId: i.pharmacy.userId, name: i.pharmacy.pharmacyName, address: [i.pharmacy.address, i.pharmacy.city, i.pharmacy.state].filter(Boolean).join(', '), homeDelivery: i.pharmacy.homeDelivery, state: i.pharmacy.state, verified: i.pharmacy.user.verificationStatus === 'VERIFIED' },
     distanceKm: lat !== undefined && lng !== undefined && i.pharmacy.lat != null && i.pharmacy.lng != null ? Math.round(km(lat, lng, i.pharmacy.lat, i.pharmacy.lng) * 10) / 10 : null,
   }));
-  out.sort((a, b) => Number(b.pharmacy.verified) - Number(a.pharmacy.verified) || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || a.price - b.price);
+  // Nearby first (a verified pharmacy in another city is no use for a delivery), then verified, nearest, cheapest.
+  const st = str(req.query.state, 40);
+  out.sort((a, b) => nearRank(b.distanceKm, b.pharmacy.state, st) - nearRank(a.distanceKm, a.pharmacy.state, st) || Number(b.pharmacy.verified) - Number(a.pharmacy.verified) || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || a.price - b.price);
   res.json(out.slice(0, 60));
 }

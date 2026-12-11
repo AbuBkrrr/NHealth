@@ -3,7 +3,8 @@ import { prisma } from '../../config/prisma';
 import { assertTakingRequests } from '../../services/earnings';
 import { ApiError } from '../../utils/ApiError';
 import { notify } from '../../services/notify';
-import { uid, str, num } from './util';
+import { uid, str, num, nearRank } from './util';
+import { distanceKm } from '../../utils/geo';
 
 async function lab(req: Request) {
   const l = await prisma.labProfile.findUnique({ where: { userId: uid(req) } });
@@ -28,10 +29,15 @@ export async function deleteCatalog(req: Request, res: Response) { const l = awa
 
 /** GET /api/labs/catalog?q=CBC - search tests across all labs (patient booking). */
 export async function searchCatalog(req: Request, res: Response) {
-  const where: any = { isActive: true };
+  const where: any = { isActive: true, lab: { user: { isActive: true, deletedAt: null } } };
   if (req.query.q) where.name = { contains: String(req.query.q), mode: 'insensitive' };
   if (req.query.labId) where.labId = String(req.query.labId);
-  res.json(await prisma.labTestCatalog.findMany({ where, take: 200, orderBy: { price: 'asc' }, include: { lab: { select: { id: true, labName: true, address: true, city: true, rating: true, homeCollection: true, userId: true } } } }));
+  const rows = await prisma.labTestCatalog.findMany({ where, take: 300, orderBy: { price: 'asc' }, include: { lab: { select: { id: true, labName: true, address: true, city: true, state: true, lat: true, lng: true, rating: true, homeCollection: true, userId: true } } } });
+  // Near the patient first (exact position, else their state), then cheapest - not the cheapest lab in another city.
+  const lat = num(req.query.lat), lng = num(req.query.lng), st = str(req.query.state, 40);
+  const out = rows.map((c) => ({ ...c, distanceKm: lat !== undefined && lng !== undefined && c.lab.lat != null && c.lab.lng != null ? Math.round(distanceKm(lat, lng, c.lab.lat, c.lab.lng) * 10) / 10 : null }));
+  out.sort((a, b) => nearRank(b.distanceKm, b.lab.state, st) - nearRank(a.distanceKm, a.lab.state, st) || Number(a.price) - Number(b.price));
+  res.json(out.slice(0, 200));
 }
 
 /** POST /api/doctor-ops/lab-requests { patientId, labId, catalogId?, testType, notes } - doctor orders a test; the result returns to them. */
