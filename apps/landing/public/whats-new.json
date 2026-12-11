@@ -1,12 +1,26 @@
 [
   {
+    "version": "2026.12.11.1",
+    "date": "2026-12-11",
+    "title": "Admin security and privacy requests",
+    "announce": false,
+    "admin": true,
+    "items": [
+      "🔐 Two-step verification is now required for admin accounts by default (a super admin can turn it off on the Security page).",
+      "🔒 Privacy requests show a \"resolve by\" date (30 days) in Support, and are emailed to the DPO.",
+      "📋 New policies in docs/policies: retention, data protection, incident response, training, vendor register, DPIA, audit plan."
+    ]
+  },
+  {
     "version": "2026.12.11",
     "date": "2026-12-11",
     "title": "More privacy for your health data",
     "announce": false,
     "items": [
       "🔒 Pharmacies, labs, nurses and ambulances now receive only your name and contact for an order or visit, never your health profile.",
-      "🍪 Ad cookies (if you accept them) stay on our public pages and never run on your health screens. The privacy policy lists every service we use."
+      "🍪 Ad cookies (if you accept them) stay on our public pages and never run on your health screens. The privacy policy lists every service we use.",
+      "📨 New \"Privacy / my personal data\" option in Help & Support: it goes straight to our Data Protection Officer, who replies within 7 days and resolves it within 30.",
+      "🧹 Old login codes, notifications and marketing location data are now deleted automatically. The privacy policy lists how long we keep each kind of data."
     ]
   },
   {

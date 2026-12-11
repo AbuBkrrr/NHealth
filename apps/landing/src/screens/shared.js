@@ -426,7 +426,7 @@ export async function supportScreen(el) {
     card(cardHead('📨 Contact us') + `<a class="btn btn-outline btn-block btn-sm" href="mailto:support@nhealth.com.ng">✉️ support@nhealth.com.ng</a><button class="btn btn-primary btn-block mt8" id="ticket">Open a support ticket</button>`) +
     card(cardHead('🎫 My tickets') + (tickets.length ? tickets.map((t) => item({ icon: t.channel === 'chat' ? '💬' : '🎫', title: esc(t.subject), sub: dt(t.lastMessageAt || t.createdAt) + (t.status === 'answered' ? ' • <b>New reply - tap to read</b>' : ' • Tap to open'), trailing: badge(t.status === 'open' ? 'PENDING' : t.status === 'answered' ? 'CONFIRMED' : 'COMPLETED', t.status), attrs: `data-go="/support/ticket/${t.id}"` })).join('') : empty('🎫', 'No tickets')));
   $('#ticket', el).onclick = () => formModal('New support ticket', [
-    { name: 'category', label: 'Category', type: 'select', options: [['general', 'General'], ['payment', 'Payment / coins'], ['appointment', 'Appointment'], ['account', 'Account & verification'], ['technical', 'Technical problem'], ['complaint', 'Complaint about a provider']] },
+    { name: 'category', label: 'Category', type: 'select', options: [['general', 'General'], ['payment', 'Payment / coins'], ['appointment', 'Appointment'], ['account', 'Account & verification'], ['technical', 'Technical problem'], ['complaint', 'Complaint about a provider'], ['privacy', 'Privacy / my personal data (goes to our Data Protection Officer)']] },
     { name: 'subject', label: 'Subject', required: true },
     { name: 'message', label: 'Message', type: 'textarea', rows: 5, required: true },
     { name: 'priority', label: 'Priority', type: 'select', options: [['normal', 'Normal'], ['high', 'Urgent']] },

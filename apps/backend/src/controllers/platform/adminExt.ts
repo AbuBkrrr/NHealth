@@ -195,7 +195,9 @@ export async function setRate(req: Request, res: Response) {
 }
 export async function listTickets(req: Request, res: Response) {
   // Newest activity first, so a new message on an older chat comes to the top instead of being buried.
-  res.json(await prisma.supportTicket.findMany({ where: req.query.status ? { status: String(req.query.status) } : {}, orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 200 }));
+  const rows = await prisma.supportTicket.findMany({ where: req.query.status ? { status: String(req.query.status) } : {}, orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 200 });
+  // Privacy requests carry the legal deadline (30 days to resolve), so staff can see what is due.
+  res.json(rows.map((t) => (t.category === 'privacy' && t.status !== 'closed' ? { ...t, dueAt: new Date(t.createdAt.getTime() + 30 * 86400_000) } : t)));
 }
 export async function replyTicket(req: Request, res: Response) {
   const t = await prisma.supportTicket.update({ where: { id: req.params.id }, data: { adminReply: str(req.body.reply, 5000), repliedById: uid(req), repliedAt: new Date(), status: req.body.close ? 'closed' : 'answered', closedAt: req.body.close ? new Date() : undefined } });

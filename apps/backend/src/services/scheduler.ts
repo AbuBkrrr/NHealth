@@ -29,6 +29,8 @@ function hhmmIn(tz: string, d = new Date()) {
 }
 
 export async function runOnce(now = new Date()) {
+  // Delete or trim personal data past its retention period (once a day, at night).
+  await import('./retention').then((m) => m.maybeRunRetention(now)).catch((e) => console.error('[retention]', e));
   // Appointment reminders (24h window and 1h window)
   const soon = await prisma.appointment.findMany({
     where: { status: 'CONFIRMED', reminderSentAt: null, scheduledAt: { gt: now, lt: new Date(now.getTime() + 24 * 3600_000) } },

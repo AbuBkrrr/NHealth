@@ -506,7 +506,7 @@ export function TicketsPage() {
       {error && <div className="error-text">{error}</div>}
       {items.length === 0 ? <div className="card empty-state">Nothing here.</div> : items.map((t) => (
         <div className="card" key={t.id}>
-          <h3 style={{ margin: 0 }}>{t.subject} <span className="badge badge-role">{t.channel === 'chat' ? '💬 chat' : t.category}</span> {!t.userId && <span className="badge">visitor</span>} {t.priority === 'high' && <span className="badge badge-inactive">URGENT</span>}</h3>
+          <h3 style={{ margin: 0 }}>{t.subject} <span className="badge badge-role">{t.channel === 'chat' ? '💬 chat' : t.category}</span> {!t.userId && <span className="badge">visitor</span>} {t.priority === 'high' && <span className="badge badge-inactive">URGENT</span>} {t.dueAt && <span className="badge badge-inactive">🔒 privacy · resolve by {new Date(t.dueAt).toLocaleDateString()}</span>}</h3>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{t.userName} · {t.userEmail} · last activity {fmt(t.lastMessageAt || t.repliedAt || t.createdAt)}</div>
           <p style={{ whiteSpace: 'pre-wrap' }}>{t.message}</p>
           <div className="row-actions"><button onClick={() => setOpen(t)}>{t.channel === 'chat' ? 'Open chat' : 'Open & reply'}</button></div>

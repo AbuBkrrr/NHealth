@@ -168,14 +168,25 @@ fi
 
 # --- backups + update command ------------------------------------------------------
 step "5/6 Nightly backups and the update command"
+command -v age >/dev/null || apt-get install -y -qq age rsync >/dev/null 2>&1 || true
 cat > /etc/cron.daily/nhealth-backup <<'EOF'
 #!/bin/sh
-# N-Health nightly backup: database + uploaded files, 14 days kept in /var/backups/nhealth
+# N-Health nightly backup: database + uploaded files, encrypted with age, 14 days kept in /var/backups/nhealth,
+# copied off the server when /etc/nhealth/backup-offsite is set (see deploy/docker/protect-backups.sh).
 set -e
-D=/var/backups/nhealth; mkdir -p $D; chmod 700 $D; S=$(date +%Y%m%d-%H%M)
-docker exec nhealth-db pg_dump -Fc -U nhealth nhealth > $D/db-$S.dump
-docker cp nhealth-api:/app/apps/backend/uploads - 2>/dev/null | gzip > $D/uploads-$S.tar.gz || true
+D=/var/backups/nhealth; mkdir -p $D; chmod 700 $D; S=$(date +%Y%m%d-%H%M); K=/etc/nhealth/backup.pub
+if [ -s $K ]; then
+  docker exec nhealth-db pg_dump -Fc -U nhealth nhealth | age -R $K > $D/db-$S.dump.age
+  docker cp nhealth-api:/app/apps/backend/uploads - 2>/dev/null | gzip | age -R $K > $D/uploads-$S.tar.gz.age || true
+else
+  docker exec nhealth-db pg_dump -Fc -U nhealth nhealth > $D/db-$S.dump
+  docker cp nhealth-api:/app/apps/backend/uploads - 2>/dev/null | gzip > $D/uploads-$S.tar.gz || true
+fi
 find $D -type f -mtime +14 -delete
+if [ -s /etc/nhealth/backup-offsite ]; then
+  rsync -a -e "ssh -i /etc/nhealth/backup-ssh -o StrictHostKeyChecking=accept-new" $D/*-$S.* "$(cat /etc/nhealth/backup-offsite)/" \
+    && date -Is > /etc/nhealth/last-offsite || echo "offsite copy failed" >&2
+fi
 EOF
 chmod 755 /etc/cron.daily/nhealth-backup
 cat > /usr/local/bin/nhealth-update <<EOF
