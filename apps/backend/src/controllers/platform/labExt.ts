@@ -55,7 +55,7 @@ export async function doctorLabRequest(req: Request, res: Response) {
 export async function doctorLabResults(req: Request, res: Response) {
   const doc = await prisma.doctorProfile.findUnique({ where: { userId: uid(req) } });
   if (!doc) throw ApiError.forbidden('Doctors only');
-  res.json(await prisma.labTest.findMany({ where: { requestedByDoctorId: doc.id }, orderBy: { createdAt: 'desc' }, include: { result: true, lab: { select: { labName: true } }, patient: { include: { user: { select: { name: true } } } } } }));
+  res.json(await prisma.labTest.findMany({ where: { requestedByDoctorId: doc.id }, orderBy: { createdAt: 'desc' }, include: { result: true, lab: { select: { labName: true } }, patient: { select: { id: true, userId: true, user: { select: { name: true } } } } } }));
 }
 /** GET /api/doctor-ops/stats - doctor dashboard numbers. */
 export async function doctorStats(req: Request, res: Response) {

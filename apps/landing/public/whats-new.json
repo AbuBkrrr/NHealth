@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.11",
+    "date": "2026-12-11",
+    "title": "More privacy for your health data",
+    "announce": false,
+    "items": [
+      "🔒 Pharmacies, labs, nurses and ambulances now receive only your name and contact for an order or visit, never your health profile.",
+      "🍪 Ad cookies (if you accept them) stay on our public pages and never run on your health screens. The privacy policy lists every service we use."
+    ]
+  },
+  {
     "version": "2026.12.05.1",
     "date": "2026-12-05",
     "title": "Marketing settings",

@@ -193,7 +193,7 @@ export async function listOrders(req: Request, res: Response) {
   const { status } = req.query;
   const orders = await prisma.pharmacyOrder.findMany({
     where: { pharmacyId: pharmacy.id, status: status ? (String(status) as any) : undefined },
-    include: { patient: { include: { user: { select: { id: true, name: true, avatarUrl: true, phone: true } } } }, prescription: { include: { doctor: { include: { user: { select: { name: true } } } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, avatarUrl: true, phone: true } } } }, prescription: { include: { doctor: { include: { user: { select: { name: true } } } } } } },
     orderBy: { createdAt: 'desc' },
   });
   res.json(orders);
@@ -203,7 +203,7 @@ export async function getOrderDetail(req: Request, res: Response) {
   const pharmacy = await getPharmacyProfile(req.user!.userId);
   const order = await prisma.pharmacyOrder.findUnique({
     where: { id: req.params.id },
-    include: { patient: { include: { user: { select: { id: true, name: true, avatarUrl: true, phone: true } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, avatarUrl: true, phone: true } } } } },
   });
   if (!order || order.pharmacyId !== pharmacy.id) throw ApiError.notFound('Order not found');
   res.json(order);

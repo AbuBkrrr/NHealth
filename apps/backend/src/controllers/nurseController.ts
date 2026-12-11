@@ -76,7 +76,7 @@ export async function listAvailableRequests(req: Request, res: Response) {
   // plus any request a patient specifically targeted at this nurse.
   const requests = await prisma.nurseRequest.findMany({
     where: { status: 'REQUESTED', OR: [{ nurseId: null }, { nurseId: nurse.id }], ...((nurse as any).tier === 'GRADUATE' ? { serviceType: { in: SUPPORT_SERVICES } } : {}) },
-    include: { patient: { include: { user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
     orderBy: { createdAt: 'asc' },
   });
   res.json(requests);
@@ -90,7 +90,7 @@ export async function listMyRequests(req: Request, res: Response) {
       nurseId: nurse.id,
       status: status ? (String(status) as any) : { not: 'REQUESTED' }, // REQUESTED-but-mine already lives in "available"
     },
-    include: { patient: { include: { user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
     orderBy: { createdAt: 'desc' },
   });
 
@@ -107,7 +107,7 @@ export async function getRequestDetail(req: Request, res: Response) {
   const nurse = await getNurseProfile(req.user!.userId);
   const request = await prisma.nurseRequest.findUnique({
     where: { id: req.params.id },
-    include: { patient: { include: { user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
+    include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, phone: true, avatarUrl: true } } } } },
   });
   if (!request) throw ApiError.notFound('Request not found');
   if (request.nurseId && request.nurseId !== nurse.id) throw ApiError.forbidden('This request belongs to another nurse');

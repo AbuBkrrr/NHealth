@@ -154,7 +154,7 @@ export async function listSales(req: Request, res: Response) {
 export async function customers(req: Request, res: Response) {
   const p = await pharm(req);
   const [orders, sales] = await Promise.all([
-    prisma.pharmacyOrder.findMany({ where: { pharmacyId: p.id }, include: { patient: { include: { user: { select: { id: true, name: true, phone: true, email: true } } } } } }),
+    prisma.pharmacyOrder.findMany({ where: { pharmacyId: p.id }, include: { patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, phone: true, email: true } } } } } }),
     prisma.posSale.findMany({ where: { pharmacyId: p.id } }),
   ]);
   const m = new Map<string, any>();
@@ -166,5 +166,5 @@ export async function customers(req: Request, res: Response) {
 export async function routedPrescriptions(req: Request, res: Response) {
   const p = await pharm(req);
   res.json(await prisma.prescription.findMany({ where: { pharmacyId: p.id }, orderBy: { issuedAt: 'desc' }, take: 100,
-    include: { doctor: { include: { user: { select: { name: true } } } }, patient: { include: { user: { select: { id: true, name: true, phone: true } } } } } }));
+    include: { doctor: { include: { user: { select: { name: true } } } }, patient: { select: { id: true, userId: true, user: { select: { id: true, name: true, phone: true } } } } } }));
 }

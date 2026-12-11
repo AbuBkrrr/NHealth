@@ -1815,6 +1815,23 @@ describe('booking deposit (50% when booking, the rest after the service)', () =>
   });
 });
 
+describe('data minimisation (NDPA s.24, s.30)', () => {
+  it('pharmacies see who ordered, not the patient\'s health profile or emergency card', async () => {
+    const ph = await register('PHARMACY', { pharmacyName: 'Min Pharm', licenseNumber: 'PCN-M' + uniq() });
+    const pat = await register('PATIENT');
+    await prisma.patientProfile.update({ where: { userId: pat.user.id }, data: { bloodType: 'O+', chronicConditions: 'Diabetes', allergies: 'Penicillin', emergencyCardToken: 'tok-' + uniq() } });
+    const item = (await request(app).post('/api/pharmacy/inventory').set(auth(ph.token)).send({ name: 'Paracetamol', stock: 5, price: 500 })).body;
+    const pid = (await prisma.pharmacyProfile.findUniqueOrThrow({ where: { userId: ph.user.id } })).id;
+    const o = (await request(app).post('/api/patient/orders').set(auth(pat.token)).send({ pharmacyId: pid, items: [{ inventoryId: item.id, name: 'x', qty: 1, price: 1 }] })).body;
+    const list = (await request(app).get('/api/pharmacy/orders').set(auth(ph.token)).expect(200)).body;
+    const detail = (await request(app).get(`/api/pharmacy/orders/${o.id}`).set(auth(ph.token)).expect(200)).body;
+    for (const x of [list.find((y: any) => y.id === o.id), detail]) {
+      expect(x.patient.user.name).toBeTruthy();
+      for (const k of ['bloodType', 'chronicConditions', 'allergies', 'emergencyCardToken', 'dateOfBirth', 'nhisNumber']) expect(x.patient).not.toHaveProperty(k);
+    }
+  });
+});
+
 describe('pharmacy cancellations (only dispensed medicines count as a service)', () => {
   it('free before dispatch; once on its way N-Health\'s fee goes on the next booking and the pharmacy gets coins', async () => {
     const ph = await register('PHARMACY', { pharmacyName: 'Route Pharm', licenseNumber: 'PCN-R' + uniq() });
