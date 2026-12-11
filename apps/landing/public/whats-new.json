@@ -8,7 +8,8 @@
       "🏥 \"Find Facility\" on the home screen now shows hospitals near you. If your device can't give an exact location, it uses your state instead of a city far away.",
       "🔬 Diagnostic test search and medicine search now show places near you first (or in your state), with the distance, instead of the cheapest one in another city.",
       "📍 Doctors, nurses, pharmacies, labs, ambulances, hospitals and emergency units are now listed nearest first. If nothing is close, or your location is only approximate, the app asks you to turn on GPS with one tap.",
-      "🛰️ Maps now have a Satellite view: tap \"Satellite\" at the top right of any map. Your choice is remembered."
+      "🛰️ Maps now have a Satellite view: tap \"Satellite\" at the top right of any map. Your choice is remembered.",
+      "🧭 Maps now draw the recommended road route (not a straight line) with the real distance and time, and every pharmacy, lab, hospital and medicine result has a Directions button that opens the best route in Google Maps."
     ]
   },
   {

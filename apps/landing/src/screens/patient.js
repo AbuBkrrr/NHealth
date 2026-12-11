@@ -1,6 +1,6 @@
 import { get, getFresh, post, postLater, patch, del, download } from '../lib/api.js';
 import { state } from '../lib/store.js';
-import { locatePrecise, locationHelp, esc, $, $$, appBar, brandTitle, card, cardHead, item, avatar, badge, verifiedBadge, empty, skeleton, tabs, toast, toastErr, modal, formModal, confirmBox, busy, money, coins, dt, relDay, dateOnly, timeOnly, ago, locate, field, readForm, fileToDataUri, pickFile, coinValue, webOrigin } from '../lib/ui.js';
+import { locatePrecise, locationHelp, esc, $, $$, appBar, brandTitle, card, cardHead, item, avatar, badge, verifiedBadge, empty, skeleton, tabs, toast, toastErr, modal, formModal, confirmBox, busy, money, coins, dt, relDay, dateOnly, timeOnly, ago, locate, field, readForm, fileToDataUri, pickFile, coinValue, webOrigin, dirUrl, dirBtn } from '../lib/ui.js';
 import { on } from '../lib/realtime.js';
 import { go } from '../lib/router.js';
 import { createMap } from '../lib/map.js';
@@ -13,6 +13,8 @@ let myPos = null;
 async function pos(fresh = false) { if (myPos && !fresh) return myPos; try { myPos = await locate({ timeout: fresh ? 15000 : 6000, fresh }); } catch { myPos = null; } return myPos; }
 /** Computers and phones with GPS off report a network position (often the internet provider's city, e.g. Lagos), not where the person is. */
 const roughPos = (p) => p && p.accuracy > 3000;
+/** The person's position when it is exact (start of a directions route); otherwise Google Maps uses the phone's own location. */
+const here = () => (myPos && !roughPos(myPos) ? myPos : null);
 /** Query part for "near me" searches: the exact position if we have one, and the person's state (used when the position is rough). */
 const nearQ = (p) => (p && !roughPos(p) ? `&lat=${p.lat}&lng=${p.lng}` : '') + (state.user?.patientProfile?.state ? '&state=' + encodeURIComponent(state.user.patientProfile.state) : '');
 
@@ -374,7 +376,7 @@ export async function emergencyScreen(el) {
     if (!map || !cur) return;
     track.add(lat, lng, at);
     if (first) map.setMarker('amb', lat, lng, '🚑', 'Ambulance'); else map.moveMarker('amb', lat, lng, '🚑', 'Ambulance');
-    map.setLine('route', [lat, lng], [cur.lat, cur.lng]);
+    map.setRoute('route', [lat, lng], [cur.lat, cur.lng]);
     if (first) map.fit(); else if (!map.inView(lat, lng)) map.fit(true);
     showLive();
   };
@@ -507,7 +509,7 @@ async function erTrip(body, t, nums, redraw, setMap) {
       ${t.status === 'ACCEPTED' && t.readyNote ? `<div class="banner success mt8">📋 ${esc(t.readyNote)}</div>` : ''}
       ${t.status === 'REQUESTED' ? '<div class="banner warn mt8 hidden" id="slow">No answer yet. Call them, or choose another hospital.</div>' : ''}
       ${['REQUESTED', 'ACCEPTED'].includes(t.status) ? `<div class="live-eta" id="erlive">Getting your position…</div><div class="map" id="ermap"></div>
-      <div class="row mt8"><a class="btn btn-primary btn-sm grow" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}&travelmode=${t.transport === 'WALK' ? 'walking' : 'driving'}">🧭 Directions</a>${h.phone ? `<a class="btn btn-success btn-sm grow" href="tel:${esc(h.phone)}">📞 Call hospital</a>` : ''}</div>
+      <div class="row mt8"><a class="btn btn-primary btn-sm grow" target="_blank" rel="noopener" href="${dirUrl(h.lat, h.lng, here(), t.transport === 'WALK' ? 'walking' : 'driving')}">🧭 Directions</a>${h.phone ? `<a class="btn btn-success btn-sm grow" href="tel:${esc(h.phone)}">📞 Call hospital</a>` : ''}</div>
       <div class="row mt8"><button class="btn btn-outline btn-sm grow" id="here">📍 I've arrived</button><button class="btn btn-outline btn-sm grow" id="other">Choose another</button><button class="btn btn-outline btn-sm" id="cx" style="border-color:var(--error);color:var(--error)">Cancel</button></div>` : ''}
       ${t.status === 'DECLINED' ? '<button class="btn btn-danger btn-block mt8" id="other">🏥 Choose another hospital</button>' : ''}
       ${t.status === 'ARRIVED' ? '<button class="btn btn-outline btn-block mt8" id="done">Done</button>' : ''}
@@ -523,25 +525,27 @@ async function erTrip(body, t, nums, redraw, setMap) {
   if (!['REQUESTED', 'ACCEPTED'].includes(t.status)) return;
   // Map: you and the hospital; your position is shared with the hospital while you travel.
   let map = null;
+  let route = null; // recommended road route { km, min }
   try {
     map = await createMap($('#ermap', body), [h.lat, h.lng], 14);
     setMap(map);
     map.setMarker('h', h.lat, h.lng, '🏥', h.name);
-    if (t.lat != null) { map.setMarker('me', t.lat, t.lng, '📍', 'You'); map.setLine('to', [t.lat, t.lng], [h.lat, h.lng]); }
+    if (t.lat != null) { map.setMarker('me', t.lat, t.lng, '📍', 'You'); map.setRoute('to', [t.lat, t.lng], [h.lat, h.lng]).then((r) => { route = r; if (r) show(t.lat, t.lng); }); }
     map.fit();
   } catch { /* map optional */ }
   const show = (lat, lng) => {
     const box = $('#erlive', body); if (!box) return;
-    const km = distKm({ lat, lng }, h);
+    // Road distance and drive time from the recommended route when we have it; otherwise an estimate from the straight line.
+    const km = route ? route.km : distKm({ lat, lng }, h);
     const speed = t.transport === 'WALK' ? 5 : t.transport === 'BIKE' ? 25 : 30;
-    const min = Math.max(1, Math.round((km * 1.3 / speed) * 60));
+    const min = route && t.transport !== 'WALK' && t.transport !== 'BIKE' ? route.min : Math.max(1, Math.round(((route ? km : km * 1.3) / speed) * 60));
     box.innerHTML = `<b>${km < 0.15 ? 'You are almost there' : `${km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km'} to go • about ${min} min`}</b><div class="small muted">📡 ${esc(h.name)} can see you on the way</div>`;
   };
   if (t.lat != null) show(t.lat, t.lng);
   let lastSent = 0;
   const watch = navigator.geolocation?.watchPosition((p) => {
     const lat = p.coords.latitude, lng = p.coords.longitude;
-    map?.moveMarker('me', lat, lng, '📍', 'You'); map?.setLine('to', [lat, lng], [h.lat, h.lng]);
+    map?.moveMarker('me', lat, lng, '📍', 'You'); map?.setRoute('to', [lat, lng], [h.lat, h.lng]).then((r) => { if (r) { route = r; show(lat, lng); } });
     show(lat, lng);
     if (Date.now() - lastSent > 15000 && navigator.onLine) { lastSent = Date.now(); post('/er/arrivals/' + t.id + '/location', { lat, lng }).catch(() => null); }
   }, () => null, { enableHighAccuracy: true, maximumAge: 5000 });
@@ -674,7 +678,7 @@ export function listingCard(x, opts = {}) {
       <div class="small muted">${esc(x.categoryLabel)}${x.ownership ? ' • ' + esc(x.ownership) : ''}${where ? ' • ' + esc(where) : ''}</div></div>${x.distanceKm != null ? `<div class="small" style="white-space:nowrap"><b>${x.distanceKm} km</b></div>` : ''}</div>
     ${x.bloodService === 'HOSPITAL' && opts.blood ? '<div class="small" style="color:#B71C1C;margin-top:4px">🩸 Hospital blood bank - call to confirm blood is available</div>' : x.bloodService === 'BLOOD_BANK' ? '<div class="small" style="color:#B71C1C;margin-top:4px">🩸 Blood bank / donation centre</div>' : ''}
     <div class="row mt8 wrap">${x.onNhealth ? `<span class="badge badge-success">On N-Health ✓</span><span class="grow"></span><button class="btn btn-primary btn-sm" data-go="/provider/${x.userId}">Open</button>` : '<span class="badge" style="background:#f1f3f4;color:#555">Not on N-Health yet</span><span class="grow"></span>'}
-      ${x.lat != null ? `<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${x.lat},${x.lng}">🧭 Directions</a>` : ''}
+      ${dirBtn(x.lat, x.lng, here())}
       ${x.phone ? `<a class="btn btn-outline btn-sm" href="tel:${esc(String(x.phone).split(',')[0].trim())}">📞 Call</a>` : ''}
       ${x.website ? `<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(x.website)}">🌐</a>` : ''}
       <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(invite)}" title="Invite them to N-Health">📨 Invite</a></div></div>`;
@@ -725,7 +729,7 @@ export async function findScreen(el, _p, q) {
 const medCard = (m) => card(`<div class="row"><div class="avatar pharmacy-avatar">💊</div><div class="grow"><div style="font-weight:600">${esc(m.name)}${m.brand ? ' <span class="small muted">(' + esc(m.brand) + ')</span>' : ''}</div>
           <div class="small muted">${esc(m.pharmacy.name)}${m.pharmacy.address ? ' • ' + esc(m.pharmacy.address) : ''}${m.distanceKm != null ? ' • ' + m.distanceKm + ' km' : ''}</div>
           ${m.requiresPrescription ? '<div class="small" style="color:var(--warning)">℞ Prescription required</div>' : ''}</div><div style="text-align:right"><b>${money(m.price)}</b><div class="small muted">${m.inStock} in stock</div></div></div>
-          <div class="row mt8"><span class="grow small muted">${m.pharmacy.homeDelivery ? '🛵 Home delivery' : ''}</span><button class="btn btn-primary btn-sm" data-go="/patient/pharmacy/${m.pharmacy.id}">Order</button></div>`);
+          <div class="row mt8"><span class="grow small muted">${m.pharmacy.homeDelivery ? '🛵 Home delivery' : ''}</span>${dirBtn(m.pharmacy.lat, m.pharmacy.lng, here())} <button class="btn btn-primary btn-sm" data-go="/patient/pharmacy/${m.pharmacy.id}">Order</button></div>`);
 
 // ================= PROVIDERS & FACILITIES =================
 const TYPES = [['ALL', 'All'], ['DOCTOR', '👨‍⚕️ Doctors'], ['ALLIED', '🦷 Specialists'], ['NURSE', '👩‍⚕️ Nurses'], ['PHARMACY', '💊 Pharmacies'], ['LAB', '🔬 Diagnostic centers'], ['AMBULANCE', '🚑 Ambulance'], ['INSTITUTION', '🏥 Facilities']];
@@ -785,7 +789,7 @@ export async function providerDetailScreen(el, { userId }) {
       ${d.hours ? `<div class="kv"><span class="k">Hours</span><span class="v">${esc(d.hours)}</span></div>` : ''}
       ${d.homeDelivery ? '<div class="kv"><span class="k">Delivery</span><span class="v">🛵 Available</span></div>' : ''}${d.homeCollection ? '<div class="kv"><span class="k">Home sample collection</span><span class="v">✅</span></div>' : ''}${d.homeVisit ? '<div class="kv"><span class="k">Home visits</span><span class="v">✅</span></div>' : ''}
       ${d.beds != null ? `<div class="kv"><span class="k">Beds available</span><span class="v">${d.beds}</span></div>` : ''}${d.emergencyCare ? '<div class="kv"><span class="k">Emergency care</span><span class="v">🚨 24 hours</span></div>' : ''}
-      ${d.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${d.lat},${d.lng}">🧭 Get directions</a>` : ''}
+      ${dirBtn(d.lat, d.lng, here(), '🧭 Get directions (best route)', 'btn btn-outline btn-sm btn-block mt8')}
       <div class="row wrap mt12">${actions}<button class="btn btn-outline btn-sm grow" data-go="/chat/${d.userId}">💬 Message</button>${call}</div>`) +
     (d.departments?.length ? card(cardHead('🏢 Departments') + d.departments.map((x) => item({ icon: '🏢', title: esc(x.name), sub: x.headName ? 'Head: ' + esc(x.headName) : '' })).join('')) : '') +
     (d.catalog?.length ? card(cardHead('🧪 Tests offered') + d.catalog.map((c) => item({ icon: '🧪', title: esc(c.name), sub: `${money(c.price)} • ⏱️ ${c.turnaroundHours}h${c.sampleType ? ' • ' + esc(c.sampleType) : ''}`, attrs: `data-go="/patient/labs?lab=${d.profileId}"` })).join('')) : '') +
@@ -894,7 +898,7 @@ export async function storeScreen(el, { id }, q) {
   let cart = {}; try { cart = JSON.parse(localStorage.getItem(cartKey) || '{}'); } catch { /* */ }
   const save = () => { try { localStorage.setItem(cartKey, JSON.stringify(cart)); } catch { /* */ } };
   const items = (Array.isArray(inv) ? inv : inv.items || []).filter((i) => !i.expiryDate || new Date(i.expiryDate) > new Date());
-  el.innerHTML = appBar({ title: '💊 Shop', back: '/patient/pharmacy' }) + `<div class="form-group"><input id="sq" placeholder="🔍 Search drugs, brands…"></div><div id="pl"></div><div id="cart"></div>`;
+  el.innerHTML = appBar({ title: '💊 Shop', back: '/patient/pharmacy' }) + (info?.lat != null ? `<div class="row mb8"><span class="grow small muted">📍 ${esc([info.address, info.city].filter(Boolean).join(', ') || info.pharmacyName)}</span>${dirBtn(info.lat, info.lng, here())}</div>` : '') + `<div class="form-group"><input id="sq" placeholder="🔍 Search drugs, brands…"></div><div id="pl"></div><div id="cart"></div>`;
   const stockBadge = (i) => (i.stock <= 0 ? '<span class="badge badge-outofstock">Out of Stock</span>' : i.stock <= (i.reorderLevel || 10) ? '<span class="badge badge-lowstock">Low Stock</span>' : '<span class="badge badge-instock">In Stock</span>');
   const drawList = (qv = '') => {
     const f = items.filter((i) => !qv || (i.name + ' ' + (i.brand || '') + ' ' + (i.category || '')).toLowerCase().includes(qv.toLowerCase()));
@@ -952,7 +956,7 @@ export async function labsScreen(el, _p, q) {
       const load = async (qv = '') => {
         const p = await pos();
         const list = await get('/labs/catalog?q=' + encodeURIComponent(qv) + (q.lab ? '&labId=' + q.lab : '') + nearQ(p));
-        $('#ll', tb).innerHTML = list.length ? list.map((c) => card(`${item({ avatarHtml: '<div class="avatar lab-avatar">🧪</div>', title: esc(c.name), sub: `${esc(c.lab.labName)}${c.distanceKm != null ? ' • 📍 ' + c.distanceKm + ' km' : c.lab.city || c.lab.state ? ' • 📍 ' + esc(c.lab.city || c.lab.state) : ''} • ⏱️ ${c.turnaroundHours}h${c.lab.homeCollection ? ' • 🏠 home collection' : ''}`, trailing: `<b>${money(c.price)}</b>` })}${c.preparation ? `<div class="muted small">ℹ️ ${esc(c.preparation)}</div>` : ''}<button class="btn btn-lab btn-sm btn-block mt8" data-book='${esc(JSON.stringify({ id: c.id, labId: c.lab.id, name: c.name, price: c.price, home: c.lab.homeCollection, lab: c.lab.labName }))}'>Book test</button>`)).join('') : empty('🔬', 'No tests found');
+        $('#ll', tb).innerHTML = list.length ? list.map((c) => card(`${item({ avatarHtml: '<div class="avatar lab-avatar">🧪</div>', title: esc(c.name), sub: `${esc(c.lab.labName)}${c.distanceKm != null ? ' • 📍 ' + c.distanceKm + ' km' : c.lab.city || c.lab.state ? ' • 📍 ' + esc(c.lab.city || c.lab.state) : ''} • ⏱️ ${c.turnaroundHours}h${c.lab.homeCollection ? ' • 🏠 home collection' : ''}`, trailing: `<b>${money(c.price)}</b>` })}${c.preparation ? `<div class="muted small">ℹ️ ${esc(c.preparation)}</div>` : ''}<div class="row mt8">${dirBtn(c.lab.lat, c.lab.lng, here())}<button class="btn btn-lab btn-sm grow" data-book='${esc(JSON.stringify({ id: c.id, labId: c.lab.id, name: c.name, price: c.price, home: c.lab.homeCollection, lab: c.lab.labName }))}'>Book test</button></div>`)).join('') : empty('🔬', 'No tests found');
         if (!q.lab) gpsAsk($('#ll', tb), p, list.map((c) => c.distanceKm), () => load(qv));
       };
       let tmr; $('#lq', tb).oninput = (e) => { clearTimeout(tmr); tmr = setTimeout(() => load(e.target.value), 300); };

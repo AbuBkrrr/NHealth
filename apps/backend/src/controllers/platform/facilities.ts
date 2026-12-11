@@ -208,7 +208,7 @@ export async function searchMedicines(req: Request, res: Response) {
   });
   const out = items.map((i) => ({
     id: i.id, name: i.name, brand: i.brand, unit: i.unit, category: i.category, price: Number(i.price), inStock: i.stock, requiresPrescription: i.requiresPrescription,
-    pharmacy: { id: i.pharmacy.id, userId: i.pharmacy.userId, name: i.pharmacy.pharmacyName, address: [i.pharmacy.address, i.pharmacy.city, i.pharmacy.state].filter(Boolean).join(', '), homeDelivery: i.pharmacy.homeDelivery, state: i.pharmacy.state, verified: i.pharmacy.user.verificationStatus === 'VERIFIED' },
+    pharmacy: { id: i.pharmacy.id, userId: i.pharmacy.userId, name: i.pharmacy.pharmacyName, address: [i.pharmacy.address, i.pharmacy.city, i.pharmacy.state].filter(Boolean).join(', '), homeDelivery: i.pharmacy.homeDelivery, state: i.pharmacy.state, lat: i.pharmacy.lat, lng: i.pharmacy.lng, verified: i.pharmacy.user.verificationStatus === 'VERIFIED' },
     distanceKm: lat !== undefined && lng !== undefined && i.pharmacy.lat != null && i.pharmacy.lng != null ? Math.round(km(lat, lng, i.pharmacy.lat, i.pharmacy.lng) * 10) / 10 : null,
   }));
   // Nearby first (a verified pharmacy in another city is no use for a delivery), then verified, nearest, cheapest.
