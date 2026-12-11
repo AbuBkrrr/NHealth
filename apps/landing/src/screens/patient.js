@@ -67,8 +67,18 @@ export async function homeScreen(el) {
     const a = rx.filter((x) => x.status === 'ACTIVE').slice(0, 2);
     if (a.length) $('#rx', el).innerHTML = card(cardHead('💊 Prescriptions', '<a class="link" data-go="/patient/pharmacy?tab=rx" style="color:var(--pharmacy-color)">Order</a>') + a.map((x) => item({ avatarHtml: '<div class="avatar pharmacy-avatar">💊</div>', title: esc((x.medications || []).map((m) => m.name).join(', ')), sub: esc(drName(x.doctor?.user?.name, x.doctor?.profession)) + ' • ' + dateOnly(x.issuedAt), attrs: 'data-go="/patient/pharmacy?tab=rx"' })).join(''), 'style="border:2px solid var(--pharmacy-color)"');
   }).catch(() => null);
-  pos().then((p) => get('/directory?type=INSTITUTION&sort=distance' + (p ? `&lat=${p.lat}&lng=${p.lng}` : ''))).then((f) => {
-    if (f.length) $('#fac', el).innerHTML = card(cardHead('🏥 Find Facility', '<a class="link" data-go="/patient/institutions" style="color:var(--institution-color)">Search</a>') + f.slice(0, 2).map((x) => item({ avatarHtml: '<div class="avatar institution-avatar">🏥</div>', title: esc(x.name), sub: (x.distanceKm != null ? '📍 ' + x.distanceKm + ' km • ' : '') + (x.rating ? '⭐ ' + x.rating : esc(x.title)), trailing: verifiedBadge(x.verified), attrs: `data-go="/provider/${x.userId}"` })).join(''), 'style="border:2px solid var(--institution-color)"');
+  // Nearest facilities: only ones really near. A computer without GPS reports the internet provider's city (often Lagos),
+  // so a rough position falls back to the person's state, and far-away N-Health facilities are not shown as "nearest".
+  pos().then(async (p) => {
+    const exact = p && !roughPos(p), st = state.user?.patientProfile?.state || '';
+    const mine = exact ? (await get(`/directory?type=INSTITUTION&sort=distance&lat=${p.lat}&lng=${p.lng}`).catch(() => [])).filter((x) => x.distanceKm != null && x.distanceKm <= 50).slice(0, 2) : [];
+    let rows = mine.map((x) => item({ avatarHtml: '<div class="avatar institution-avatar">🏥</div>', title: esc(x.name), sub: '📍 ' + x.distanceKm + ' km • ' + (x.rating ? '⭐ ' + x.rating : esc(x.title)), trailing: verifiedBadge(x.verified), attrs: `data-go="/provider/${x.userId}"` }));
+    if (rows.length < 2 && (exact || st)) {
+      const ls = await get(`/facilities/search?limit=${2 - rows.length}&category=${FIND.HOSPITAL.cats}` + (exact ? `&lat=${p.lat}&lng=${p.lng}` : '&state=' + encodeURIComponent(st))).catch(() => []);
+      rows = rows.concat(ls.map((x) => item({ avatarHtml: '<div class="avatar institution-avatar">🏥</div>', title: esc(x.name), sub: (x.distanceKm != null ? '📍 ' + x.distanceKm + ' km • ' : '') + esc([x.lga, x.state].filter(Boolean).join(', ')), attrs: 'data-go="/patient/find?type=HOSPITAL"' })));
+    }
+    if (!rows.length) rows = [item({ icon: '📍', title: 'See hospitals near you', sub: 'Turn on location (GPS), or choose your state', attrs: 'data-go="/patient/find?type=HOSPITAL"' })];
+    if ($('#fac', el)) $('#fac', el).innerHTML = card(cardHead('🏥 Find Facility', '<a class="link" data-go="/patient/find?type=HOSPITAL" style="color:var(--institution-color)">Search</a>') + rows.join('') + (exact ? '' : '<div class="small muted" style="margin:6px 4px 0">' + (st ? `In ${esc(st)}. ` : '') + 'Your exact location is not available on this device.</div>'), 'style="border:2px solid var(--institution-color)"');
   }).catch(() => null);
   get('/directory?verified=1&sort=rating').then((list) => {
     const top = list.filter((x) => ['DOCTOR', 'NURSE'].includes(x.role)).slice(0, 2);
@@ -666,10 +676,7 @@ export async function findScreen(el, _p, q) {
     if (type === 'MEDICINE') {
       if (qv.trim().length < 2) { box.innerHTML = empty('💊', 'Type the name of a medicine to see which pharmacies have it in stock.'); return; }
       const list = await get(`/medicines/search?q=${encodeURIComponent(qv.trim())}` + (p ? `&lat=${p.lat}&lng=${p.lng}` : '')).catch(() => []);
-      box.innerHTML = list.length ? list.map((m) => card(`<div class="row"><div class="avatar pharmacy-avatar">💊</div><div class="grow"><div style="font-weight:600">${esc(m.name)}${m.brand ? ' <span class="small muted">(' + esc(m.brand) + ')</span>' : ''}</div>
-          <div class="small muted">${esc(m.pharmacy.name)}${m.pharmacy.address ? ' • ' + esc(m.pharmacy.address) : ''}${m.distanceKm != null ? ' • ' + m.distanceKm + ' km' : ''}</div>
-          ${m.requiresPrescription ? '<div class="small" style="color:var(--warning)">℞ Prescription required</div>' : ''}</div><div style="text-align:right"><b>${money(m.price)}</b><div class="small muted">${m.inStock} in stock</div></div></div>
-          <div class="row mt8"><span class="grow small muted">${m.pharmacy.homeDelivery ? '🛵 Home delivery' : ''}</span><button class="btn btn-primary btn-sm" data-go="/patient/pharmacy/${m.pharmacy.id}">Order</button></div>`)).join('')
+      box.innerHTML = list.length ? list.map(medCard).join('')
         : empty('💊', 'No pharmacy on N-Health has this in stock yet. Try another name or brand.');
       return;
     }
@@ -684,6 +691,12 @@ export async function findScreen(el, _p, q) {
   $('#fst', el).onchange = (e) => { st = e.target.value; load(); };
   await load();
 }
+
+/** A medicine in stock at a pharmacy (medicine search). */
+const medCard = (m) => card(`<div class="row"><div class="avatar pharmacy-avatar">💊</div><div class="grow"><div style="font-weight:600">${esc(m.name)}${m.brand ? ' <span class="small muted">(' + esc(m.brand) + ')</span>' : ''}</div>
+          <div class="small muted">${esc(m.pharmacy.name)}${m.pharmacy.address ? ' • ' + esc(m.pharmacy.address) : ''}${m.distanceKm != null ? ' • ' + m.distanceKm + ' km' : ''}</div>
+          ${m.requiresPrescription ? '<div class="small" style="color:var(--warning)">℞ Prescription required</div>' : ''}</div><div style="text-align:right"><b>${money(m.price)}</b><div class="small muted">${m.inStock} in stock</div></div></div>
+          <div class="row mt8"><span class="grow small muted">${m.pharmacy.homeDelivery ? '🛵 Home delivery' : ''}</span><button class="btn btn-primary btn-sm" data-go="/patient/pharmacy/${m.pharmacy.id}">Order</button></div>`);
 
 // ================= PROVIDERS & FACILITIES =================
 const TYPES = [['ALL', 'All'], ['DOCTOR', '👨‍⚕️ Doctors'], ['ALLIED', '🦷 Specialists'], ['NURSE', '👩‍⚕️ Nurses'], ['PHARMACY', '💊 Pharmacies'], ['LAB', '🔬 Diagnostic centers'], ['AMBULANCE', '🚑 Ambulance'], ['INSTITUTION', '🏥 Facilities']];
@@ -759,15 +772,30 @@ export async function providerDetailScreen(el, { userId }) {
 }
 
 // ================= PHARMACY =================
+const shopItem = (x) => item({ avatarHtml: avatar('PHARMACY', x.avatarUrl), title: esc(x.name) + ' ' + verifiedBadge(x.verified), sub: `${x.distanceKm != null ? x.distanceKm + ' km • ' : ''}${esc(x.location || '')}${x.homeDelivery ? ' • 🛵 Delivery' : ''}`, trailing: '⭐ ' + (x.rating || 'New'), attrs: `data-go="/patient/pharmacy/${x.profileId}"` });
 export async function pharmacyScreen(el, _p, q) {
-  let tab = q.tab || 'shop';
+  let tab = q.tab || 'shop', phq = q.q || '';
   el.innerHTML = appBar({ title: '💊 Pharmacy', back: '/patient/home', actions: '<button class="action" data-go="/patient/orders" style="color:var(--pharmacy-color)">Orders</button>' }) + tabs([['shop', '🏪 Pharmacies'], ['rx', '📄 Prescriptions'], ['orders', '📦 Orders']], tab) + '<div id="tb"></div>';
   const draw = async () => {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
     if (tab === 'shop') {
       const p = await pos();
-      const list = await get('/directory?type=PHARMACY&sort=' + (p ? 'distance' : 'rating') + (p ? `&lat=${p.lat}&lng=${p.lng}` : ''));
-      tb.innerHTML = `<div class="banner info">💡 Over-the-counter drugs can be bought directly. Prescription-only medicines need a prescription from your doctor.</div>` + (list.length ? card(list.map((x) => item({ avatarHtml: avatar('PHARMACY', x.avatarUrl), title: esc(x.name) + ' ' + verifiedBadge(x.verified), sub: `${x.distanceKm != null ? x.distanceKm + ' km • ' : ''}${esc(x.location || '')}${x.homeDelivery ? ' • 🛵 Delivery' : ''}`, trailing: '⭐ ' + (x.rating || 'New'), attrs: `data-go="/patient/pharmacy/${x.profileId}"` })).join('')) : empty('💊', 'No pharmacies yet in your area'));
+      const loc = p ? `&lat=${p.lat}&lng=${p.lng}` : '';
+      tb.innerHTML = `<div class="form-group"><input id="phq" placeholder="🔍 Search medicines or pharmacies, e.g. Paracetamol" value="${esc(phq)}"></div><div id="phr"></div><div id="phl"></div>`;
+      let tm; $('#phq', tb).oninput = (e) => { clearTimeout(tm); phq = e.target.value; tm = setTimeout(search, 350); };
+      const search = async () => {
+        const r = $('#phr', tb); if (!r) return;
+        const term = phq.trim();
+        if (term.length < 2) { r.innerHTML = ''; return; }
+        r.innerHTML = skeleton(2);
+        const [meds, shops] = await Promise.all([get(`/medicines/search?q=${encodeURIComponent(term)}` + loc).catch(() => []), get(`/directory?type=PHARMACY&q=${encodeURIComponent(term)}&sort=distance` + loc).catch(() => [])]);
+        r.innerHTML = (meds.length ? `<div class="section-title" style="margin:6px 4px">💊 In stock</div>` + meds.map(medCard).join('') : empty('💊', `No pharmacy on N-Health has "${esc(term)}" in stock yet. Try another name or brand.`))
+          + (shops.length ? `<div class="section-title" style="margin:12px 4px 6px">🏪 Pharmacies named "${esc(term)}"</div>` + card(shops.map(shopItem).join('')) : '');
+      };
+      if (phq.trim().length >= 2) search();
+      const list = await get('/directory?type=PHARMACY&sort=' + (p ? 'distance' : 'rating') + loc);
+      if (!$('#phl', tb)) return;
+      $('#phl', tb).innerHTML = `<div class="banner info">💡 Over-the-counter drugs can be bought directly. Prescription-only medicines need a prescription from your doctor.</div>` + (list.length ? card(list.map(shopItem).join('')) : empty('💊', 'No pharmacies yet in your area'));
     } else if (tab === 'rx') {
       const rx = await get('/patient/prescriptions');
       tb.innerHTML = rx.length ? rx.map((r) => card(`${item({ icon: '📄', title: esc(drName(r.doctor?.user?.name, r.doctor?.profession)), sub: dateOnly(r.issuedAt), trailing: badge(r.status) })}${(r.medications || []).map((m) => `<div class="kv"><span class="k">💊 ${esc(m.name)}</span><span class="v">${esc(m.dosage)} • ${esc(m.frequency)} • ${m.durationDays}d</span></div>`).join('')}
