@@ -1,4 +1,4 @@
-// Leaflet + OpenStreetMap (no API key). Loaded lazily so it doesn't slow first paint.
+// Leaflet + OpenStreetMap street map and Esri satellite imagery (no API key). Loaded lazily so it doesn't slow first paint.
 let L = null;
 async function lib() {
   if (L) return L;
@@ -12,7 +12,18 @@ const pin = (emoji) => ({ html: `<div style="font-size:26px;line-height:26px">${
 export async function createMap(el, center = [6.5244, 3.3792], zoom = 13) {
   const Lf = await lib();
   const m = Lf.map(el, { zoomControl: true, attributionControl: true }).setView(center, zoom);
-  Lf.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+  // Street map (OpenStreetMap) or satellite photos with road and place names on top (Esri World Imagery, no key).
+  // The control at the top right switches between them; the last choice is remembered on this device.
+  const street = Lf.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+  const satellite = Lf.layerGroup([
+    Lf.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' }),
+    Lf.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18 }),
+    Lf.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, opacity: 0.7 }),
+  ]);
+  let view = 'map'; try { view = localStorage.getItem('nh_map_view') || 'map'; } catch { /* storage blocked */ }
+  (view === 'satellite' ? satellite : street).addTo(m);
+  Lf.control.layers({ '🗺️ Map': street, '🛰️ Satellite': satellite }, null, { position: 'topright', collapsed: false }).addTo(m);
+  m.on('baselayerchange', (e) => { try { localStorage.setItem('nh_map_view', e.layer === satellite ? 'satellite' : 'map'); } catch { /* storage blocked */ } });
   const markers = {};
   let gone = false;
   return {
