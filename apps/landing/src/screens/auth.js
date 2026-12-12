@@ -38,21 +38,6 @@ export function authScreen(el, _params = {}, query = {}) {
       return;
     }
     const provider = s.side === 'PROVIDER';
-    const provSelect = `<div class="form-group"><label>Provider type <span style="color:var(--error)">*</span></label><select id="prov-role" ${!s.role ? 'style="border:2px solid var(--primary, #1976D2)"' : ''}>${!s.role ? '<option value="" selected disabled>👇 Select provider type</option>' : ''}${PROVIDER_ROLES.map(([k, i, n]) => `<option value="${k}" ${k === s.role ? 'selected' : ''}>${i} ${n}</option>`).join('')}</select></div>`;
-    // Providers must pick their type first: many people missed the list and signed up as a doctor by mistake.
-    if (provider && !s.role && s.mode !== 'login') {
-      el.innerHTML = `<div class="auth-screen">
-        <div class="auth-header compact"><h2>Create your account</h2></div>
-        <div class="role-card selected picked provider">${CARDS.PROVIDER}<button type="button" class="link change" id="change">Change</button></div>
-        ${provSelect}
-        <p class="small muted">Choose what you are (doctor, nurse, hospital, pharmacy, diagnostic center…) to continue.</p>
-        <p class="small center mt12">Already have an account? <button type="button" class="link" id="to-login">Sign in</button></p>
-      </div>`;
-      $('#to-login', el).onclick = () => { s.mode = 'login'; draw(); };
-      $('#change', el).onclick = () => { s.side = null; draw(); };
-      $('#prov-role', el).onchange = (e) => { s.role = e.target.value; s.graduate = false; draw(); };
-      return;
-    }
     // allied health specialists (dentists, optometrists, physios…) sign up on the doctor profile with their own profession
     const allied = provider && s.role === 'SPECIALIST';
     const role = provider ? (allied ? 'DOCTOR' : s.role) : 'PATIENT';
@@ -63,7 +48,7 @@ export function authScreen(el, _params = {}, query = {}) {
     el.innerHTML = `<div class="auth-screen">
       <div class="auth-header compact"><h2>${login ? 'Sign in' : 'Create your account'}</h2></div>
       <div class="role-card selected picked ${provider ? 'provider' : ''}">${CARDS[s.side]}<button type="button" class="link change" id="change">Change</button></div>
-      ${provider ? provSelect : ''}
+      ${provider ? `<div class="form-group"><label>Provider type</label><select id="prov-role">${!s.role ? '<option value="" selected disabled>Select provider type</option>' : ''}${PROVIDER_ROLES.map(([k, i, n]) => `<option value="${k}" ${k === s.role ? 'selected' : ''}>${i} ${n}</option>`).join('')}</select></div>` : ''}
       <div class="tab-container"><div class="tab ${login ? 'active' : ''}" data-mode="login" tabindex="0">Sign In</div><div class="tab ${!login ? 'active' : ''}" data-mode="register" tabindex="0">Create Account</div></div>
       <form id="auth-form" novalidate ${isInst && !login ? 'class="institution-register-form" style="max-height:none"' : ''}>
         ${!login && FINDABLE[role] ? `<div class="form-group fac-find"><label>Find your ${role === 'PHARMACY' ? 'pharmacy' : role === 'LAB' ? 'diagnostic center' : 'facility'} in our directory</label>
@@ -169,6 +154,7 @@ export function authScreen(el, _params = {}, query = {}) {
         if (!v.acceptTerms) throw new Error('Please accept the Terms and Privacy Policy');
         if (!v.email || !/^\S+@\S+\.\S+$/.test(v.email)) throw new Error('Enter a valid email');
         if (!v.name && !v.instName) throw new Error('Enter your name');
+        if (!role) throw new Error('Select your provider type');
         if ((v.password || '').length < 8) throw new Error('Password must be at least 8 characters');
         if (v.password !== v.password2) throw new Error('Passwords do not match');
         const c = COUNTRIES.find((x) => x[0] === v.country) || COUNTRIES[0];
