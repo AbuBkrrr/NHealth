@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.12.1",
+    "date": "2026-12-12",
+    "title": "Updates install quietly",
+    "announce": false,
+    "items": [
+      "🔔 No more update pop-ups: new versions install in the background, and update news arrives in your notification bell."
+    ]
+  },
+  {
     "version": "2026.12.12",
     "date": "2026-12-12",
     "title": "Update notifications are sent only by admins",
