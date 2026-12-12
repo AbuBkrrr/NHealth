@@ -151,10 +151,19 @@ export function authScreen(el, _params = {}, query = {}) {
           if (s.side === 'PROVIDER' && r.user.role === 'PATIENT') toast('No ' + (role || 'provider').toLowerCase() + ' profile on this account - signed in as patient');
           return startSession(r.token, r.user);
         }
+        if (!role) {
+          // Show where: the Provider type list turns red with a message under it, and the page scrolls to it.
+          const pr = $('#prov-role', el);
+          if (pr) {
+            pr.style.border = '2px solid var(--error)';
+            if (!$('#prov-role-err', el)) pr.insertAdjacentHTML('afterend', '<div id="prov-role-err" class="small" style="color:var(--error);margin-top:4px">Select your provider type</div>');
+            pr.scrollIntoView({ behavior: 'smooth', block: 'center' }); pr.focus();
+          }
+          throw new Error('Select your provider type');
+        }
         if (!v.acceptTerms) throw new Error('Please accept the Terms and Privacy Policy');
         if (!v.email || !/^\S+@\S+\.\S+$/.test(v.email)) throw new Error('Enter a valid email');
         if (!v.name && !v.instName) throw new Error('Enter your name');
-        if (!role) throw new Error('Select your provider type');
         if ((v.password || '').length < 8) throw new Error('Password must be at least 8 characters');
         if (v.password !== v.password2) throw new Error('Passwords do not match');
         const c = COUNTRIES.find((x) => x[0] === v.country) || COUNTRIES[0];
