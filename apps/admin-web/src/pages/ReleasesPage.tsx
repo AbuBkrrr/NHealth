@@ -23,9 +23,6 @@ export function ReleasesPage() {
     return () => clearTimeout(t);
   }, [data, load]);
 
-  const setAuto = async (auto: boolean) => {
-    try { await api.put('/admin-ops/releases/settings', { auto }); load(); } catch (e) { alert(getErrorMessage(e)); }
-  };
   const send = async () => {
     if (!window.confirm(`Send "${edit.title}" to every user?`)) return;
     setBusy(true);
@@ -35,13 +32,8 @@ export function ReleasesPage() {
   return (
     <div>
       <h1 className="page-title">App updates</h1>
-      <p className="page-subtitle">Every update shows "Update now" and its notes inside the app. Choose which updates are also sent to all users as a notification. Each update can be announced once.</p>
+      <p className="page-subtitle">Every update shows "Update now" and its notes inside the app. Users are never notified about an update automatically: only an admin can send one, from here. Each update can be announced once.</p>
       {error && <div className="error-text">{error}</div>}
-      {data && (
-        <div className="card">
-          <label><input type="checkbox" checked={data.auto} onChange={(e) => setAuto(e.target.checked)} /> Announce every new update automatically after deploy (except ones marked silent)</label>
-        </div>
-      )}
       <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
         <table>
           <thead><tr><th>Version</th><th>Update</th><th>Announced</th><th></th></tr></thead>

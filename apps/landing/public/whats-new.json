@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.12",
+    "date": "2026-12-12",
+    "title": "Update notifications are sent only by admins",
+    "announce": false,
+    "admin": true,
+    "items": [
+      "📣 Users are no longer notified about updates automatically after a deploy. Send an update notification from App updates when you choose."
+    ]
+  },
+  {
     "version": "2026.12.11.2",
     "date": "2026-12-11",
     "title": "Everything near you first",
