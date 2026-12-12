@@ -7,7 +7,6 @@ import { bindIo } from './services/notify';
 import { startScheduler } from './services/scheduler';
 import { ensureReferenceData } from './services/referenceData';
 import { backfillProfilesFromKyc } from './controllers/kycController';
-import { announceRelease } from './services/releases';
 
 async function start() {
   await initializeDatabase();
@@ -25,8 +24,6 @@ async function start() {
   httpServer.listen(env.port, () => {
     console.log(`N-Health API listening on port ${env.port} (${env.nodeEnv})`);
   });
-  // After a deploy: tell users once that the new version is ready (a minute later, so the new app is in place).
-  setTimeout(() => announceRelease().catch((e) => console.error('[releases]', e?.message)), 60_000).unref();
 
   const shutdown = () => {
     console.log('Shutting down...');

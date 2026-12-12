@@ -368,7 +368,6 @@ r.post('/admin-ops/marketing/import', ...SA, sensitiveLimiter, h(mkt.importConta
 r.get('/admin-ops/marketing/imports', ...SA, h(mkt.listImports));
 r.get('/admin-ops/releases', ...SA, h(rel.listReleases));
 r.post('/admin-ops/releases/announce', ...SA, sensitiveLimiter, h(rel.announce));
-r.put('/admin-ops/releases/settings', ...SA, h(rel.settings));
 r.post('/admin-ops/marketing/broadcasts', ...SA, sensitiveLimiter, h(mkt.broadcast));
 
 // Finance (fees are super-admin only)

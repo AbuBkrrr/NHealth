@@ -29,18 +29,11 @@ export function allReleases(): Release[] {
 }
 
 const LOG = 'release_announcements'; // { [version]: Sent }
-const AUTO = 'release_auto_announce'; // { on: boolean } - off: admins choose which releases to announce
+// Update notifications are only ever sent by an admin (admin console → App updates); nothing is announced automatically.
 
 export async function announcementLog(): Promise<Record<string, Sent>> {
   const row = await prisma.platformSetting.findUnique({ where: { key: LOG } }).catch(() => null);
   return ((row?.value as any) || {}) as Record<string, Sent>;
-}
-export async function autoAnnounce(): Promise<boolean> {
-  const row = await prisma.platformSetting.findUnique({ where: { key: AUTO } }).catch(() => null);
-  return !!(row?.value as any)?.on;
-}
-export async function setAutoAnnounce(on: boolean) {
-  await prisma.platformSetting.upsert({ where: { key: AUTO }, create: { key: AUTO, value: { on } }, update: { value: { on } } });
 }
 
 /** The default message for a release: its title and first three items. */
@@ -82,14 +75,4 @@ export async function sendAnnouncement(version: string, msg: { title: string; bo
   if (wait) return run();
   run().catch((e) => console.error('[releases]', e?.message));
   return 0;
-}
-
-/**
- * After a deploy: announces the newest release automatically only when an admin turned "announce every release"
- * on. Otherwise admins pick which releases to announce in the admin console (App updates).
- */
-export async function announceRelease(): Promise<number> {
-  const rel = latestRelease();
-  if (!rel?.version || rel.announce === false || (rel as Release).admin || !(await autoAnnounce())) return 0;
-  return (await sendAnnouncement(rel.version, defaultMessage(rel), null, true)) || 0;
 }

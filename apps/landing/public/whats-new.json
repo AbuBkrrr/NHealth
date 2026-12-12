@@ -1,5 +1,28 @@
 [
   {
+    "version": "2026.12.12",
+    "date": "2026-12-12",
+    "title": "Update notifications are sent only by admins",
+    "announce": false,
+    "admin": true,
+    "items": [
+      "📣 Users are no longer notified about updates automatically after a deploy. Send an update notification from App updates when you choose."
+    ]
+  },
+  {
+    "version": "2026.12.11.2",
+    "date": "2026-12-11",
+    "title": "Everything near you first",
+    "items": [
+      "💊 Search medicines or pharmacies right from the Pharmacy screen and see which pharmacies have it in stock.",
+      "🏥 \"Find Facility\" on the home screen now shows hospitals near you. If your device can't give an exact location, it uses your state instead of a city far away.",
+      "🔬 Diagnostic test search and medicine search now show places near you first (or in your state), with the distance, instead of the cheapest one in another city.",
+      "📍 Doctors, nurses, pharmacies, labs, ambulances, hospitals and emergency units are now listed nearest first. If nothing is close, or your location is only approximate, the app asks you to turn on GPS with one tap.",
+      "🛰️ Maps now have a Satellite view: tap \"Satellite\" at the top right of any map. Your choice is remembered.",
+      "🧭 Maps now draw the recommended road route (not a straight line) with the real distance and time, and every pharmacy, lab, hospital and medicine result has a Directions button that opens the best route in Google Maps."
+    ]
+  },
+  {
     "version": "2026.12.11.1",
     "date": "2026-12-11",
     "title": "Admin security and privacy requests",
