@@ -10,6 +10,7 @@ import { donationReceiver } from '../../services/splits';
 import { getDonationPartner } from '../../services/settings';
 import { uid, str, num, date, patientOf } from './util';
 import { drName } from '../../services/professions';
+import { atLagos } from '../../utils/time';
 
 const TYPES = ['FUND', 'PATIENT_CASE', 'BLOOD', 'ORGAN'];
 
@@ -165,14 +166,25 @@ export async function createPledge(req: Request, res: Response) {
   const type = String(req.body.type || '').toUpperCase();
   if (!['BLOOD', 'ORGAN'].includes(type)) throw ApiError.badRequest('Type must be BLOOD or ORGAN');
   const campaign = req.body.campaignId ? await prisma.donationCampaign.findUnique({ where: { id: String(req.body.campaignId) }, include: { organizer: true } }) : null;
-  const center = req.body.centerId ? await prisma.donationCenter.findUnique({ where: { id: String(req.body.centerId) } }) : null;
-  const p = await prisma.donorPledge.create({ data: { donorId: uid(req), type, campaignId: campaign?.id, centerId: center?.id, centerName: center?.name || str(req.body.centerName, 160) || campaign?.location, scheduledAt: date(req.body.scheduledAt), eligibility: req.body.eligibility ?? undefined } });
+  // A centre on N-Health's list, or a facility from the public directory ("fac:<id>"). A directory facility is told
+  // only if it has claimed its listing on N-Health; otherwise the donor is asked to call to confirm.
+  const cid = String(req.body.centerId || '');
+  const center = cid && !cid.startsWith('fac:') ? await prisma.donationCenter.findUnique({ where: { id: cid } }) : null;
+  const fac = cid.startsWith('fac:') ? await prisma.facilityListing.findUnique({ where: { id: cid.slice(4) } }) : null;
+  const place = center || fac ? { name: (center || fac)!.name, phone: (center || fac)!.phone || null, address: center ? center.address : [fac!.address, fac!.lga, fac!.state].filter(Boolean).join(', '), lat: (center || fac)!.lat, lng: (center || fac)!.lng } : null;
+  const p = await prisma.donorPledge.create({ data: { donorId: uid(req), type, campaignId: campaign?.id, centerId: center?.id, facilityId: fac?.id, centerName: place?.name || str(req.body.centerName, 160) || campaign?.location, centerPhone: place?.phone, centerAddress: place?.address || null, centerLat: place?.lat ?? null, centerLng: place?.lng ?? null, scheduledAt: date(req.body.scheduledAt), eligibility: req.body.eligibility ?? undefined } });
+  const notified = !!fac?.claimedByUserId;
+  if (notified) {
+    const donor = await prisma.user.findUnique({ where: { id: uid(req) }, select: { name: true, phone: true } });
+    await notify(fac!.claimedByUserId!, 'donation', `New ${type.toLowerCase()} donation visit 🩸`, `${donor?.name} plans to donate${p.scheduledAt ? ' on ' + atLagos(p.scheduledAt) : ''}. Contact: ${donor?.phone || 'via messages'}. Confirm it in Donation visits.`, { data: { pledgeId: p.id, visits: true } });
+  }
   if (campaign) {
     await prisma.donationCampaign.update({ where: { id: campaign.id }, data: { unitsPledged: { increment: 1 } } });
     const donor = await prisma.user.findUnique({ where: { id: uid(req) }, select: { name: true, phone: true } });
     await notify(campaign.organizerId, 'donation', `New ${type.toLowerCase()} donor 🩸`, `${donor?.name} pledged for "${campaign.title}"${p.scheduledAt ? ' on ' + p.scheduledAt.toISOString().slice(0, 16) : ''}. Contact: ${donor?.phone || 'via messages'}.`, { email: true, data: { pledgeId: p.id } });
   }
   // The donor sees who requested and how to reach them.
+  if (!campaign) return res.status(201).json({ ...p, contact: place ? { ...place, notified } : null });
   res.status(201).json({ ...p, contact: campaign ? { name: campaign.contactName || campaign.organizer.name, phone: campaign.contactPhone || campaign.organizer.phone, email: campaign.contactEmail || campaign.organizer.email, location: campaign.location, organizerUserId: campaign.organizerId } : center ? { name: center.name, phone: center.phone, location: center.address } : null });
 }
 export async function myPledges(req: Request, res: Response) {
@@ -181,9 +193,14 @@ export async function myPledges(req: Request, res: Response) {
 export async function updatePledge(req: Request, res: Response) {
   const pl = await prisma.donorPledge.findUnique({ where: { id: req.params.id }, include: { campaign: true } });
   const me = uid(req);
-  if (!pl || (pl.donorId !== me && pl.campaign?.organizerId !== me)) throw ApiError.notFound('Pledge not found');
+  const facilityOwner = !!pl?.facilityId && (await prisma.facilityListing.findUnique({ where: { id: pl.facilityId } }))?.claimedByUserId === me;
+  if (!pl || (pl.donorId !== me && pl.campaign?.organizerId !== me && !facilityOwner)) throw ApiError.notFound('Pledge not found');
   const status = String(req.body.status || '').toUpperCase();
-  if (!['CANCELLED', 'COMPLETED', 'SCHEDULED'].includes(status)) throw ApiError.badRequest('Invalid status');
+  if (!['CANCELLED', 'COMPLETED', 'SCHEDULED', 'CONFIRMED'].includes(status)) throw ApiError.badRequest('Invalid status');
+  if (status === 'CONFIRMED' && !facilityOwner) throw ApiError.forbidden('Only the facility can confirm a visit');
+  if (facilityOwner && pl.donorId !== me && ['CONFIRMED', 'CANCELLED'].includes(status)) {
+    await notify(pl.donorId, 'donation', status === 'CONFIRMED' ? 'Your donation visit is confirmed ✅' : 'Your donation visit was cancelled', `${pl.centerName || 'The facility'} ${status === 'CONFIRMED' ? 'is expecting you' : 'cannot take your visit'}${pl.scheduledAt ? ' on ' + atLagos(pl.scheduledAt) : ''}.`, { data: { pledgeId: pl.id } });
+  }
   const u = await prisma.donorPledge.update({ where: { id: pl.id }, data: { status, scheduledAt: date(req.body.scheduledAt) ?? undefined } });
   if (status === 'COMPLETED' && pl.type === 'BLOOD') await prisma.patientProfile.updateMany({ where: { userId: pl.donorId }, data: { lastBloodDonationAt: new Date(), isBloodDonor: true } });
   if (status === 'COMPLETED') await notify(pl.donorId, 'donation', 'Thank you, hero ❤️', 'Your donation was recorded. You just helped save a life.');
@@ -302,4 +319,28 @@ export async function getBroker(_req: Request, res: Response) { const { getInsur
 export async function putBroker(req: Request, res: Response) {
   const { saveInsuranceBroker } = await import('../../services/settings');
   try { res.json(await saveInsuranceBroker(req.body || {}, uid(req))); } catch (e: any) { throw new ApiError(e.status || 400, e.message); }
+}
+
+/** GET /api/donations/visits - donation visits booked at the facility this account claimed (donor name and phone only). */
+export async function facilityVisits(req: Request, res: Response) {
+  const f = await prisma.facilityListing.findUnique({ where: { claimedByUserId: uid(req) } });
+  if (!f) return res.json({ facility: null, visits: [] });
+  const visits = await prisma.donorPledge.findMany({ where: { facilityId: f.id }, orderBy: [{ scheduledAt: 'desc' }], take: 200, select: { id: true, type: true, status: true, scheduledAt: true, createdAt: true, donor: { select: { name: true, phone: true } } } });
+  res.json({ facility: { id: f.id, name: f.name }, visits });
+}
+
+/** GET /api/admin-ops/donation-visits - visits booked in the last 180 days, by place, so staff can invite busy facilities. */
+export async function adminVisits(_req: Request, res: Response) {
+  const rows = await prisma.donorPledge.findMany({ where: { campaignId: null, createdAt: { gte: new Date(Date.now() - 180 * 86400_000) } }, take: 5000, select: { facilityId: true, centerId: true, centerName: true, centerPhone: true, centerAddress: true, status: true, scheduledAt: true } });
+  const by = new Map<string, any>();
+  for (const r of rows) {
+    const k = r.facilityId || r.centerId || r.centerName || '?';
+    const g = by.get(k) || { key: k, facilityId: r.facilityId, name: r.centerName, phone: r.centerPhone, address: r.centerAddress, total: 0, upcoming: 0, completed: 0 };
+    g.total++; if (r.status === 'COMPLETED') g.completed++;
+    if (['SCHEDULED', 'CONFIRMED'].includes(r.status) && r.scheduledAt && r.scheduledAt > new Date()) g.upcoming++;
+    by.set(k, g);
+  }
+  const ids = [...by.values()].map((g) => g.facilityId).filter(Boolean);
+  const claimed = new Set((await prisma.facilityListing.findMany({ where: { id: { in: ids }, claimedByUserId: { not: null } }, select: { id: true } })).map((f) => f.id));
+  res.json([...by.values()].map((g) => ({ ...g, onNhealth: !!g.facilityId && claimed.has(g.facilityId) })).sort((a, b) => b.total - a.total).slice(0, 300));
 }

@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.12.2",
+    "date": "2026-12-12",
+    "title": "Donation visits and setting your location",
+    "items": [
+      "🩸 Plan a donation visit: see whether the hospital already knows you're coming, call them or get directions, and get a reminder 3 hours before.",
+      "🏥 Hospitals and blood banks on N-Health now get donation visits in their notification bell and can confirm them (Donation visits on their home screen).",
+      "📌 On a computer, or when your location is wrong: tap \"Set on map\" to choose your state and mark where you are. N-Health remembers it on this device."
+    ]
+  },
+  {
     "version": "2026.12.12.1",
     "date": "2026-12-12",
     "title": "Updates install quietly",
