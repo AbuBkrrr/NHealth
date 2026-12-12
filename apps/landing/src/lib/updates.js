@@ -1,4 +1,6 @@
-// App updates: tells people when a new version is ready (Update now = one tap) and shows what changed after updating.
+// App updates. No pop-ups: a new version installs quietly (it switches over while the app is in the background),
+// and people hear about updates only through the notification bell, when an admin sends one (admin → App updates).
+// Tapping that notification installs the update now, or shows the notes if this phone already has it.
 // Release notes live in public/whats-new.json (newest first); add an entry for every user-facing change.
 import { esc, modal, $ } from './ui.js';
 import { state } from './store.js';
@@ -72,16 +74,19 @@ export async function openUpdate() {
   return showWhatsNew(true);
 }
 
-/** Watches for a new version while the app is open (on open, when it comes back to the front, and every 30 min). */
+/**
+ * Watches for a new version (on open, when the app comes back to the front, and every 30 min) and installs it quietly:
+ * when the person leaves the app, the new version takes over, and it loads the next time they come back.
+ */
 export function watchUpdates(reg) {
   if (!reg) return;
-  const hadController = !!navigator.serviceWorker.controller; // first install is not an "update"
-  const track = (w) => w && w.addEventListener('statechange', () => { if (w.state === 'activated' && hadController) showUpdateReady(); });
-  if (reg.waiting && hadController) showUpdateReady();
-  track(reg.installing);
-  reg.addEventListener('updatefound', () => track(reg.installing));
-  const check = () => { if (navigator.onLine && document.visibilityState === 'visible') reg.update().catch(() => null); };
-  document.addEventListener('visibilitychange', check);
-  // Also compare the published notes, in case the worker update was missed (e.g. old worker cached by a proxy).
-  setTimeout(async () => { const latest = (await notes())[0]; if (latest && newer(latest.version, RUNNING) && !reloading) { await reg.update().catch(() => null); setTimeout(() => showUpdateReady(), 8000); } }, 15000);
+  let ready = false;
+  const onHide = () => {
+    if (document.visibilityState === 'hidden') {
+      const w = reg.waiting;
+      if (w && navigator.serviceWorker.controller) { w.postMessage?.({ type: 'SKIP_WAITING' }); ready = true; }
+    } else if (ready && !reloading) { reloading = true; location.reload(); }
+    else if (navigator.onLine) reg.update().catch(() => null);
+  };
+  document.addEventListener('visibilitychange', onHide);
 }

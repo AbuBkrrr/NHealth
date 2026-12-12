@@ -1463,8 +1463,16 @@ model DonorPledge {
   status      String            @default("SCHEDULED") // SCHEDULED | COMPLETED | CANCELLED | INELIGIBLE
   eligibility Json?
   createdAt   DateTime          @default(now())
+  // Where the visit is: a facility from the public directory (told only if it has claimed its listing on N-Health)
+  facilityId     String?
+  centerPhone    String?
+  centerAddress  String?
+  centerLat      Float?
+  centerLng      Float?
+  reminderSentAt DateTime?
 
   @@index([donorId])
+  @@index([facilityId])
 }
 
 model OrganDonorRegistration {

@@ -179,6 +179,8 @@ r.post('/admin-ops/donations/:donationId/discard', auth, requireRole('ADMIN'), h
 r.post('/donations/:donationId/received', auth, requireRole('INSTITUTION', 'ADMIN'), h(don.confirmTransfer));
 r.post('/donations/eligibility', auth, h(don.bloodEligibility));
 r.get('/donations/pledges', auth, h(don.myPledges));
+r.get('/donations/visits', auth, h(don.facilityVisits));
+r.get('/admin-ops/donation-visits', auth, requireRole('ADMIN'), h(don.adminVisits));
 r.post('/donations/pledges', auth, h(don.createPledge));
 r.patch('/donations/pledges/:id', auth, h(don.updatePledge));
 r.get('/donations/organ-registry', auth, h(don.getOrganRegistration));

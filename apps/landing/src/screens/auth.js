@@ -18,7 +18,7 @@ const guessCountry = () => {
 
 export function authScreen(el, _params = {}, query = {}) {
   // Nothing is picked at first: the person chooses Patient or Health Provider, then only that card stays, above its form.
-  const s = { side: query.side === 'PROVIDER' || query.side === 'PATIENT' ? query.side : null, role: 'DOCTOR', mode: query.mode === 'register' ? 'register' : 'login' };
+  const s = { side: query.side === 'PROVIDER' || query.side === 'PATIENT' ? query.side : null, role: '', mode: query.mode === 'register' ? 'register' : 'login' };
   const referral = (() => { try { return query.ref || localStorage.getItem('nh_ref') || ''; } catch { return query.ref || ''; } })();
   const CARDS = {
     PATIENT: '<div class="icon">👤</div><div class="txt"><div class="name">Patient</div><div class="desc">Access healthcare services</div></div>',
@@ -48,7 +48,7 @@ export function authScreen(el, _params = {}, query = {}) {
     el.innerHTML = `<div class="auth-screen">
       <div class="auth-header compact"><h2>${login ? 'Sign in' : 'Create your account'}</h2></div>
       <div class="role-card selected picked ${provider ? 'provider' : ''}">${CARDS[s.side]}<button type="button" class="link change" id="change">Change</button></div>
-      ${provider ? `<div class="form-group"><label>Provider type</label><select id="prov-role">${PROVIDER_ROLES.map(([k, i, n]) => `<option value="${k}" ${k === s.role ? 'selected' : ''}>${i} ${n}</option>`).join('')}</select></div>` : ''}
+      ${provider ? `<div class="form-group"><label>Provider type</label><select id="prov-role">${!s.role ? '<option value="" selected disabled>Select provider type</option>' : ''}${PROVIDER_ROLES.map(([k, i, n]) => `<option value="${k}" ${k === s.role ? 'selected' : ''}>${i} ${n}</option>`).join('')}</select></div>` : ''}
       <div class="tab-container"><div class="tab ${login ? 'active' : ''}" data-mode="login" tabindex="0">Sign In</div><div class="tab ${!login ? 'active' : ''}" data-mode="register" tabindex="0">Create Account</div></div>
       <form id="auth-form" novalidate ${isInst && !login ? 'class="institution-register-form" style="max-height:none"' : ''}>
         ${!login && FINDABLE[role] ? `<div class="form-group fac-find"><label>Find your ${role === 'PHARMACY' ? 'pharmacy' : role === 'LAB' ? 'diagnostic center' : 'facility'} in our directory</label>
@@ -146,10 +146,20 @@ export function authScreen(el, _params = {}, query = {}) {
         btn.disabled = true; btn.textContent = 'Please wait…';
         if (login) {
           if (!v.email || !v.password) throw new Error('Enter your email and password');
-          let r = await post('/auth/login', { email: v.email, password: v.password, role: s.side === 'PROVIDER' ? role : 'PATIENT' });
+          let r = await post('/auth/login', { email: v.email, password: v.password, role: s.side === 'PROVIDER' ? (role || 'PROVIDER') : 'PATIENT' });
           if (r.twoFactorRequired) r = await twoFactorStep(r);
-          if (s.side === 'PROVIDER' && r.user.role === 'PATIENT') toast('No ' + role.toLowerCase() + ' profile on this account - signed in as patient');
+          if (s.side === 'PROVIDER' && r.user.role === 'PATIENT') toast('No ' + (role || 'provider').toLowerCase() + ' profile on this account - signed in as patient');
           return startSession(r.token, r.user);
+        }
+        if (!role) {
+          // Show where: the Provider type list turns red with a message under it, and the page scrolls to it.
+          const pr = $('#prov-role', el);
+          if (pr) {
+            pr.style.border = '2px solid var(--error)';
+            if (!$('#prov-role-err', el)) pr.insertAdjacentHTML('afterend', '<div id="prov-role-err" class="small" style="color:var(--error);margin-top:4px">Select your provider type</div>');
+            pr.scrollIntoView({ behavior: 'smooth', block: 'center' }); pr.focus();
+          }
+          throw new Error('Select your provider type');
         }
         if (!v.acceptTerms) throw new Error('Please accept the Terms and Privacy Policy');
         if (!v.email || !/^\S+@\S+\.\S+$/.test(v.email)) throw new Error('Enter a valid email');

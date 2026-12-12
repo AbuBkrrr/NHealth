@@ -10,9 +10,47 @@ import { BLOOD, ORGANS, GENOTYPES, NG_STATES, SPECIALTIES, drName } from './data
 
 const upcoming = (a) => ['PENDING', 'CONFIRMED', 'IN_PROGRESS'].includes(a.status) && new Date(a.scheduledAt).getTime() > Date.now() - 2 * 3600e3;
 let myPos = null;
-async function pos(fresh = false) { if (myPos && !fresh) return myPos; try { myPos = await locate({ timeout: fresh ? 15000 : 6000, fresh }); } catch { myPos = null; } return myPos; }
 /** Computers and phones with GPS off report a network position (often the internet provider's city, e.g. Lagos), not where the person is. */
 const roughPos = (p) => p && p.accuracy > 3000;
+// A spot the person set on the map themselves (kept on this device for 30 days). Used whenever the device can't give an exact fix.
+const PIN_KEY = 'nh_my_pin';
+function savedPin() { try { const v = JSON.parse(localStorage.getItem(PIN_KEY) || 'null'); return v && Date.now() - v.at < 30 * 864e5 ? v : null; } catch { return null; } }
+async function pos(fresh = false) {
+  if (myPos && !fresh) return myPos;
+  let dev = null; try { dev = await locate({ timeout: fresh ? 15000 : 6000, fresh }); } catch { /* no fix */ }
+  const pin = savedPin();
+  myPos = (!dev || roughPos(dev)) && pin ? pin : dev;
+  return myPos;
+}
+// State capitals, to jump the map close to the person before they drop the pin.
+const STATE_XY = { Abia: [5.525, 7.494], Adamawa: [9.204, 12.495], 'Akwa Ibom': [5.038, 7.913], Anambra: [6.21, 7.074], Bauchi: [10.316, 9.844], Bayelsa: [4.927, 6.268], Benue: [7.734, 8.521], Borno: [11.833, 13.15], 'Cross River': [4.976, 8.342], Delta: [6.198, 6.732], Ebonyi: [6.325, 8.114], Edo: [6.335, 5.604], Ekiti: [7.621, 5.221], Enugu: [6.458, 7.546], FCT: [9.077, 7.399], Gombe: [10.29, 11.167], Imo: [5.484, 7.033], Jigawa: [11.756, 9.339], Kaduna: [10.511, 7.417], Kano: [12.002, 8.592], Katsina: [12.991, 7.602], Kebbi: [12.454, 4.198], Kogi: [7.802, 6.733], Kwara: [8.497, 4.542], Lagos: [6.602, 3.352], Nasarawa: [8.494, 8.515], Niger: [9.614, 6.557], Ogun: [7.148, 3.362], Ondo: [7.257, 5.206], Osun: [7.783, 4.542], Oyo: [7.378, 3.947], Plateau: [9.897, 8.858], Rivers: [4.816, 7.05], Sokoto: [13.006, 5.248], Taraba: [8.894, 11.36], Yobe: [11.747, 11.961], Zamfara: [12.163, 6.661] };
+/** Lets the person set where they are on a map (for computers without GPS). Resolves with the new position, or null if cancelled. */
+function pickLocation() {
+  return new Promise((resolve) => {
+    let done = false, mp = null;
+    const start = savedPin() || (myPos && !roughPos(myPos) ? myPos : null);
+    modal(`<div class="modal-title">📌 Set my location</div>
+      <p class="muted small">Your device can't tell exactly where you are (computers often report the internet provider's city). Choose your state, then tap the map where you are.</p>
+      <select id="pst" class="mb8"><option value="">Choose your state…</option>${NG_STATES.map((x) => `<option>${x}</option>`).join('')}</select>
+      <div id="pmap" style="height:300px;border-radius:12px;overflow:hidden"></div>
+      <button class="btn btn-primary btn-block mt8" id="pok" disabled>✅ Use this location</button>
+      ${savedPin() ? '<button class="btn btn-outline btn-block mt8" id="pclr">Forget my saved location</button>' : ''}`, async (box, close) => {
+      let at = start ? [start.lat, start.lng] : null;
+      mp = await createMap($('#pmap', box), at || [9.08, 8.68], at ? 14 : 6);
+      const put = (lat, lng) => { at = [lat, lng]; mp.setMarker('me', lat, lng, '📍'); $('#pok', box).disabled = false; };
+      if (at) put(at[0], at[1]);
+      mp.map.on('click', (e) => put(e.latlng.lat, e.latlng.lng));
+      $('#pst', box).onchange = (e) => { const c = STATE_XY[e.target.value]; if (c) { mp.map.setView(c, 12); put(c[0], c[1]); } };
+      $('#pok', box).onclick = () => {
+        const v = { lat: at[0], lng: at[1], accuracy: 500, pinned: true, at: Date.now() };
+        try { localStorage.setItem(PIN_KEY, JSON.stringify(v)); } catch { /* storage blocked: use for this visit only */ }
+        myPos = v; done = true; close(); resolve(v);
+      };
+      const clr = $('#pclr', box);
+      if (clr) clr.onclick = () => { try { localStorage.removeItem(PIN_KEY); } catch { /* ignore */ } myPos = null; done = true; close(); resolve(null); toast('Saved location removed'); };
+    }, () => { mp?.destroy(); if (!done) resolve(null); });
+  });
+}
 /** The person's position when it is exact (start of a directions route); otherwise Google Maps uses the phone's own location. */
 const here = () => (myPos && !roughPos(myPos) ? myPos : null);
 /** Query part for "near me" searches: the exact position if we have one, and the person's state (used when the position is rough). */
@@ -30,11 +68,16 @@ function gpsAsk(box, p, kms, reload) {
   const msg = !p ? 'Turn on location (GPS) to see the services nearest to you.'
     : !exact ? 'Your location is only approximate, so these may not be the nearest. Turn on GPS to see what is closest to you.'
     : `Nothing on N-Health within ${NEAR_KM} km of you yet, so places further away are shown. If that looks wrong, turn on GPS and try again.`;
-  box.insertAdjacentHTML('afterbegin', `<div class="banner warn small" data-gpsask>📍 ${msg} <button class="btn btn-sm btn-primary" data-gps style="margin-top:6px">📍 Use my GPS</button></div>`);
+  const pinned = p?.pinned ? ' (using the spot you set on the map)' : '';
+  box.insertAdjacentHTML('afterbegin', `<div class="banner warn small" data-gpsask>📍 ${msg}${pinned} <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn btn-sm btn-primary" data-gps>📍 Use my GPS</button><button class="btn btn-sm btn-outline" data-pin>📌 Set on map</button></div></div>`);
   $('[data-gps]', box).onclick = (e) => busy(e.target, async () => {
-    try { myPos = await locatePrecise({ target: 100, timeout: 20000 }); reload(); }
-    catch (err) { if (err.denied) locationHelp(); else toast('⚠️ ' + err.message); }
+    try {
+      const fix = await locatePrecise({ target: 100, timeout: 20000 });
+      if (roughPos(fix)) { toast('⚠️ Your device still only knows your rough area. Set your location on the map instead.'); if (await pickLocation()) reload(); return; }
+      myPos = fix; reload();
+    } catch (err) { if (err.denied) locationHelp(); else toast('⚠️ ' + err.message); }
   });
+  $('[data-pin]', box).onclick = async () => { if (await pickLocation()) reload(); };
 }
 
 // ================= HOME =================
@@ -991,6 +1034,17 @@ export async function labsScreen(el, _p, q) {
   draw();
 }
 
+/** After planning a donation visit: whether the place knows, and how to reach it. */
+function visitSaved(c) {
+  modal(`<div class="modal-title">🗓️ Visit saved</div>
+    ${c.notified ? `<div class="banner ok small">✅ ${esc(c.name)} is on N-Health and has been told you are coming. You will get a message when they confirm.</div>`
+    : `<div class="banner warn small">📞 ${esc(c.name)} is not on N-Health yet, so <b>they do not know you are coming</b>. Please call to confirm they are taking donors at that time.</div>`}
+    ${c.address ? `<p class="small muted">📍 ${esc(c.address)}</p>` : ''}
+    <div class="row mt8">${c.phone ? `<a class="btn btn-primary btn-sm grow" href="tel:${esc(c.phone)}">📞 Call ${esc(c.phone)}</a>` : ''}${dirBtn(c.lat, c.lng, here())}</div>
+    <p class="small muted mt8">We will remind you 3 hours before. Eat well and drink water before you donate.</p>
+    <button class="btn btn-outline btn-block mt8" data-close>OK</button>`, (box, close) => box.querySelectorAll('[data-close]').forEach((x) => (x.onclick = close)));
+}
+
 // ================= DONATIONS =================
 export async function donationsScreen(el, _p, q) {
   let tab = q.tab || 'blood';
@@ -1027,8 +1081,9 @@ export async function donationsScreen(el, _p, q) {
         box.innerHTML = skeleton(2);
         const centers = await get('/donations/centers?' + qs.toString()).catch((e) => { toastErr(e); return []; });
         const near = !cstate && !cq && p;
-        const where = near ? (roughPos(p) ? `<div class="banner warn small mb8">⚠️ Your device only gave an approximate location (about ${Math.round(p.accuracy / 1000)} km off)${centers[0]?.state ? ', near ' + esc(centers[0].state) : ''}. On a computer, or a phone with GPS off, this often comes from your internet provider and can be the wrong city. Turn on GPS and tap 📍 Near me again, or choose your state above.</div>` : `<div class="small muted mb8">📍 Using your location (±${Math.round(p.accuracy || 0)} m)${centers[0]?.state ? ' · ' + esc(centers[0].state) : ''}</div>`) : '';
-        box.innerHTML = centers.length ? where + `<div class="small muted mb8">Showing ${centers.length}${ckind === "bank" ? " blood banks" : ""} - ${near ? 'nearest first' : 'nearest or biggest first'}</div>` + centers.map((c) => `<div class="donation-location"><div class="name">${esc(c.name)}${c.kind === 'hospital' ? ' <span class="badge" style="font-size:10px">hospital</span>' : ' <span class="badge badge-verified" style="font-size:10px">blood bank</span>'}</div><div class="address">${esc(c.address || '')}${c.city ? ', ' + esc(c.city) : ''}${c.state ? ', ' + esc(c.state) : ''}${c.hours ? ' • ' + esc(c.hours) : ''}</div><div class="row between"><span class="distance">${c.distanceKm != null ? c.distanceKm + ' km' : ''}</span><span>${c.phone ? `<a class="link" href="tel:${esc(c.phone)}">📞 Call</a> ` : ''}${c.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}">🧭</a> ` : ''}<button class="link" data-pledge-center="${esc(c.id)}" data-name="${esc(c.name)}">Book visit</button></span></div></div>`).join('') : (ckind === 'bank' ? empty('🩸', 'No blood bank listed here yet. Big hospitals often run their own - tap All or Hospitals.') : empty('📍', 'No centers found - try another name or state'));
+        const where = near ? (roughPos(p) ? `<div class="banner warn small mb8">⚠️ Your device only gave an approximate location (about ${Math.round(p.accuracy / 1000)} km off)${centers[0]?.state ? ', near ' + esc(centers[0].state) : ''}. On a computer, or a phone with GPS off, this often comes from your internet provider and can be the wrong city. Turn on GPS and tap 📍 Near me again, or <button class="link" data-pinc>📌 set your location on the map</button>.</div>` : `<div class="small muted mb8">📍 ${p.pinned ? 'Using the spot you set on the map (<button class="link" data-pinc>change</button>)' : `Using your location (±${Math.round(p.accuracy || 0)} m)`}${centers[0]?.state ? ' · ' + esc(centers[0].state) : ''}</div>`) : '';
+        box.innerHTML = centers.length ? where + `<div class="small muted mb8">Showing ${centers.length}${ckind === "bank" ? " blood banks" : ""} - ${near ? 'nearest first' : 'nearest or biggest first'}</div>` + centers.map((c) => `<div class="donation-location"><div class="name">${esc(c.name)}${c.kind === 'hospital' ? ' <span class="badge" style="font-size:10px">hospital</span>' : ' <span class="badge badge-verified" style="font-size:10px">blood bank</span>'}</div><div class="address">${esc(c.address || '')}${c.city ? ', ' + esc(c.city) : ''}${c.state ? ', ' + esc(c.state) : ''}${c.hours ? ' • ' + esc(c.hours) : ''}</div><div class="row between"><span class="distance">${c.distanceKm != null ? c.distanceKm + ' km' : ''}</span><span>${c.phone ? `<a class="link" href="tel:${esc(c.phone)}">📞 Call</a> ` : ''}${c.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}">🧭</a> ` : ''}<button class="link" data-pledge-center="${esc(c.id)}" data-name="${esc(c.name)}">Plan a visit</button></span></div></div>`).join('') : (ckind === 'bank' ? empty('🩸', 'No blood bank listed here yet. Big hospitals often run their own - tap All or Hospitals.') : empty('📍', 'No centers found - try another name or state'));
+        const pc = $('[data-pinc]', box); if (pc) pc.onclick = async () => { const np = await pickLocation(); if (np) { p = np; nearChosen = true; $('#cst', tb).value = ''; loadCenters(); } };
       };
       let ct; $('#cq', tb).oninput = () => { clearTimeout(ct); ct = setTimeout(loadCenters, 350); };
       $('#cst', tb).onchange = loadCenters;
@@ -1070,7 +1125,7 @@ export async function donationsScreen(el, _p, q) {
       $('#gfgive', tb)?.addEventListener('click', () => donateModal({ id: gf.id, title: gf.title, type: 'GENERAL' }, draw));
     } else {
       const [pl, mine, given] = await Promise.all([get('/donations/pledges'), get('/donations/campaigns?mine=1'), get('/donations/mine').catch(() => [])]);
-      tb.innerHTML = card(cardHead('💚 My donations & what they paid for') + (given.length ? given.map((d) => `${item({ icon: d.type === 'GENERAL' ? '💚' : '❤️', title: money(d.amount) + ' • ' + esc(d.campaign || 'Donation'), sub: ago(d.createdAt) + (d.status !== 'COMPLETED' ? ' • waiting for confirmation' : Number(d.used) > 0 ? ` • ${money(d.used)} used so far` : ' • not used yet: we will tell you when it is'), trailing: badge(d.status), attrs: d.campaignId ? `data-go="/donations/campaign/${d.campaignId}"` : '' })}${d.uses.map((u) => `<div class="small" style="margin:-4px 0 8px 44px">✅ ${money(u.amount)} paid for <b>${esc(u.purpose)}</b> (to ${esc(u.payee)}) • ${dateOnly(u.at)}</div>`).join('')}`).join('') : empty('💚', 'No donations yet'))) + card(cardHead('🗓️ My pledges & appointments') + (pl.length ? pl.map((x) => `${item({ icon: x.type === 'BLOOD' ? '🩸' : '🫀', title: esc(x.campaign?.title || x.centerName || 'Donation'), sub: (x.scheduledAt ? dt(x.scheduledAt) : 'Time to be arranged') + (x.campaign?.contactPhone ? ' • 📞 ' + esc(x.campaign.contactPhone) : ''), trailing: badge(x.status) })}${x.status === 'SCHEDULED' ? `<div class="row mb8">${x.campaign?.organizerId ? `<button class="btn btn-outline btn-sm grow" data-go="/chat/${x.campaign.organizerId}">💬 Contact</button>` : ''}<button class="btn btn-outline btn-sm grow" data-plc="${x.id}">Cancel</button></div>` : ''}`).join('') : empty('🗓️', 'No pledges yet'))) +
+      tb.innerHTML = card(cardHead('💚 My donations & what they paid for') + (given.length ? given.map((d) => `${item({ icon: d.type === 'GENERAL' ? '💚' : '❤️', title: money(d.amount) + ' • ' + esc(d.campaign || 'Donation'), sub: ago(d.createdAt) + (d.status !== 'COMPLETED' ? ' • waiting for confirmation' : Number(d.used) > 0 ? ` • ${money(d.used)} used so far` : ' • not used yet: we will tell you when it is'), trailing: badge(d.status), attrs: d.campaignId ? `data-go="/donations/campaign/${d.campaignId}"` : '' })}${d.uses.map((u) => `<div class="small" style="margin:-4px 0 8px 44px">✅ ${money(u.amount)} paid for <b>${esc(u.purpose)}</b> (to ${esc(u.payee)}) • ${dateOnly(u.at)}</div>`).join('')}`).join('') : empty('💚', 'No donations yet'))) + card(cardHead('🗓️ My pledges & appointments') + (pl.length ? pl.map((x) => `${item({ icon: x.type === 'BLOOD' ? '🩸' : '🫀', title: esc(x.campaign?.title || x.centerName || 'Donation'), sub: (x.scheduledAt ? dt(x.scheduledAt) : 'Time to be arranged') + (x.campaign?.contactPhone ? ' • 📞 ' + esc(x.campaign.contactPhone) : '') + (x.centerAddress ? ' • ' + esc(x.centerAddress) : ''), trailing: badge(x.status) })}${['SCHEDULED', 'CONFIRMED'].includes(x.status) ? `<div class="row mb8">${x.campaign?.organizerId ? `<button class="btn btn-outline btn-sm grow" data-go="/chat/${x.campaign.organizerId}">💬 Contact</button>` : ''}${x.centerPhone ? `<a class="btn btn-outline btn-sm grow" href="tel:${esc(x.centerPhone)}">📞 Call</a>` : ''}${dirBtn(x.centerLat, x.centerLng, here())}<button class="btn btn-outline btn-sm grow" data-plc="${x.id}">Cancel</button></div>` : ''}`).join('') : empty('🗓️', 'No pledges yet'))) +
         card(cardHead('📣 Campaigns I started') + (mine.length ? mine.map((c) => item({ icon: '📣', title: esc(c.title), sub: esc(c.type) + ' • ' + money(c.raisedAmount) + ' • ' + c.unitsPledged + ' pledges', trailing: badge(c.status), attrs: `data-go="/donations/campaign/${c.id}"` })).join('') : empty('📣', 'None')));
     }
   };
@@ -1079,7 +1134,10 @@ export async function donationsScreen(el, _p, q) {
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-don],[data-pledge-center],[data-plc]'); if (!b) return;
     if (b.dataset.don) donateModal({ id: b.dataset.don, title: b.dataset.title }, draw);
-    if (b.dataset.pledgeCenter) formModal('🩸 Book a donation visit', [{ name: 'scheduledAt', label: 'Date & time', type: 'datetime-local', required: true }], { intro: `<p class="muted mb8">${esc(b.dataset.name)}</p>`, submit: 'Book', onSubmit: async (v) => { const r = await post('/donations/pledges', { type: 'BLOOD', centerId: b.dataset.pledgeCenter, centerName: b.dataset.name, scheduledAt: new Date(v.scheduledAt).toISOString() }); toast('✅ Booked' + (r.contact?.phone ? ' • Contact ' + r.contact.phone : '')); } });
+    if (b.dataset.pledgeCenter) formModal('🩸 Plan a donation visit', [{ name: 'scheduledAt', label: 'Date & time', type: 'datetime-local', required: true }], { intro: `<p class="muted mb8">${esc(b.dataset.name)}</p>`, submit: 'Save my visit', onSubmit: async (v) => {
+      const r = await post('/donations/pledges', { type: 'BLOOD', centerId: b.dataset.pledgeCenter, centerName: b.dataset.name, scheduledAt: new Date(v.scheduledAt).toISOString() });
+      setTimeout(() => visitSaved(r.contact || { name: b.dataset.name }), 50);
+    } });
     if (b.dataset.plc) { await patch('/donations/pledges/' + b.dataset.plc, { status: 'CANCELLED' }).catch(toastErr); draw(); }
   });
   draw();

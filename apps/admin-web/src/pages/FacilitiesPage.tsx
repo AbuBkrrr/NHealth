@@ -13,6 +13,20 @@ const STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 
 const label = (k: string) => CATS.find((c) => c[0] === k)?.[1] || k;
 const EMPTY = { name: '', category: 'HOSPITAL', state: '', lga: '', address: '', phone: '', email: '', website: '', ownership: '', lat: '', lng: '' };
 
+/** Donation visits planned by donors, by place: invite busy facilities that are not on N-Health yet (they are not told). */
+function DonationVisits() {
+  const [rows, setRows] = useState<any[] | null>(null);
+  useEffect(() => { api.get('/admin-ops/donation-visits').then((r) => setRows(r.data)).catch(() => setRows([])); }, []);
+  if (!rows?.length) return null;
+  return (
+    <div className="card" style={{ padding: 0, overflowX: 'auto', marginTop: 16 }}>
+      <div style={{ padding: '12px 16px' }}><b>🩸 Donation visits (last 180 days)</b><div className="page-subtitle" style={{ margin: 0 }}>Places donors planned to visit. Facilities not on N-Health are not told, so call the busy ones and invite them to claim their listing.</div></div>
+      <table><thead><tr><th>Place</th><th>Phone</th><th>Visits</th><th>Upcoming</th><th>Donated</th><th>On N-Health</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.key}><td>{r.name}<div className="page-subtitle" style={{ margin: 0 }}>{r.address}</div></td><td>{r.phone ? <a href={'tel:' + r.phone}>{r.phone}</a> : '—'}</td><td>{r.total}</td><td>{r.upcoming}</td><td>{r.completed}</td><td>{r.onNhealth ? '✅ told in the app' : '❌ invite them'}</td></tr>)}</tbody></table>
+    </div>
+  );
+}
+
 export function FacilitiesPage() {
   const [cov, setCov] = useState<any>(null);
   const [q, setQ] = useState(''); const [state, setState] = useState(''); const [cat, setCat] = useState(''); const [hidden, setHidden] = useState(false);
@@ -130,6 +144,7 @@ export function FacilitiesPage() {
           </div>
         </div>
       )}
+      <DonationVisits />
     </div>
   );
 }

@@ -96,6 +96,7 @@ route('/patient/providers', P.providersScreen, { roles: PATIENT });
 route('/patient/institutions', P.institutionsScreen, { roles: PATIENT });
 route('/patient/find', P.findScreen, { roles: PATIENT });
 route('/patient/donations', P.donationsScreen);
+route('/donation-visits', V.donationVisitsScreen);
 route('/patient/insurance', P.insuranceScreen, { roles: PATIENT });
 route('/patient/records', P.recordsScreen, { roles: PATIENT });
 

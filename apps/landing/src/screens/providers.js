@@ -516,6 +516,7 @@ export async function institutionHome(el) {
       <div class="quick-action institution-action" data-go="/institution/reports" tabindex="0"><span class="icon">📊</span><span class="label">Reports</span></div>
       <div class="quick-action institution-action" data-go="/cases" tabindex="0"><span class="icon">🩺</span><span class="label">Treatment requests</span></div>
       <div class="quick-action institution-action" data-go="/patient/donations?tab=mine" tabindex="0"><span class="icon">❤️</span><span class="label">Campaigns</span></div>
+      <div class="quick-action institution-action" data-go="/donation-visits" tabindex="0"><span class="icon">🩸</span><span class="label">Donation visits</span></div>
       <div class="quick-action institution-action" data-go="/messages" tabindex="0"><span class="icon">💬</span><span class="label">Messages</span></div>
       <div class="quick-action institution-action" data-go="/institution/profile" tabindex="0"><span class="icon">⚙️</span><span class="label">Facility info</span></div>
       <div class="quick-action institution-action" data-go="/provider/earnings" tabindex="0"><span class="icon">💰</span><span class="label">Finance</span></div>
@@ -682,4 +683,23 @@ export async function adminHome(el) {
   const s = await get('/admin-ops/stats').catch(() => null);
   el.innerHTML = appBar({ title: brandTitle(), roleCls: 'admin-title' }) + welcome('Platform administration') + (s ? `<div class="provider-stats">${stat(s.users, 'Users')}${stat(s.pendingVerifications, 'To verify')}${stat(s.pendingCampaigns, 'Campaigns')}${stat(s.openTickets, 'Tickets')}</div>` : '') +
     card(`<p class="muted">Use the admin console for verification, KYC review, campaigns, payouts and catalogs.</p><a class="btn btn-admin btn-block mt8" href="${esc(import.meta.env.VITE_ADMIN_URL || 'https://admin.nhealth.com.ng')}" target="_blank" rel="noopener">Open admin console</a>`);
+}
+
+/** Donation visits that donors planned at this facility (for facilities that claimed their listing). Donor name and phone only. */
+export async function donationVisitsScreen(el) {
+  el.innerHTML = appBar({ title: '🩸 Donation visits', back: true }) + `<div id="dv">${skeleton(3)}</div>`;
+  const load = async () => {
+    const r = await getFresh('/donations/visits');
+    const box = $('#dv', el);
+    if (!r.facility) { box.innerHTML = empty('🩸', 'Claim your facility from the public directory (Facility info) to receive donation visits here.'); return; }
+    const up = r.visits.filter((v) => ['SCHEDULED', 'CONFIRMED'].includes(v.status));
+    const rest = r.visits.filter((v) => !['SCHEDULED', 'CONFIRMED'].includes(v.status));
+    const row = (v) => `${item({ icon: v.type === 'BLOOD' ? '🩸' : '🫀', title: esc(v.donor?.name || 'Donor'), sub: (v.scheduledAt ? dt(v.scheduledAt) : 'Time to be arranged') + (v.donor?.phone ? ' • 📞 ' + esc(v.donor.phone) : ''), trailing: badge(v.status) })}
+      ${['SCHEDULED', 'CONFIRMED'].includes(v.status) ? `<div class="row mb8">${v.status === 'SCHEDULED' ? `<button class="btn btn-primary btn-sm grow" data-pv="${v.id}" data-st="CONFIRMED">✅ Confirm</button>` : ''}<button class="btn btn-outline btn-sm grow" data-pv="${v.id}" data-st="COMPLETED">🩸 Donated</button><button class="btn btn-outline btn-sm grow" data-pv="${v.id}" data-st="CANCELLED">✕ Can't take</button>${v.donor?.phone ? `<a class="btn btn-outline btn-sm" href="tel:${esc(v.donor.phone)}">📞</a>` : ''}</div>` : ''}`;
+    box.innerHTML = `<p class="small muted" style="margin:0 4px 8px">${esc(r.facility.name)}: donors who planned a visit through N-Health.</p>`
+      + card(cardHead('🗓️ Upcoming') + (up.length ? up.map(row).join('') : empty('🗓️', 'No upcoming visits')))
+      + (rest.length ? card(cardHead('📋 Past') + rest.map(row).join('')) : '');
+  };
+  el.onclick = (e) => { const b = e.target.closest('[data-pv]'); if (!b) return; busy(b, async () => { await patch('/donations/pledges/' + b.dataset.pv, { status: b.dataset.st }); toast(b.dataset.st === 'CONFIRMED' ? '✅ Donor told you expect them' : '✅ Saved'); await load(); }).catch(toastErr); };
+  await load();
 }

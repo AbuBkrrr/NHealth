@@ -1,4 +1,5 @@
 import { drName } from './professions';
+import { atLagos } from '../utils/time';
 import { prisma } from '../config/prisma';
 import { notify } from './notify';
 import { getFinance } from './settings';
@@ -42,6 +43,14 @@ export async function runOnce(now = new Date()) {
     await notify(a.patient.userId, 'appointment', 'Appointment reminder', `You have an appointment with ${drName(a.doctor.user.name, a.doctor.profession)} at ${when}.`, { email: true, whatsapp: true, data: { appointmentId: a.id, at: when } });
     await notify(a.doctor.user.id, 'appointment', 'Upcoming appointment', `Appointment scheduled at ${when}.`, { data: { appointmentId: a.id } });
     await prisma.appointment.update({ where: { id: a.id }, data: { reminderSentAt: now } });
+  }
+
+  // Donation visit reminders, 3 hours ahead, with the place's address and phone (and directions in the app).
+  const visits = await prisma.donorPledge.findMany({ where: { status: { in: ['SCHEDULED', 'CONFIRMED'] }, reminderSentAt: null, scheduledAt: { gt: now, lt: new Date(now.getTime() + 3 * 3600_000) } }, take: 200 });
+  for (const v of visits) {
+    const where = [v.centerName, v.centerAddress].filter(Boolean).join(', ');
+    await notify(v.donorId, 'donation', 'Donation visit today 🩸', `${where || 'Your donation visit'} at ${atLagos(v.scheduledAt!, true)}.${v.centerPhone ? ' Call ' + v.centerPhone + ' to confirm they expect you.' : ''} Eat well and drink water before you go.`, { data: { pledgeId: v.id } });
+    await prisma.donorPledge.update({ where: { id: v.id }, data: { reminderSentAt: now } });
   }
 
   // Medication reminders

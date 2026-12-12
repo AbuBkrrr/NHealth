@@ -45,6 +45,7 @@ export async function notificationsScreen(el) {
     if (t === 'update') return import('../lib/updates.js').then((m) => m.openUpdate());
     if (t === 'cash_check' && d.paymentId && r === 'PATIENT') return cashCheck(d.paymentId);
     if (t === 'case' && d.caseId) return go('/cases/' + d.caseId);
+    if (t === 'donation' && d.visits) return go('/donation-visits');
     if (t === 'donation') return go(d.campaignId ? '/donations/campaign/' + d.campaignId : '/patient/donations');
     if (t === 'reminder') return go('/patient/records?tab=reminders');
     if (t === 'gig' && d.gigId) return go('/jobs/' + d.gigId); // employers see an 'Applicants' button there
