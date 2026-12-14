@@ -63,7 +63,7 @@ export function authScreen(el, _params = {}, query = {}) {
         ` : isInst ? `
           ${field({ name: 'instName', label: 'Institution Name', required: true, placeholder: 'Lagos University Teaching Hospital' })}
           ${field({ name: 'instType', label: 'Institution Type', type: 'select', options: INSTITUTION_TYPES, required: true })}
-          ${field({ name: 'licenseNumber', label: 'Registration / Licence Number', required: true, hint: 'Verified against your uploaded documents' })}
+          ${field({ name: 'licenseNumber', label: 'Registration / Licence Number (optional)', hint: 'You can add it later, but you must add it before you can receive or accept patient requests' })}
           ${field({ name: 'name', label: 'Administrator full name', required: true })}
           ${field({ name: 'email', label: 'Official Email', type: 'email', required: true, autocomplete: 'email' })}
           ${field({ name: 'phone', label: 'Phone', type: 'tel', required: true, autocomplete: 'tel' })}
@@ -80,7 +80,7 @@ export function authScreen(el, _params = {}, query = {}) {
             ${field({ name: 'specialty', label: role === 'AMBULANCE' ? 'Service level' : role === 'PHARMACY' || role === 'LAB' ? 'Category' : 'Specialty', type: 'select', options: allied ? prof[3] : SPECIALTIES[role], required: true })}
             ${role === 'NURSE' ? `<label class="check mt8"><input type="checkbox" id="grad" ${s.graduate ? 'checked' : ''}> <span>Fresh graduate? <b>I&#39;m awaiting my NMCN licence</b>. I will offer non-clinical health support only (caregiving, vitals checks, health education, first aid training).</span></label>
             ${s.graduate ? field({ name: 'school', label: 'School of nursing / university', required: true }) + field({ name: 'graduationYear', label: 'Year of graduation', type: 'number', required: true, min: 2000, max: 2100 }) + '<p class="small muted">You will upload your CV and nursing certificate (or statement of result) for verification. Until your licence is verified you cannot offer injections, wound dressing, IV or medication.</p>' : ''}` : ''}
-            ${role === 'NURSE' && s.graduate ? '' : field({ name: 'licenseNumber', label: role === 'AMBULANCE' ? 'Operating licence number' : 'Licence / Registration number', required: true, hint: allied ? `Your ${prof[2]} registration number - checked with the board before you can serve patients` : 'e.g. MDCN, PCN, MLSCN or NMCN number - checked before you can serve patients' })}
+            ${role === 'NURSE' && s.graduate ? '' : field({ name: 'licenseNumber', label: (role === 'AMBULANCE' ? 'Operating licence number' : 'Licence / Registration number') + ' (optional)', hint: allied ? `Your ${prof[2]} registration number. You can add it later, but you must add it before you can receive or accept patient requests` : 'e.g. MDCN, PCN, MLSCN or NMCN number. You can add it later, but you must add it before you can receive or accept patient requests' })}
             ${role === 'AMBULANCE' ? field({ name: 'vehicleNumber', label: 'Vehicle plate number', required: true }) : ''}
             ${role === 'PHARMACY' || role === 'LAB' ? field({ name: 'address', label: 'Address', required: true }) : ''}
           ` : ''}
@@ -170,7 +170,6 @@ export function authScreen(el, _params = {}, query = {}) {
         const profile = role === 'INSTITUTION'
           ? { name: v.instName, type: v.instType, licenseNumber: v.licenseNumber, email: v.email, phone: v.phone, address: v.address, state: v.state, country: v.country }
           : { specialty: v.specialty, profession: allied ? prof[0] : undefined, licenseNumber: v.licenseNumber, graduate: role === 'NURSE' && !!s.graduate, school: v.school, graduationYear: v.graduationYear, vehicleNumber: v.vehicleNumber, address: v.address, pharmacyName: role === 'PHARMACY' ? v.name : undefined, labName: role === 'LAB' ? v.name : undefined, operatorName: role === 'AMBULANCE' ? v.name : undefined };
-        if (role !== 'PATIENT' && !profile.licenseNumber && !profile.graduate) throw new Error('Licence number is required');
         const consents = await consentSteps({ data: true, provider: role !== 'PATIENT', pharmacy: role === 'PHARMACY', pharmacyName: role === 'PHARMACY' ? v.name : '' });
         const r = await post('/auth/register', {
           email: v.email, password: v.password, name: role === 'INSTITUTION' ? v.name : v.name, phone: v.phone || undefined, role,

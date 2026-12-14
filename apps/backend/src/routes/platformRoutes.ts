@@ -73,6 +73,7 @@ r.post('/coins/help/:id/cancel', auth, h(quest.helpCancel));
 r.get('/medicines/search', auth, h(fac.searchMedicines));
 
 // Unified provider profile
+r.get('/provider/kyc-status', auth, requireRole(...PROVIDERS), h(core.getProviderKycStatus));
 r.get('/provider-profile', auth, h(core.getProviderProfile));
 r.patch('/provider-profile', auth, h(core.updateProviderProfile));
 

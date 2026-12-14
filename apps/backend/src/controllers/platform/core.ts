@@ -13,6 +13,7 @@ import { storeFile, parseDataUri } from '../../services/storage';
 import { distanceKm } from '../../utils/geo';
 import { getFinance, getDonationPartner } from '../../services/settings';
 import { str, num, uid, page, nearRank } from './util';
+import { providerKycStatus } from '../../services/providerKyc';
 export const PRIVACY_ACK_DAYS = 7, PRIVACY_RESOLVE_DAYS = 30;
 import { COIN_VALUE_NGN, INVITE_REWARD_COINS, toCoins } from '../../services/coins';
 
@@ -252,6 +253,10 @@ const PROFILE_FIELDS: Record<string, { model: string; text: string[]; nums: stri
   LAB: { model: 'labProfile', text: ['labName', 'address', 'operatingHours', 'phone', 'city', 'state', 'country', 'licenseNumber'], nums: ['lat', 'lng'], bools: ['homeCollection', 'homeDelivery'] },
   AMBULANCE: { model: 'ambulanceProfile', text: ['vehicleNumber', 'operatorName', 'vehicleType', 'phone', 'licenseNumber'], nums: ['baseFee'], bools: ['isAvailable'] },
 };
+/** GET /api/provider/kyc-status - what a provider still has to do (licence number, ID check) before receiving requests. */
+export async function getProviderKycStatus(req: Request, res: Response) {
+  res.json(await providerKycStatus(uid(req), req.user!.role));
+}
 /** GET /api/provider-profile */
 export async function getProviderProfile(req: Request, res: Response) {
   const f = PROFILE_FIELDS[req.user!.role];

@@ -8,6 +8,7 @@ import { invalidateUserState } from '../../middleware/auth';
 import { str, num, uid } from './util';
 import { DIDIT_CONFIGURED, getDecision } from '../../services/didit';
 import { missingProviderDocs } from '../../services/providerDocs';
+import { licenceMissing } from '../../services/providerKyc';
 
 const audit = (req: Request, action: string, targetType: string, targetId: string, detail?: string) =>
   prisma.adminAuditLog.create({ data: { actorId: uid(req), action, targetType, targetId, detail } }).catch(() => null);
@@ -63,6 +64,7 @@ export async function decideVerification(req: Request, res: Response) {
     const np = await prisma.nurseProfile.findUnique({ where: { userId: u.id }, select: { tier: true } });
     const missing = missingProviderDocs(await prisma.providerDocument.findMany({ where: { userId: u.id } }), np?.tier === 'GRADUATE');
     if (missing.length) throw ApiError.badRequest('Cannot approve yet. Missing or expired: ' + missing.join(', ') + '. Ask the provider to upload them under Profile → Verification.');
+    if (await licenceMissing(u.id, u.role)) throw ApiError.badRequest('Cannot approve yet: no licence / registration number. Ask the provider to add it in their Profile.');
   }
   if (decision === 'VERIFIED' && u.kycStatus !== 'APPROVED' && !req.body.overrideKyc) throw ApiError.badRequest('Identity (KYC) must be approved first, or tick override after manual checks');
   await prisma.user.update({ where: { id: u.id }, data: { verificationStatus: decision as any, verificationNote: str(req.body.note, 1000) ?? null, verifiedAt: decision === 'VERIFIED' ? new Date() : null } });
