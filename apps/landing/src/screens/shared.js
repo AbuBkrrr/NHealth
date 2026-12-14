@@ -40,6 +40,7 @@ export async function notificationsScreen(el) {
     if (t === 'deposit_noshow' && r === 'PATIENT') return noShowDispute(d.payableType, d.payableId);
     if (t === 'payment' && d.deposit && d.payableType && r === 'PATIENT') { const { payModal } = await import('./common.js'); return payModal({ payableType: d.payableType, payableId: d.payableId, title: 'Home-care visit' }); }
     if (t === 'payment') return go(r === 'PATIENT' ? '/patient/wallet' : '/provider/earnings');
+    if (t === 'records') return go(r === 'PATIENT' ? '/record-requests' : '/shared-records');
     if (t === 'kyc') return go('/kyc');
     if (t === 'support' && d.ticketId) return go('/support/ticket/' + d.ticketId);
     if (t === 'update') return import('../lib/updates.js').then((m) => m.openUpdate());
@@ -683,4 +684,44 @@ export async function cashCheck(paymentId) {
     $('#ccn', box).onclick = () => { $('#ccnote', box).style.display = 'block'; };
     $('#ccsend', box).onclick = (e) => send(false, e.target);
   });
+}
+
+// =====================================================================
+// HEALTH RECORDS REQUESTS: providers ask, the patient chooses what to share
+// =====================================================================
+const showVal = (v) => Array.isArray(v)
+  ? (v.length ? v.map((x) => esc(Object.values(x).filter((y) => y != null && y !== '').map((y) => typeof y === 'object' ? JSON.stringify(y) : y).join(' · '))).join('<br>') : '<span class="muted">None</span>')
+  : (v == null || v === '' ? '<span class="muted">Not filled in</span>' : esc(String(v)));
+
+/** Patient: requests from providers, with a checkbox for each item they may share. */
+export async function recordRequestsScreen(el) {
+  el.innerHTML = appBar({ title: '📋 Records requests', back: home() }) + '<div class="banner info small">Providers see only your name and the reason you gave. Share contact details or health records only if you want to.</div><div id="l">' + skeleton(2) + '</div>';
+  const load = async () => {
+    const { fields, requests } = await getFresh('/record-requests/incoming');
+    $('#l', el).innerHTML = requests.length ? requests.map((r) => card(`${item({ avatarHtml: avatar(r.provider.role, r.provider.avatarUrl), title: esc(r.provider.name), sub: esc(r.provider.role.toLowerCase()) + ' • ' + ago(r.createdAt), trailing: badge(r.status) })}
+      ${r.note ? `<p class="small">“${esc(r.note)}”</p>` : ''}
+      ${r.status === 'PENDING' ? `<div class="small muted mt8">Choose what to share:</div>${fields.map(([k, l]) => `<label class="check"><input type="checkbox" data-f="${k}" data-r="${r.id}"> <span>${esc(l)}</span></label>`).join('')}
+        <div class="row gap8 mt8"><button class="btn btn-primary btn-sm" data-share="${r.id}">Share selected</button><button class="btn btn-sm" data-decline="${r.id}">Decline</button></div>`
+      : `<div class="small muted">${r.status === 'SHARED' ? 'You shared: ' + esc((r.fields || []).map((k) => (fields.find((f) => f[0] === k) || [k, k])[1]).join(', ')) : 'You declined'}${r.respondedAt ? ' • ' + ago(r.respondedAt) : ''}</div>`}`)).join('') : empty('📋', 'No records requests');
+  };
+  el.addEventListener('click', (e) => {
+    const s = e.target.closest('[data-share]'), d = e.target.closest('[data-decline]');
+    if (s) busy(s, async () => {
+      const keys = $$(`[data-r="${s.dataset.share}"]:checked`, el).map((x) => x.dataset.f);
+      if (!keys.length) throw new Error('Tick at least one item, or tap Decline');
+      await post(`/record-requests/${s.dataset.share}/respond`, { fields: keys }); toast('✅ Shared'); load();
+    }).catch(toastErr);
+    if (d) busy(d, async () => { await post(`/record-requests/${d.dataset.decline}/respond`, { decline: true }); toast('Declined'); load(); }).catch(toastErr);
+  });
+  await load();
+}
+
+/** Provider: requests sent and what each patient shared. */
+export async function sharedRecordsScreen(el) {
+  el.innerHTML = appBar({ title: '📋 Shared records', back: home() }) + '<div id="l">' + skeleton(2) + '</div>';
+  const { fields, requests } = await getFresh('/record-requests/sent');
+  const label = (k) => (fields.find((f) => f[0] === k) || [k, k])[1];
+  $('#l', el).innerHTML = requests.length ? requests.map((r) => card(`${item({ avatarHtml: avatar('PATIENT', r.patient.avatarUrl), title: esc(r.patient.name), sub: 'Asked ' + ago(r.createdAt), trailing: badge(r.status) })}
+    ${r.status === 'SHARED' ? Object.entries(r.shared || {}).map(([k, v]) => `<div class="kv"><span class="k">${esc(label(k))}</span><span class="v">${showVal(v)}</span></div>`).join('')
+      : `<div class="small muted">${r.status === 'PENDING' ? 'Waiting for the patient to choose what to share.' : 'The patient declined.'}</div>`}`)).join('') : empty('📋', 'You have not requested any records yet');
 }

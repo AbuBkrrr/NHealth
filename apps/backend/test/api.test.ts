@@ -1213,9 +1213,12 @@ describe('security hardening', () => {
     process.env.REQUIRE_PROVIDER_VERIFICATION = '1';                              // as in production
     try {
       const amb = await register('AMBULANCE', { vehicleNumber: 'TEST-' + uniq(), licenseNumber: 'L-' + uniq() });
-      expect((await request(app).get('/api/ambulance/requests/available').set(auth(amb.token))).status).toBe(403);
+      // they may see requests (patients' contact details removed) but can't accept them
+      expect((await request(app).get('/api/ambulance/requests/available').set(auth(amb.token))).status).toBe(200);
+      expect((await request(app).post('/api/ambulance/requests/x/accept').set(auth(amb.token))).status).toBe(403);
       const nurse = await register('NURSE', { licenseNumber: 'N-' + uniq() });
-      expect((await request(app).get('/api/nurse/requests/available').set(auth(nurse.token))).status).toBe(403);
+      expect((await request(app).get('/api/nurse/requests/available').set(auth(nurse.token))).status).toBe(200);
+      expect((await request(app).post('/api/nurse/requests/x/accept').set(auth(nurse.token))).status).toBe(403);
       expect((await request(app).get('/api/ambulance/profile').set(auth(amb.token))).status).toBe(200); // own profile stays open
     } finally { delete process.env.REQUIRE_PROVIDER_VERIFICATION; }
   });

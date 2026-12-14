@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole, requireVerifiedProvider } from '../middleware/auth';
+import { requireAuth, requireRole, requireVerifiedProvider, hidePatientDetails } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import * as pharmacy from '../controllers/pharmacyController';
 
@@ -7,7 +7,8 @@ const router = Router();
 
 router.use(requireAuth, requireRole('PHARMACY'));
 // Only verified providers can act on patients; reading data and editing their own profile stays open.
-router.use((req, res, next) => (req.method === 'GET' || req.path.startsWith('/profile') || req.path.startsWith('/availability') ? next() : requireVerifiedProvider(req, res, next)));
+// Stock and suppliers can be set up before verification; patients' contact details stay hidden until then.
+router.use((req, res, next) => (req.method === 'GET' ? (/^\/(profile|availability|stats|inventory|suppliers)/.test(req.path) ? next() : hidePatientDetails(req, res, next)) : req.path.startsWith('/profile') || req.path.startsWith('/availability') || req.path.startsWith('/inventory') || req.path.startsWith('/suppliers') ? next() : requireVerifiedProvider(req, res, next)));
 
 router.get('/profile', asyncHandler(pharmacy.getProfile));
 router.patch('/profile', asyncHandler(pharmacy.updateProfile));

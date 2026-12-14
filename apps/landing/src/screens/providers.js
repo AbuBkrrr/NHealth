@@ -28,6 +28,16 @@ async function bankBanner() {
     : b.nameReview === 'DECLINED' ? '<div class="banner warn">🏦 Your bank account was not approved. Add an account in your own or your business\'s name so patients can pay you by card.<button class="btn btn-sm btn-primary" data-go="/provider/earnings">Change</button></div>'
     : !b.isVerified ? '<div class="banner warn">🏦 We could not confirm your bank account yet. Check it so patients can pay you by card.<button class="btn btn-sm btn-primary" data-go="/provider/earnings">Check</button></div>' : '';
 }
+/** Patients' contact and health details are hidden; providers ask and the patient chooses what to share. */
+const recBtn = (p) => (p?.userId ? `<button class="btn btn-sm btn-outline" data-recreq="${p.userId}" data-pname="${esc(p.user?.name || 'the patient')}">📋 Request health records</button>` : '');
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-recreq]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  formModal('📋 Request health records', [{ name: 'note', label: 'Why do you need them? (the patient sees this)', type: 'textarea', placeholder: 'e.g. To prepare for your home visit' }], {
+    intro: `<p class="small">${b.dataset.pname} chooses what to share: contact details, address, blood group, allergies, prescriptions, lab results…</p>`,
+    submit: 'Send request', onSubmit: async (v) => { await post('/record-requests', { patientUserId: b.dataset.recreq, note: v.note }); toast('✅ Request sent. Replies appear in Shared records.'); },
+  });
+});
 const stat = (n, l) => `<div class="provider-stat"><div class="number">${n}</div><div class="label">${l}</div></div>`;
 const welcome = (sub) => `<div class="welcome-text">${t('Hello')}, 👋 ${esc(state.user.name.split(' ')[0])}</div><div class="welcome-sub">${sub}</div>`;
 
@@ -62,7 +72,7 @@ export async function doctorRequests(el, _p, q) {
     const all = await get('/doctor/appointments');
     const list = all.filter((a) => (tab === 'pending' ? a.status === 'PENDING' : tab === 'upcoming' ? ['CONFIRMED', 'IN_PROGRESS'].includes(a.status) : ['COMPLETED', 'CANCELLED'].includes(a.status)))
       .sort((a, b) => (tab === 'past' ? -1 : 1) * (new Date(a.scheduledAt) - new Date(b.scheduledAt)));
-    tb.innerHTML = list.length ? list.map((a) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(a.patient.user.name)}</span>${badge(a.status)}</div>
+    tb.innerHTML = list.length ? list.map((a) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(a.patient.user.name)}</span>${recBtn(a.patient)}${badge(a.status)}</div>
       <div class="service-type">📅 ${relDay(a.scheduledAt)} • In person • ${esc(a.paymentStatus.replace('_', ' ').toLowerCase())}</div>${a.reason ? `<div class="muted small">${esc(a.reason)}</div>` : ''}
       <div class="actions">${a.status === 'PENDING' ? `<button class="accept" data-act="CONFIRM" data-id="${a.id}">✓ Accept</button><button class="refer" data-refer="${a.id}">↗ Refer</button><button class="decline" data-act="CANCEL" data-id="${a.id}">✕ Decline</button>` : ''}
       ${['CONFIRMED', 'IN_PROGRESS'].includes(a.status) ? `<button class="accept" data-act="COMPLETE" data-id="${a.id}">✓ Complete</button><button class="refer" data-go="/doctor/patient/${a.patientId}">📋 Record</button>${new Date(a.scheduledAt) < new Date() ? `<button class="decline" data-noshow="APPOINTMENT" data-id="${a.id}">🚫 Didn't come</button>` : ''}` : ''}
@@ -317,7 +327,7 @@ export async function pharmacyOrders(el, _p, q) {
     }
     const all = await get('/pharmacy/orders');
     const list = all.filter((o) => (tab === 'orders' ? !['DELIVERED', 'CANCELLED'].includes(o.status) : ['DELIVERED', 'CANCELLED'].includes(o.status)));
-    tb.innerHTML = list.length ? list.map((o) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(o.patient.user.name)}</span>${badge(o.status)}</div><div class="service-type">${dt(o.createdAt)} • ${o.deliveryMethod === 'DELIVERY' ? '🛵 ' + esc(o.deliveryAddress || '') : '🏪 Pickup'} • ${badge(o.paymentStatus)}</div>
+    tb.innerHTML = list.length ? list.map((o) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(o.patient.user.name)}</span>${recBtn(o.patient)}${badge(o.status)}</div><div class="service-type">${dt(o.createdAt)} • ${o.deliveryMethod === 'DELIVERY' ? '🛵 ' + esc(o.deliveryAddress || '') : '🏪 Pickup'} • ${badge(o.paymentStatus)}</div>
       ${o.prescription ? `<div class="muted small">📄 Rx by ${esc(drName(o.prescription.doctor?.user?.name, o.prescription.doctor?.profession))}</div>` : ''}${(o.items || []).map((i) => `<div class="kv"><span class="k">${esc(i.name)} × ${i.qty}</span><span class="v">${money(i.qty * i.price)}</span></div>`).join('')}<div class="kv"><span class="k"><b>Total</b></span><span class="v"><b>${money(o.total)}</b></span></div>
       <div class="actions">${(NEXT[o.status] || []).map(([s, l]) => `<button class="${s === 'CANCELLED' ? 'decline' : 'accept'}" data-os="${s}" data-id="${o.id}">${l}</button>`).join('')}<button class="refer" data-go="/chat/${o.patient.user.id}">💬</button>${o.patient.user.phone ? `<a class="refer" href="tel:${esc(o.patient.user.phone)}" style="text-align:center;text-decoration:none">📞</a>` : ''}</div></div>`).join('') : empty('🛒', 'No orders');
   };
@@ -363,7 +373,7 @@ export async function labTests(el, _p, q) {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
     const all = await get('/lab/tests');
     const list = all.filter((x) => (tab === 'open' ? !['COMPLETED', 'CANCELLED'].includes(x.status) : ['COMPLETED', 'CANCELLED'].includes(x.status)));
-    tb.innerHTML = list.length ? list.map((x) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(x.patient.user.name)}</span>${badge(x.status)}</div><div class="service-type">🧪 ${esc(x.testType)} • ${x.scheduledAt ? relDay(x.scheduledAt) : 'Walk-in'} • ${esc(x.paymentStatus.toLowerCase())}</div>
+    tb.innerHTML = list.length ? list.map((x) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(x.patient.user.name)}</span>${recBtn(x.patient)}${badge(x.status)}</div><div class="service-type">🧪 ${esc(x.testType)} • ${x.scheduledAt ? relDay(x.scheduledAt) : 'Walk-in'} • ${esc(x.paymentStatus.toLowerCase())}</div>
       ${x.homeCollection ? `<div class="muted small">🏠 Home collection: ${esc(x.address || '')}</div>` : ''}${x.notes ? `<div class="muted small">📝 ${esc(x.notes)}</div>` : ''}${x.requestedByDoctorId ? '<div class="muted small">👨‍⚕️ Ordered by a doctor - result returns to them automatically</div>' : ''}
       <div class="actions">${(NEXT[x.status] || []).map(([s, l]) => `<button class="${s === 'CANCELLED' ? 'decline' : 'accept'}" data-ts="${s}" data-id="${x.id}">${l}</button>`).join('')}${x.status === 'COMPLETED' ? `<button class="refer" data-pdf="${x.id}">⬇️ PDF</button>` : ''}<button class="refer" data-go="/chat/${x.patient.user.id}">💬</button></div></div>`).join('') : empty('🧪', 'No tests');
   };
@@ -430,7 +440,7 @@ export async function nurseRequests(el, _p, q) {
   const draw = async () => {
     const tb = $('#tb', el); tb.innerHTML = skeleton(3);
     const list = await get(tab === 'open' ? '/nurse/requests/available' : '/nurse/requests/mine');
-    tb.innerHTML = list.length ? list.map((x) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(x.patient.user.name)}</span>${badge(x.status)}</div><div class="service-type">🩺 ${esc(x.serviceType)} • ${x.scheduledAt ? relDay(x.scheduledAt) : 'ASAP'} • ${x.durationHours || 1}h</div>${x.address ? `<div class="muted small">📍 ${esc(x.address)}</div>` : ''}${x.notes ? `<div class="muted small">${esc(x.notes)}</div>` : ''}
+    tb.innerHTML = list.length ? list.map((x) => `<div class="service-request"><div class="header"><span class="patient-name">${esc(x.patient.user.name)}</span>${recBtn(x.patient)}${badge(x.status)}</div><div class="service-type">🩺 ${esc(x.serviceType)} • ${x.scheduledAt ? relDay(x.scheduledAt) : 'ASAP'} • ${x.durationHours || 1}h</div>${x.address ? `<div class="muted small">📍 ${esc(x.address)}</div>` : ''}${x.notes ? `<div class="muted small">${esc(x.notes)}</div>` : ''}
       <div class="actions">${x.status === 'REQUESTED' ? `<button class="accept" data-acc="${x.id}">✓ Accept</button>` : ''}${x.status === 'ACCEPTED' ? `<button class="accept" data-ns="IN_PROGRESS" data-id="${x.id}">▶ Start visit</button>` : ''}${x.status === 'IN_PROGRESS' ? `<button class="accept" data-ns="COMPLETED" data-id="${x.id}">✓ Complete</button>` : ''}${x.status === 'ACCEPTED' && x.scheduledAt && new Date(x.scheduledAt) < new Date() ? `<button class="decline" data-noshow="NURSE_REQUEST" data-id="${x.id}">🚫 Didn't come</button>` : ''}${['ACCEPTED', 'IN_PROGRESS'].includes(x.status) ? `<button class="decline" data-ns="CANCELLED" data-id="${x.id}">✕</button>` : ''}
       ${x.address ? `<a class="refer" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(x.address)}" style="text-align:center;text-decoration:none">🧭</a>` : ''}<button class="refer" data-go="/chat/${x.patient.user.id}">💬</button>${x.patient.user.phone ? `<a class="refer" href="tel:${esc(x.patient.user.phone)}" style="text-align:center;text-decoration:none">📞</a>` : ''}</div></div>`).join('') : empty('📋', tab === 'open' ? 'No open requests right now' : 'No visits yet');
   };
