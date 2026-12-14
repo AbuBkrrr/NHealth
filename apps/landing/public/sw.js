@@ -49,6 +49,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // API & third parties: handled by the app
+  // Public web pages made by the server (find care, medicines, donations, tips): always from the network.
+  if (req.mode === 'navigate' && /^\/(find|medicines|donate|health-tips)(\/|$)/.test(url.pathname)) return;
   if (req.mode === 'navigate') {
     // Saved app first (instant on 2G / offline). A new version arrives as a new worker (the browser
     // checks /sw.js), which saves the new page and its files together, so they always match.

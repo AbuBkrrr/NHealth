@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.14.3",
+    "date": "2026-12-14",
+    "title": "Find care without an account",
+    "items": [
+      "🔎 Anyone can now browse verified doctors, pharmacies, labs, hospitals, nurses and ambulances, see which pharmacies have a medicine in stock, read donation campaigns and health tips, all without signing in.",
+      "🔐 Booking, ordering, requesting care and donating still need an account. After you sign in, N-Health takes you straight back to what you tapped.",
+      "🌍 N-Health pages can now be found on Google (find care, medicines, donations and health tips). Prices and contact details are never shown publicly."
+    ]
+  },
+  {
     "version": "2026.12.14.2",
     "date": "2026-12-14",
     "title": "You choose what providers see",

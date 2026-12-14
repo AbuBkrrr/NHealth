@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole, requireVerifiedProvider, hidePatientDetails } from '../middleware/auth';
 import { asyncHandler as h } from '../utils/asyncHandler';
-import { sensitiveLimiter, marketingLimiter } from '../middleware/rateLimit';
+import { sensitiveLimiter, marketingLimiter, publicLimiter } from '../middleware/rateLimit';
 import * as core from '../controllers/platform/core';
 import * as sched from '../controllers/platform/schedule';
 import * as health from '../controllers/platform/health';
@@ -27,6 +27,7 @@ import * as direct from '../controllers/platform/directPay';
 import * as integ from '../controllers/platform/integrations';
 import * as mkt from '../controllers/platform/marketing';
 import * as rec from '../controllers/platform/records';
+import * as pub from '../controllers/platform/publicBrowse';
 import { requireSuperAdmin } from '../middleware/auth';
 
 /**
@@ -57,6 +58,12 @@ r.post('/facilities/:id/claim', auth, sensitiveLimiter, h(fac.claim));
 // Provider public pages and flyers (QR codes on printed flyers open the public page)
 r.get('/public/providers/:id', marketingLimiter, h(flyer.getPublic));
 r.post('/public/providers/:id/visit', marketingLimiter, h(flyer.recordVisit));
+// Public browsing without an account (verified providers, medicines in stock, open campaigns). No prices or contacts.
+r.get('/public/browse/providers', publicLimiter, h(pub.browseProviders));
+r.get('/public/browse/providers/:id', publicLimiter, h(pub.browseProvider));
+r.get('/public/browse/medicines', publicLimiter, h(pub.browseMedicines));
+r.get('/public/browse/campaigns', publicLimiter, h(pub.browseCampaigns));
+r.get('/public/browse/campaigns/:id', publicLimiter, h(pub.browseCampaign));
 r.get('/flyer/me', auth, h(flyer.myFlyer));
 // Health quests (earn reward coins) and coin donations to the partner NGO
 r.get('/quests', auth, h(quest.board));

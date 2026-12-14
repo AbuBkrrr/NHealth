@@ -23,6 +23,7 @@ export const G = lazyModule(() => import('./gigs.js'));
 const F = lazyModule(() => import('./flyer.js'));
 const K = lazyModule(() => import('./cases.js'));
 const C = lazyModule(() => import('./common.js'));
+const B = lazyModule(() => import('./browse.js'));
 /** Provider home pages end with the invite card (patients have it inside their home). */
 const withInvite = (screen) => async (el, ...a) => {
   const r = await screen(el, ...a);
@@ -60,6 +61,12 @@ route('/go', pitchScreen, { public: true, nav: false });
 route('/go/:slug', pitchScreen, { public: true, nav: false });
 route('/e/:token', P.publicCardScreen, { public: true, nav: false });
 route('/p/:id', F.publicProviderScreen, { public: true, nav: false });
+// Find care without an account (using a service asks to sign in)
+route('/browse', B.browseScreen, { public: true, nav: false });
+route('/browse/provider/:id', B.browseProviderScreen, { public: true, nav: false });
+route('/browse/campaign/:id', B.browseCampaignScreen, { public: true, nav: false });
+route('/browse/tip/:slug', B.browseTipScreen, { public: true, nav: false });
+route('/browse/:tab', B.browseScreen, { public: true, nav: false });
 
 // Shared (all roles)
 route('/notifications', S.notificationsScreen);

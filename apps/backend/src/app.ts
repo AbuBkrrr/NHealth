@@ -24,7 +24,9 @@ import providerBankRoutes from './routes/providerBankRoutes';
 import providerListRoutes from './routes/providerListRoutes';
 import platformRoutes from './routes/platformRoutes';
 import { errorHandler } from './middleware/errorHandler';
-import { apiLimiter } from './middleware/rateLimit';
+import { apiLimiter, publicLimiter } from './middleware/rateLimit';
+import { asyncHandler } from './utils/asyncHandler';
+import * as pub from './controllers/platform/publicBrowse';
 import { signJsonResponses, blockPrivateStatic, servePrivateFile } from './services/privateFiles';
 
 const DEFAULT_ORIGINS = [
@@ -92,6 +94,16 @@ export function createApp() {
   app.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
 
   app.use('/api', apiLimiter);
+
+  // Public pages for search engines (the web server forwards these paths here): find care, medicines, donations, tips.
+  app.get('/robots.txt', publicLimiter, pub.robots);
+  app.get('/sitemap.xml', publicLimiter, asyncHandler(pub.sitemap));
+  app.get('/find', publicLimiter, asyncHandler(pub.findPage));
+  app.get('/find/provider/:id', publicLimiter, asyncHandler(pub.providerPage));
+  app.get(['/find/:kind', '/find/:kind/:state'], publicLimiter, asyncHandler(pub.findPage));
+  app.get(['/medicines', '/medicines/:name'], publicLimiter, asyncHandler(pub.medicinesPage));
+  app.get(['/donate', '/donate/:id'], publicLimiter, asyncHandler(pub.donatePage));
+  app.get(['/health-tips', '/health-tips/:slug'], publicLimiter, asyncHandler(pub.tipsPage));
 
   // 5. Routes
   app.use('/api/account', accountRoutes);
