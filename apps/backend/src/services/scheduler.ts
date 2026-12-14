@@ -75,6 +75,8 @@ export async function runOnce(now = new Date()) {
 
   // "Confirm your email" reminders, checked once an hour
   if (now.getUTCMinutes() === 17) await runVerifyReminders(now).catch((e) => console.error('[scheduler] verify reminders', e));
+  // Providers without a licence number or ID check: reminders to complete their profile (they can't receive requests until verified)
+  if (now.getUTCMinutes() === 23) await import('./providerKyc').then((m) => m.runProviderKycReminders(now)).catch((e) => console.error('[scheduler] provider KYC reminders', e));
 
   // Providers' bank accounts not yet connected for card split payments (e.g. saved before Paystack went live)
   if (now.getUTCMinutes() === 37) await syncSubaccounts().catch((e) => console.error('[scheduler] subaccounts', e));

@@ -7,8 +7,16 @@ import { go } from '../lib/router.js';
 import { createMap } from '../lib/map.js';
 import { t } from '../lib/i18n.js';
 
-const verifyBanner = () => { setTimeout(bankBanner, 0); return (state.user.verificationStatus !== 'VERIFIED'
+const verifyBanner = () => { setTimeout(bankBanner, 0); setTimeout(kycBanner, 0); return '<div data-kycb></div>' + (state.user.verificationStatus !== 'VERIFIED'
   ? `<div class="banner warn">⚕️ Your account is under review. Upload your ID, proof of address and health licence so we can verify you; you can set up your profile meanwhile.<button class="btn btn-sm btn-primary" data-go="/kyc">Documents</button></div>` : '') + '<div data-bankb></div>'; };
+/** Providers may sign up without a licence number; until it is added and their ID is checked they can't receive or accept requests. */
+async function kycBanner() {
+  const box = document.querySelector('[data-kycb]'); if (!box || state.user.verificationStatus === 'VERIFIED') return;
+  const k = await get('/provider/kyc-status').catch(() => null);
+  if (!k || !k.needsAction) return;
+  const todo = [k.licenceMissing ? 'add your licence / registration number' : '', k.kycStatus !== 'APPROVED' ? 'verify your ID' : ''].filter(Boolean).join(' and ');
+  box.innerHTML = `<div class="banner err">🔒 You can't receive or accept patient requests yet. Complete your profile: ${todo}.${k.licenceMissing ? `<button class="btn btn-sm btn-primary" data-go="${state.user.role === 'INSTITUTION' ? '/institution/profile' : '/profile'}">Add licence</button>` : ''}${k.kycStatus !== 'APPROVED' ? '<button class="btn btn-sm btn-primary" data-go="/kyc">Verify ID</button>' : ''}</div>`;
+}
 /** Until a provider adds a bank account (confirmed by the bank), patients can only pay them in cash. */
 async function bankBanner() {
   const box = document.querySelector('[data-bankb]'); if (!box) return;

@@ -102,7 +102,7 @@ export function requireVerifiedProvider(req: Request, _res: Response, next: Next
   const enforce = process.env.REQUIRE_PROVIDER_VERIFICATION ? process.env.REQUIRE_PROVIDER_VERIFICATION === '1' : env.nodeEnv === 'production';
   if (!enforce) return next();
   prisma.user.findUnique({ where: { id: req.user.userId }, select: { verificationStatus: true } }).then((u) => {
-    if (u?.verificationStatus !== 'VERIFIED') return next(ApiError.forbidden('Your provider account is awaiting verification. Upload your licence in Profile → Verification.'));
+    if (u?.verificationStatus !== 'VERIFIED') return next(ApiError.forbidden('Complete your profile to receive and accept patient requests: add your licence number in Profile and verify your ID in Profile → Verification.'));
     next();
   }).catch(next);
 }

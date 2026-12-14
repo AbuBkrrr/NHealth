@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.14",
+    "date": "2026-12-14",
+    "title": "Providers can join before adding a licence number",
+    "items": [
+      "🩺 Signing up as a provider: the licence / registration number is now optional on the sign-up form.",
+      "🔒 You must add your licence number and verify your ID before you can receive or accept patient requests. Your home screen shows what is left, and we send reminders until it's done."
+    ]
+  },
+  {
     "version": "2026.12.12.2",
     "date": "2026-12-12",
     "title": "Donation visits and setting your location",
