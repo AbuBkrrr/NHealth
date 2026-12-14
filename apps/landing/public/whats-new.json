@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.14.1",
+    "date": "2026-12-14",
+    "title": "Set up your dashboard before verification",
+    "items": [
+      "✅ Signing up: just tick the agreement box. The full terms open only if you tap their links.",
+      "🧰 Providers can add stock, suppliers, schedules and staff before verification, to learn the app.",
+      "🔒 Until you are verified you can see incoming requests but can't accept or process them, and patients' phone numbers, addresses and locations stay hidden."
+    ]
+  },
+  {
     "version": "2026.12.14",
     "date": "2026-12-14",
     "title": "Providers can join before adding a licence number",

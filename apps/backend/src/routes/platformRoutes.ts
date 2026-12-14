@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole, requireVerifiedProvider } from '../middleware/auth';
+import { requireAuth, requireRole, requireVerifiedProvider, hidePatientContactUnlessVerified } from '../middleware/auth';
 import { asyncHandler as h } from '../utils/asyncHandler';
 import { sensitiveLimiter, marketingLimiter } from '../middleware/rateLimit';
 import * as core from '../controllers/platform/core';
@@ -220,9 +220,9 @@ r.post('/institution/departments', ...I, h(inst.createDepartment));
 r.patch('/institution/departments/:id', ...I, h(inst.updateDepartment));
 r.delete('/institution/departments/:id', ...I, h(inst.deleteDepartment));
 r.get('/institution/staff', ...I, h(inst.listStaff));
-r.post('/institution/staff', ...I, requireVerifiedProvider, h(inst.inviteStaff));
+r.post('/institution/staff', ...I, h(inst.inviteStaff));
 r.patch('/institution/staff/:id', ...I, h(inst.updateStaff));
-r.get('/institution/patients', ...I, h(inst.listInstPatients));
+r.get('/institution/patients', ...I, hidePatientContactUnlessVerified, h(inst.listInstPatients));
 r.post('/institution/patients', ...I, requireVerifiedProvider, h(inst.enrolPatient));
 r.patch('/institution/patients/:id', ...I, h(inst.updateInstPatient));
 
@@ -230,13 +230,13 @@ r.patch('/institution/patients/:id', ...I, h(inst.updateInstPatient));
 const P = [auth, requireRole('PHARMACY')];
 r.get('/pharmacy-ops/alerts', ...P, h(ph.stockAlerts));
 r.get('/pharmacy-ops/intake', ...P, h(ph.listIntakes));
-r.post('/pharmacy-ops/intake', ...P, requireVerifiedProvider, h(ph.stockIntake));
+r.post('/pharmacy-ops/intake', ...P, h(ph.stockIntake));
 r.get('/pharmacy-ops/audit', ...P, h(ph.listAudits));
 r.post('/pharmacy-ops/audit', ...P, h(ph.stockAudit));
 r.post('/pharmacy-ops/pos/checkout', ...P, requireVerifiedProvider, h(ph.posCheckout));
 r.get('/pharmacy-ops/pos/sales', ...P, h(ph.listSales));
-r.get('/pharmacy-ops/customers', ...P, h(ph.customers));
-r.get('/pharmacy-ops/prescriptions', ...P, h(ph.routedPrescriptions));
+r.get('/pharmacy-ops/customers', ...P, hidePatientContactUnlessVerified, h(ph.customers));
+r.get('/pharmacy-ops/prescriptions', ...P, hidePatientContactUnlessVerified, h(ph.routedPrescriptions));
 
 // Labs
 r.get('/lab-results/:id/pdf', auth, h(labCore.getResultPdf));

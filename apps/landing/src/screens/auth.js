@@ -89,7 +89,7 @@ export function authScreen(el, _params = {}, query = {}) {
           ${field({ name: 'password2', label: 'Confirm Password', type: 'password', required: true, autocomplete: 'new-password' })}
           ${field({ name: 'referralCode', label: 'Referral code (optional)', placeholder: 'NHXXXXXX', value: referral })}
         `}
-        ${!login ? `<label class="check"><input type="checkbox" name="acceptTerms"> <span>I agree to the <a href="#" data-terms>Terms of Service</a> and <a href="#" data-privacy>Privacy Policy</a>, and consent to processing of my health data to provide care.</span></label>
+        ${!login ? `<label class="check"><input type="checkbox" name="acceptTerms"> <span>I agree to the <a href="#" data-terms>Terms of Service</a>${provider ? `, <a href="#" data-pterms>Provider terms</a>${role === 'PHARMACY' ? ', <a href="#" data-sla>Pharmacy Service Level Agreement</a>' : ''}` : ''} and <a href="#" data-privacy>Privacy Policy</a>, and consent to processing of my health data to provide care.${role === 'PHARMACY' ? ' I am authorised to accept for the pharmacy.' : ''}</span></label>
           <label class="check"><input type="checkbox" name="marketingOptIn"> <span>Send me health tips and product updates (optional)</span></label>` : ''}
         <button class="btn ${provider ? 'btn-doctor' : 'btn-primary'} btn-block mt8" type="submit">${login ? 'Sign In' : 'Create Account'}</button>
       </form>
@@ -110,6 +110,8 @@ export function authScreen(el, _params = {}, query = {}) {
     if (pf) pf.onchange = () => { s.profession = pf.value; draw(); };
     $('[data-terms]', el)?.addEventListener('click', (e) => { e.preventDefault(); legal('terms'); });
     $('[data-privacy]', el)?.addEventListener('click', (e) => { e.preventDefault(); legal('privacy'); });
+    $('[data-pterms]', el)?.addEventListener('click', (e) => { e.preventDefault(); legal('provider-terms'); });
+    $('[data-sla]', el)?.addEventListener('click', (e) => { e.preventDefault(); legal('pharmacy-sla'); });
     $('#forgot', el)?.addEventListener('click', forgot);
     const form = $('#auth-form', el);
     const fs = $('#fsearch', el);
@@ -170,7 +172,8 @@ export function authScreen(el, _params = {}, query = {}) {
         const profile = role === 'INSTITUTION'
           ? { name: v.instName, type: v.instType, licenseNumber: v.licenseNumber, email: v.email, phone: v.phone, address: v.address, state: v.state, country: v.country }
           : { specialty: v.specialty, profession: allied ? prof[0] : undefined, licenseNumber: v.licenseNumber, graduate: role === 'NURSE' && !!s.graduate, school: v.school, graduationYear: v.graduationYear, vehicleNumber: v.vehicleNumber, address: v.address, pharmacyName: role === 'PHARMACY' ? v.name : undefined, labName: role === 'LAB' ? v.name : undefined, operatorName: role === 'AMBULANCE' ? v.name : undefined };
-        const consents = await consentSteps({ data: true, provider: role !== 'PATIENT', pharmacy: role === 'PHARMACY', pharmacyName: role === 'PHARMACY' ? v.name : '' });
+        // The terms checkbox is the consent; the full texts open only when the links are tapped.
+        const consents = { dataConsent: true, providerTerms: role !== 'PATIENT', ...(role === 'PHARMACY' ? { pharmacySla: true } : {}) };
         const r = await post('/auth/register', {
           email: v.email, password: v.password, name: role === 'INSTITUTION' ? v.name : v.name, phone: v.phone || undefined, role,
           profile: role === 'PATIENT' ? {} : profile, country: c[0], currency: c[2], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || c[3],

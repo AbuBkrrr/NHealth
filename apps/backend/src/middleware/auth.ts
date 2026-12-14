@@ -96,6 +96,28 @@ export function requireSuperAdmin(req: Request, _res: Response, next: NextFuncti
   next();
 }
 
+/** Patient contact details that providers only see once verified (they can view requests before that, but not act on them). */
+const PATIENT_CONTACT_KEYS = new Set(['phone', 'email', 'address', 'emergencyContact', 'emergencyPhone', 'contactPhone', 'patientPhone', 'whatsapp',
+  'deliveryAddress', 'pickupAddress', 'dropoffAddress', 'destinationAddress', 'lat', 'lng', 'latitude', 'longitude', 'pickupLat', 'pickupLng',
+  'deliveryLat', 'deliveryLng', 'dropoffLat', 'dropoffLng', 'currentLat', 'currentLng']);
+function redactContact(v: any): any {
+  if (Array.isArray(v)) return v.map(redactContact);
+  if (!v || typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return v; // dates, decimals etc. untouched
+  const out: any = {};
+  for (const [k, x] of Object.entries(v)) out[k] = PATIENT_CONTACT_KEYS.has(k) && x != null ? (typeof x === 'string' ? 'Hidden until you are verified' : null) : redactContact(x);
+  return out;
+}
+/** For unverified providers, removes patients' phone numbers, emails, addresses and locations from what this route returns. */
+export function hidePatientContactUnlessVerified(req: Request, res: Response, next: NextFunction): void {
+  if (!req.user) return next(ApiError.unauthorized());
+  const enforce = process.env.REQUIRE_PROVIDER_VERIFICATION ? process.env.REQUIRE_PROVIDER_VERIFICATION === '1' : env.nodeEnv === 'production';
+  if (!enforce) return next();
+  prisma.user.findUnique({ where: { id: req.user.userId }, select: { verificationStatus: true } }).then((u) => {
+    if (u?.verificationStatus !== 'VERIFIED') { const json = res.json.bind(res); res.json = (body: any) => json(redactContact(body)); }
+    next();
+  }).catch(next);
+}
+
 /** Blocks provider actions until an admin has verified the provider's licence documents. */
 export function requireVerifiedProvider(req: Request, _res: Response, next: NextFunction): void {
   if (!req.user) return next(ApiError.unauthorized());

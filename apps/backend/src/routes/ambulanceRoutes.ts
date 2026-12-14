@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole, requireVerifiedProvider } from '../middleware/auth';
+import { requireAuth, requireRole, requireVerifiedProvider, hidePatientContactUnlessVerified } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import * as ambulance from '../controllers/ambulanceController';
 
@@ -7,8 +7,8 @@ const router = Router();
 
 router.use(requireAuth, requireRole('AMBULANCE'));
 // Only verified providers can act on patients; editing their own profile stays open.
-// Requests carry patients' names, phone numbers and locations: only verified providers may see them.
-router.use((req, res, next) => ((req.method === 'GET' && !req.path.startsWith('/requests')) || req.path.startsWith('/profile') || req.path.startsWith('/availability') ? next() : requireVerifiedProvider(req, res, next)));
+// Unverified providers can see requests, but without patients' phone numbers, addresses or locations, and can't accept them.
+router.use((req, res, next) => (req.method === 'GET' ? (/^\/(profile|availability|stats|inventory|suppliers)/.test(req.path) ? next() : hidePatientContactUnlessVerified(req, res, next)) : req.path.startsWith('/profile') || req.path.startsWith('/availability') ? next() : requireVerifiedProvider(req, res, next)));
 
 router.get('/profile', asyncHandler(ambulance.getProfile));
 router.patch('/profile', asyncHandler(ambulance.updateProfile));
