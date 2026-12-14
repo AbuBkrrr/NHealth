@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.14.2",
+    "date": "2026-12-14",
+    "title": "You choose what providers see",
+    "items": [
+      "🔒 Doctors, nurses, pharmacies and labs now see only your name and the reason you gave. Your phone, email, address and health details stay hidden (emergencies still share your location and phone so help can reach you).",
+      "📋 A provider can tap \"Request health records\". You pick exactly what to share: contact details, address, blood group, allergies, prescriptions, lab results and more."
+    ]
+  },
+  {
     "version": "2026.12.14.1",
     "date": "2026-12-14",
     "title": "Set up your dashboard before verification",

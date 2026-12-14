@@ -100,12 +100,20 @@ export function requireSuperAdmin(req: Request, _res: Response, next: NextFuncti
 const PATIENT_CONTACT_KEYS = new Set(['phone', 'email', 'address', 'emergencyContact', 'emergencyPhone', 'contactPhone', 'patientPhone', 'whatsapp',
   'deliveryAddress', 'pickupAddress', 'dropoffAddress', 'destinationAddress', 'lat', 'lng', 'latitude', 'longitude', 'pickupLat', 'pickupLng',
   'deliveryLat', 'deliveryLng', 'dropoffLat', 'dropoffLng', 'currentLat', 'currentLng']);
-function redactContact(v: any): any {
-  if (Array.isArray(v)) return v.map(redactContact);
+/** Health details providers only get when the patient shares them (Request health records). */
+const PATIENT_RECORD_KEYS = new Set([...PATIENT_CONTACT_KEYS, 'dateOfBirth', 'bloodType', 'genotype', 'allergies', 'nhisNumber', 'height', 'weight', 'emergencyCardToken']);
+function redactContact(v: any, keys: Set<string> = PATIENT_CONTACT_KEYS, label = 'Hidden until you are verified'): any {
+  if (Array.isArray(v)) return v.map((x) => redactContact(x, keys, label));
   if (!v || typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return v; // dates, decimals etc. untouched
   const out: any = {};
-  for (const [k, x] of Object.entries(v)) out[k] = PATIENT_CONTACT_KEYS.has(k) && x != null ? (typeof x === 'string' ? 'Hidden until you are verified' : null) : redactContact(x);
+  for (const [k, x] of Object.entries(v)) out[k] = keys.has(k) && x != null ? (typeof x === 'string' ? label : null) : redactContact(x, keys, label);
   return out;
+}
+/** Non-emergency provider screens: patients' contact details and health details are never sent; the patient shares them on request. */
+export function hidePatientDetails(_req: Request, res: Response, next: NextFunction): void {
+  const json = res.json.bind(res);
+  res.json = (body: any) => json(redactContact(body, PATIENT_RECORD_KEYS, 'Ask the patient: Request health records'));
+  next();
 }
 /** For unverified providers, removes patients' phone numbers, emails, addresses and locations from what this route returns. */
 export function hidePatientContactUnlessVerified(req: Request, res: Response, next: NextFunction): void {

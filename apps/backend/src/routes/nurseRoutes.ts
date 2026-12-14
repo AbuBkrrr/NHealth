@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole, requireVerifiedProvider, hidePatientContactUnlessVerified } from '../middleware/auth';
+import { requireAuth, requireRole, requireVerifiedProvider, hidePatientDetails } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import * as nurse from '../controllers/nurseController';
 
@@ -7,8 +7,8 @@ const router = Router();
 
 router.use(requireAuth, requireRole('NURSE'));
 // Only verified providers can act on patients; editing their own profile stays open.
-// Unverified providers can see requests, but without patients' phone numbers, addresses or locations, and can't accept them.
-router.use((req, res, next) => (req.method === 'GET' ? (/^\/(profile|availability|stats|inventory|suppliers)/.test(req.path) ? next() : hidePatientContactUnlessVerified(req, res, next)) : req.path.startsWith('/profile') || req.path.startsWith('/availability') ? next() : requireVerifiedProvider(req, res, next)));
+// Providers see requests with the patient's name and reason only; contact and health details come via Request health records.
+router.use((req, res, next) => (req.method === 'GET' ? (/^\/(profile|availability|stats|inventory|suppliers)/.test(req.path) ? next() : hidePatientDetails(req, res, next)) : req.path.startsWith('/profile') || req.path.startsWith('/availability') ? next() : requireVerifiedProvider(req, res, next)));
 
 router.get('/profile', asyncHandler(nurse.getProfile));
 router.patch('/profile', asyncHandler(nurse.updateProfile));

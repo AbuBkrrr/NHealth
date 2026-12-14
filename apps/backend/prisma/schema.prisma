@@ -226,6 +226,8 @@ model User {
   payouts             Payout[]
 
   @@index([role])
+  recordRequestsSent     RecordShareRequest[] @relation("RecordShareProvider")
+  recordRequestsReceived RecordShareRequest[] @relation("RecordSharePatient")
 }
 
 // ============ ROLE PROFILES ============
@@ -2034,4 +2036,22 @@ model PatientCharge {
   @@unique([sourceType, sourceId])
   @@index([userId, status])
   @@index([appliedToType, appliedToId])
+}
+
+/// A provider asks a patient for health records or contact details; the patient picks what to share.
+model RecordShareRequest {
+  id            String    @id @default(uuid())
+  providerId    String
+  provider      User      @relation("RecordShareProvider", fields: [providerId], references: [id], onDelete: Cascade)
+  patientUserId String
+  patient       User      @relation("RecordSharePatient", fields: [patientUserId], references: [id], onDelete: Cascade)
+  note          String?
+  status        String    @default("PENDING") // PENDING | SHARED | DECLINED
+  fields        Json? // keys the patient chose
+  shared        Json? // what was shared, as it was at that moment
+  createdAt     DateTime  @default(now())
+  respondedAt   DateTime?
+
+  @@index([patientUserId, status])
+  @@index([providerId, createdAt])
 }

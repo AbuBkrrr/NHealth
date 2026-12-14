@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole, requireVerifiedProvider, hidePatientContactUnlessVerified } from '../middleware/auth';
+import { requireAuth, requireRole, requireVerifiedProvider, hidePatientDetails } from '../middleware/auth';
 import { asyncHandler as h } from '../utils/asyncHandler';
 import { sensitiveLimiter, marketingLimiter } from '../middleware/rateLimit';
 import * as core from '../controllers/platform/core';
@@ -26,6 +26,7 @@ import * as fin from '../controllers/platform/finance';
 import * as direct from '../controllers/platform/directPay';
 import * as integ from '../controllers/platform/integrations';
 import * as mkt from '../controllers/platform/marketing';
+import * as rec from '../controllers/platform/records';
 import { requireSuperAdmin } from '../middleware/auth';
 
 /**
@@ -73,6 +74,10 @@ r.post('/coins/help/:id/cancel', auth, h(quest.helpCancel));
 r.get('/medicines/search', auth, h(fac.searchMedicines));
 
 // Unified provider profile
+r.post('/record-requests', auth, requireRole(...PROVIDERS), requireVerifiedProvider, sensitiveLimiter, h(rec.createRecordRequest));
+r.get('/record-requests/sent', auth, requireRole(...PROVIDERS), h(rec.sentRecordRequests));
+r.get('/record-requests/incoming', auth, requireRole('PATIENT'), h(rec.incomingRecordRequests));
+r.post('/record-requests/:id/respond', auth, requireRole('PATIENT'), h(rec.respondRecordRequest));
 r.get('/provider/kyc-status', auth, requireRole(...PROVIDERS), h(core.getProviderKycStatus));
 r.get('/provider-profile', auth, h(core.getProviderProfile));
 r.patch('/provider-profile', auth, h(core.updateProviderProfile));
@@ -222,7 +227,7 @@ r.delete('/institution/departments/:id', ...I, h(inst.deleteDepartment));
 r.get('/institution/staff', ...I, h(inst.listStaff));
 r.post('/institution/staff', ...I, h(inst.inviteStaff));
 r.patch('/institution/staff/:id', ...I, h(inst.updateStaff));
-r.get('/institution/patients', ...I, hidePatientContactUnlessVerified, h(inst.listInstPatients));
+r.get('/institution/patients', ...I, hidePatientDetails, h(inst.listInstPatients));
 r.post('/institution/patients', ...I, requireVerifiedProvider, h(inst.enrolPatient));
 r.patch('/institution/patients/:id', ...I, h(inst.updateInstPatient));
 
@@ -235,8 +240,8 @@ r.get('/pharmacy-ops/audit', ...P, h(ph.listAudits));
 r.post('/pharmacy-ops/audit', ...P, h(ph.stockAudit));
 r.post('/pharmacy-ops/pos/checkout', ...P, requireVerifiedProvider, h(ph.posCheckout));
 r.get('/pharmacy-ops/pos/sales', ...P, h(ph.listSales));
-r.get('/pharmacy-ops/customers', ...P, hidePatientContactUnlessVerified, h(ph.customers));
-r.get('/pharmacy-ops/prescriptions', ...P, hidePatientContactUnlessVerified, h(ph.routedPrescriptions));
+r.get('/pharmacy-ops/customers', ...P, hidePatientDetails, h(ph.customers));
+r.get('/pharmacy-ops/prescriptions', ...P, hidePatientDetails, h(ph.routedPrescriptions));
 
 // Labs
 r.get('/lab-results/:id/pdf', auth, h(labCore.getResultPdf));
