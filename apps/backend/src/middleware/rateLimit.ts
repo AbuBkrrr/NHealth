@@ -18,3 +18,5 @@ export const otpLimiter = rateLimit({ ...base, ...perUser, windowMs: 15 * 60_000
 export const sensitiveLimiter = rateLimit({ ...base, ...perUser, windowMs: 60_000, limit: 30, skip: isTest });
 /** Public marketing endpoints (page opens, lead form). */
 export const marketingLimiter = rateLimit({ ...base, windowMs: 60_000, limit: 40, skip: isTest });
+/** Public browsing (no sign-in) and the pages search engines read: generous for people, but stops bulk scraping. */
+export const publicLimiter = rateLimit({ ...base, windowMs: 60_000, limit: 120, skip: isTest });

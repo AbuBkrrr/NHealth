@@ -32,6 +32,7 @@ export function authScreen(el, _params = {}, query = {}) {
           <button type="button" class="role-card role-card-big" data-side="PATIENT">${CARDS.PATIENT}<span class="go">Continue as a patient →</span></button>
           <button type="button" class="role-card role-card-big provider" data-side="PROVIDER">${CARDS.PROVIDER}<span class="go">Continue as a provider →</span></button>
         </div>
+        <button type="button" class="btn btn-outline btn-block mt12" data-go="/browse">🔎 Find doctors, pharmacies and medicines without an account</button>
         <p class="muted center mt12 small">🔒 Your data is encrypted in transit and never sold.</p>
       </div>`;
       $$('[data-side]', el).forEach((c) => (c.onclick = () => { s.side = c.dataset.side; draw(); }));

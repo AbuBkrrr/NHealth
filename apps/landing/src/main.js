@@ -47,6 +47,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- Session ----------
+// Where a person may continue after signing in (what they tapped while browsing without an account).
+const SAFE_NEXT = /^\/(provider\/[\w-]+|patient\/pharmacy\/[\w-]+|donations\/campaign\/[\w-]+|patient\/find|browse(\/[\w-]+){0,2})$/;
 export async function startSession(token, user) {
   auth.token = token;
   auth.user = user;
@@ -56,7 +58,7 @@ export async function startSession(token, user) {
   // Came from a provider's flyer/page: continue there after signing in.
   let next = null;
   try { next = sessionStorage.getItem('nh_after_login'); sessionStorage.removeItem('nh_after_login'); } catch { /* */ }
-  go(next && /^\/provider\/[\w-]+$/.test(next) ? next : home(user.role), { replace: true });
+  go(next && SAFE_NEXT.test(next) ? next : home(user.role), { replace: true });
   warmUp();
   setTimeout(() => import('./screens/auth.js').then((m) => m.ensureConsents(state.user)), 1500);
 }
@@ -183,6 +185,22 @@ const DEFAULT_CONFIG = { gateways: [], currencies: ['NGN'], rates: { NGN: 1 }, e
     if (pM) {
       if (q.get('ref')) { try { localStorage.setItem('nh_ref', q.get('ref').toUpperCase().slice(0, 20)); } catch { /* */ } }
       history.replaceState(null, '', '/#/p/' + pM[1] + (q.get('src') ? '?src=' + encodeURIComponent(q.get('src')) : ''));
+    }
+    // Same public pages opened inside the installed app (or offline): show the app's own browse screens.
+    const pubM = location.pathname.match(/^\/(find|medicines|donate|health-tips)(?:\/([^/?#]+))?(?:\/([^/?#]+))?\/?$/);
+    if (pubM && !location.hash) {
+      const [, sec, a, b] = pubM;
+      const to = sec === 'find' ? (a === 'provider' && b ? '/browse/provider/' + b : '/browse/services' + (a ? '?kind=' + encodeURIComponent(a) + (b ? '&state=' + encodeURIComponent(b.replace(/-/g, ' ')) : '') : ''))
+        : sec === 'medicines' ? '/browse/medicines' + (a ? '?q=' + encodeURIComponent(decodeURIComponent(a).replace(/-/g, ' ')) : '')
+        : sec === 'donate' ? (a ? '/browse/campaign/' + a : '/browse/donations')
+        : (a ? '/browse/tip/' + a : '/browse/tips');
+      history.replaceState(null, '', '/#' + to);
+    }
+    // Public web pages (/find, /medicines, /donate): "Book" / "Order" / "Donate" links carry ?next=<app screen> to open after sign-in.
+    if (q.get('next') && SAFE_NEXT.test(q.get('next'))) {
+      const next = q.get('next');
+      if (state.user) history.replaceState(null, '', '/#' + next);
+      else { try { sessionStorage.setItem('nh_after_login', next); } catch { /* */ } history.replaceState(null, '', '/' + (location.hash || '#/auth?mode=register')); }
     }
     if (q.get('topup')) { sessionStorage.setItem('nh_topup', q.get('topup')); history.replaceState(null, '', location.pathname + '#/patient/wallet'); }
     if (q.get('kyc')) history.replaceState(null, '', location.pathname + '#/kyc');
