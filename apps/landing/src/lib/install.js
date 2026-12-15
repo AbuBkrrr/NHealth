@@ -8,7 +8,8 @@ import { logo } from './ui.js';
 
 const KEY_DONE = 'nh_installed';
 const KEY_LATER = 'nh_install_later';
-let deferred = null;
+let deferred = window.__nhBip || null; // caught early by /bip.js
+let showSteps = false;
 let shown = false;
 
 const ua = navigator.userAgent || '';
@@ -38,15 +39,16 @@ function content() {
       action: intent ? `<a class="btn btn-primary btn-sm" href="${intent}">Open in Chrome</a>` : '<button class="btn btn-primary btn-sm" data-ins="copy">Copy link</button>',
     };
   }
-  if (deferred) return { text: 'Install N-Health for faster access, offline use and alerts.', action: '<button class="btn btn-primary btn-sm" data-ins="go">Install</button>' };
+  if (deferred) return { text: 'Install N-Health for faster access, offline use and alerts.', action: '<button class="btn btn-primary btn-sm" data-ins="go">⬇️ Install</button>' };
   if (isIOS) return {
     text: 'Add N-Health to your Home Screen: it opens like an app, works offline and sends alerts.',
     steps: browser === 'safari' || browser === 'other'
       ? `Tap ${SHARE_ICON} <b>Share</b> below, then <b>Add to Home Screen</b>.`
       : `Tap ${SHARE_ICON} <b>Share</b> (top or bottom of the screen), then <b>Add to Home Screen</b>. If you don't see it, open this page in Safari.`,
   };
+  if (isAndroid && !showSteps) return { text: 'Install N-Health on your phone: it opens like an app and works offline.', action: '<button class="btn btn-primary btn-sm" data-ins="go">⬇️ Install</button>' };
   if (isAndroid) return {
-    text: 'Install N-Health on your phone: it opens like an app and works offline.',
+    text: 'Your browser needs one more step to install N-Health:',
     steps: browser === 'samsung' ? 'Tap <b>≡</b> menu, then <b>Add page to</b> → <b>Home screen</b>.'
       : browser === 'firefox' ? 'Tap <b>⋮</b>, then <b>Install</b> (or <b>Add to Home screen</b>).'
         : 'Tap <b>⋮</b> menu, then <b>Install app</b> or <b>Add to Home screen</b>.',
@@ -75,7 +77,9 @@ function show() {
 }
 
 export function initInstallPrompt() {
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; if (shown || !isInstalled()) show(); });
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; showSteps = false; if (shown || !isInstalled()) show(); });
+  // Already installed on this phone (opened in the browser instead): don't ask again.
+  navigator.getInstalledRelatedApps?.().then((apps) => { if (apps?.length) { try { localStorage.setItem(KEY_DONE, '1'); } catch { /* */ } hide(); } }).catch(() => null);
   window.addEventListener('appinstalled', () => { try { localStorage.setItem(KEY_DONE, '1'); } catch { /* */ } deferred = null; hide(); });
   // Opened from the Home Screen: remember, so the browser tab doesn't keep asking.
   if (window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true) { try { localStorage.setItem(KEY_DONE, '1'); } catch { /* */ } return; }
@@ -84,6 +88,16 @@ export function initInstallPrompt() {
     if (!b) return;
     const a = b.dataset.ins;
     if (a === 'later') { try { sessionStorage.setItem(KEY_LATER, '1'); } catch { /* */ } hide(); }
+    if (a === 'go' && !deferred) {
+      // The browser has not offered one-tap install yet: wait a moment for it, then show the menu steps.
+      b.disabled = true; b.textContent = 'Installing…';
+      for (let i = 0; i < 15 && !deferred; i++) await new Promise((r) => setTimeout(r, 200));
+      if (!deferred) {
+        const apps = await navigator.getInstalledRelatedApps?.().catch(() => []);
+        if (apps?.length) { try { localStorage.setItem(KEY_DONE, '1'); } catch { /* */ } hide(); return; } // already installed on this phone
+        showSteps = true; show(); return;
+      }
+    }
     if (a === 'go' && deferred) {
       const d = deferred; deferred = null;
       d.prompt();

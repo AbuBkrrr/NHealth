@@ -1,5 +1,13 @@
 [
   {
+    "version": "2026.12.15.1",
+    "date": "2026-12-15",
+    "title": "One-tap install",
+    "items": [
+      "⬇️ The \"Get the N-Health app\" banner now has an Install button: tap it to install N-Health on your phone straight away."
+    ]
+  },
+  {
     "version": "2026.12.15",
     "date": "2026-12-15",
     "title": "In-app calls, and ask for medicines and tests that are not listed",
