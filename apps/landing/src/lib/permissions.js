@@ -27,11 +27,18 @@ export async function permState(k) {
   try { return (await navigator.permissions.query({ name: p.query })).state; } catch { return 'prompt'; } // some browsers can't tell: ask
 }
 
+// Remember on this device what worked and which explanations were shown, so nothing is asked twice.
+const mem = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k) => { try { localStorage.setItem(k, '1'); } catch { /* */ } } };
+const allowed = (k) => mem.get('nh_perm_ok_' + k);
+
 /** Asks the phone for one permission; true when it is allowed. */
 export async function requestPerm(k) {
-  try { await PERMS[k].request(); } catch { /* the state below says what happened */ }
-  const s = await permState(k);
-  return s === 'granted' || (s === 'prompt' && k !== 'notifications' && !navigator.permissions); // browsers without the query API
+  let ok = true;
+  try { await PERMS[k].request(); } catch { ok = false; }
+  if (k === 'notifications') ok = Notification.permission === 'granted';
+  else if (!ok && k === 'location') ok = (await permState(k)) === 'granted'; // GPS allowed but no fix yet (indoors)
+  if (ok) mem.set('nh_perm_ok_' + k);
+  return ok;
 }
 
 function howTo(kinds) {
@@ -52,12 +59,21 @@ export function blockedHelp(kinds) {
 /** Before a button uses a permission: explain it, ask the phone, or say how to unblock it. Resolves true when all are allowed. */
 export async function ensurePermission(kinds, reason = '') {
   kinds = [].concat(kinds);
-  const states = await Promise.all(kinds.map(permState));
+  // Some browsers can't say if a permission is already allowed (they answer "prompt" every time): trust what worked before.
+  const states = (await Promise.all(kinds.map(permState))).map((s, i) => (s === 'prompt' && allowed(kinds[i]) ? 'granted' : s));
   if (states.every((s) => s === 'granted')) return true;
   if (states.includes('unsupported')) { toast('This phone or browser does not support ' + kinds.filter((k, i) => states[i] === 'unsupported').map((k) => PERMS[k].title).join(' and ')); return false; }
   const blocked = kinds.filter((k, i) => states[i] === 'denied');
   if (blocked.length) return blockedHelp(blocked);
   const ask = kinds.filter((k, i) => states[i] !== 'granted');
+  // The explanation is shown once per permission; after that only the phone's own question appears (if it is needed at all).
+  if (ask.every((k) => mem.get('nh_perm_told_' + k))) {
+    let ok = true;
+    for (const k of ask) ok = (await requestPerm(k)) && ok;
+    if (!ok) { const now = await Promise.all(ask.map(permState)); const b = ask.filter((k, i) => now[i] === 'denied'); if (b.length) await blockedHelp(b); }
+    return ok;
+  }
+  ask.forEach((k) => mem.set('nh_perm_told_' + k));
   return new Promise((res) => {
     let done = false;
     modal(`<div class="modal-title">Allow ${esc(ask.map((k) => PERMS[k].title).join(' & '))}</div>
@@ -86,14 +102,14 @@ export async function permissionsScreen(el, _p, q) {
     <button class="btn btn-primary btn-block mt12" id="done">${next ? 'Continue' : 'Done'}</button>`;
   const badge = { granted: '<span class="badge badge-success">✓ Allowed</span>', denied: '<span class="badge badge-error">Blocked</span>', unsupported: '<span class="badge">Not available</span>' };
   const draw = async () => {
-    const st = await Promise.all(Object.keys(PERMS).map(permState));
+    const st = (await Promise.all(Object.keys(PERMS).map(permState))).map((s, i) => (s === 'prompt' && allowed(Object.keys(PERMS)[i]) ? 'granted' : s));
     el.querySelector('#pl').innerHTML = card(Object.entries(PERMS).map(([k, p], i) => `<div class="row" style="gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border,#eee)">
       <span style="font-size:26px">${p.icon}</span><div class="grow"><b>${esc(p.title)}</b><div class="small muted">${esc(p.why)}</div></div>
       ${badge[st[i]] || `<button class="btn btn-primary btn-sm" data-allow="${k}">Allow</button>`}${st[i] === 'denied' ? `<button class="btn btn-outline btn-sm" data-help="${k}">How?</button>` : ''}</div>`).join(''));
   };
   el.querySelector('#pl').onclick = async (e) => {
     const a = e.target.closest('[data-allow]'), h = e.target.closest('[data-help]');
-    if (a) { a.disabled = true; a.textContent = '…'; await requestPerm(a.dataset.allow); draw(); }
+    if (a) { a.disabled = true; a.textContent = '…'; mem.set('nh_perm_told_' + a.dataset.allow); await requestPerm(a.dataset.allow); draw(); }
     if (h) blockedHelp([h.dataset.help]);
   };
   el.querySelector('#done').onclick = () => go(next || home(), { replace: true });
