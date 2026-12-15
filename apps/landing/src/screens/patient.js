@@ -812,7 +812,7 @@ export const institutionsScreen = (el, p, q) => providersScreen(el, p, q, true);
 export async function providerDetailScreen(el, { userId }) {
   const d = await get('/directory/' + userId);
   const r = d.role;
-  const call = d.phone ? `<a class="btn btn-outline btn-sm grow" href="tel:${esc(d.phone)}">📞 Call</a>` : '';
+  const call = `<button class="btn btn-outline btn-sm grow" data-call="${esc(d.userId)}" data-name="${esc(d.name)}" data-role="${esc(r)}" data-avatar="${esc(d.avatarUrl || '')}">📞 Call</button>`;
   const actions = {
     DOCTOR: `<button class="btn btn-primary btn-sm grow" data-go="/book/${d.userId}">📅 Book appointment</button>`,
     NURSE: `<button class="btn btn-nurse btn-sm grow" id="nurse">🩺 Request home care</button>`,
@@ -1249,7 +1249,7 @@ export async function campaignScreen(el, { id }) {
     ${money_ ? `<div class="banner info small">💚 Donations go straight to ${receiverText(c)}. N-Health takes no fee and never holds the money.</div>` : '<div class="banner info small">🩸 Donating blood or organs is always free: never pay or accept money for them.</div>'}
     ${money_ && (!c.tender || c.status === 'ACTIVE' || c.status === 'COMPLETED') ? `<div class="progress-bar"><div class="fill primary" style="width:${pct}%"></div></div><div class="row between small mt8"><b>${money(c.raisedAmount)} raised</b><span class="muted">of ${money(c.goalAmount)} • ${c.donorCount} donors</span></div>` : money_ ? '' : `<div class="kv"><span class="k">Needed</span><span class="v">${esc(c.bloodType || c.organ || '')} • ${c.unitsPledged}/${c.unitsNeeded || '?'} pledged</span></div>`}
     ${c.location ? `<div class="kv"><span class="k">Location</span><span class="v">${esc(c.location)}</span></div>` : ''}${c.deadline ? `<div class="kv"><span class="k">Needed by</span><span class="v">${dateOnly(c.deadline)}</span></div>` : ''}
-    <div class="kv"><span class="k">Contact</span><span class="v">${esc(c.contactName || c.organizer?.name || '')} ${c.contactPhone || c.organizer?.phone ? `• <a href="tel:${esc(c.contactPhone || c.organizer.phone)}">${esc(c.contactPhone || c.organizer.phone)}</a>` : ''}</span></div>
+    <div class="kv"><span class="k">Contact</span><span class="v">${esc(c.contactName || c.organizer?.name || '')}${!mine && c.organizerId ? ` • <button class="link" data-call="${esc(c.organizerId)}" data-name="${esc(c.organizer?.name || c.contactName || '')}">📞 Call in app</button>` : ''}</span></div>
     <div class="row mt12">${c.status === 'ACTIVE' && !mine ? (money_ ? '<button class="btn btn-primary grow" id="give">❤️ Donate</button>' : '<button class="btn btn-danger grow" id="pledge">🩸 I can donate</button>') : ''}${!mine ? `<button class="btn btn-outline grow" data-go="/chat/${c.organizerId}">💬 Contact</button>` : ''}<button class="btn btn-outline" id="share">↗️</button></div>`) +
     (money_ && c.institution?.userId === state.user.id && !state.config?.donationPartner ? '<div id="tr"></div>' : '') + usesHtml +
     (c.donations?.length ? card(cardHead('💚 Recent donations') + c.donations.map((d) => item({ icon: '💚', title: esc(d.donor) + ' • ' + money(d.amount), sub: esc(d.message || '') + ' ' + ago(d.createdAt) })).join('')) : '') + (mine ? '<div id="pl"></div>' : '');

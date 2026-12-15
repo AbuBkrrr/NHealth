@@ -28,6 +28,7 @@ import * as integ from '../controllers/platform/integrations';
 import * as mkt from '../controllers/platform/marketing';
 import * as rec from '../controllers/platform/records';
 import * as itemReq from '../controllers/platform/itemRequests';
+import { iceServers } from '../sockets/calls';
 import * as pub from '../controllers/platform/publicBrowse';
 import { requireSuperAdmin } from '../middleware/auth';
 
@@ -117,6 +118,7 @@ r.post('/push/unsubscribe', auth, h(core.pushUnsubscribe));
 // Directory, reviews, referrals
 r.get('/directory', auth, h(core.directory));
 r.get('/directory/:userId', auth, h(core.directoryDetail));
+r.get('/calls/ice', auth, (req, res) => { res.json({ iceServers: iceServers(req.user!.userId) }); });
 r.get('/reviews/:userId', auth, h(core.listReviews));
 r.post('/reviews', auth, h(core.createReview));
 r.get('/invites/summary', auth, h(core.inviteSummary));

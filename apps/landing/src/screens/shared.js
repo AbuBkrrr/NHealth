@@ -14,7 +14,7 @@ const roleCls = () => ROLE_CLS[state.user?.role] || '';
 const isProvider = () => !['PATIENT', 'ADMIN'].includes(state.user?.role);
 
 // ================= NOTIFICATIONS =================
-const N_ICON = { appointment: '📅', payment: '💳', order: '📦', lab: '🔬', emergency: '🚨', message: '💬', system: 'ℹ️', reminder: '💊', kyc: '🪪', donation: '❤️', 'item-request': '🙋' };
+const N_ICON = { appointment: '📅', payment: '💳', order: '📦', lab: '🔬', emergency: '🚨', message: '💬', system: 'ℹ️', reminder: '💊', kyc: '🪪', donation: '❤️', 'item-request': '🙋', call: '📞' };
 export async function notificationsScreen(el) {
   el.innerHTML = appBar({ title: '🔔 Notifications', back: true, actions: '<button class="action" id="readall">Mark all read</button>' }) + `<div id="list">${skeleton(4)}</div>`;
   const load = async () => {
@@ -32,7 +32,7 @@ export async function notificationsScreen(el) {
     postLater('/notifications/' + n.dataset.n + '/read').then(refreshUnread).catch(() => null);
     const d = JSON.parse(n.dataset.ref || '{}'), r = state.user.role;
     const t = n.dataset.type;
-    if (t === 'message' && d.partnerId) return go('/chat/' + d.partnerId);
+    if ((t === 'message' || t === 'call') && d.partnerId) return go('/chat/' + d.partnerId);
     if (t === 'appointment') return go(r === 'DOCTOR' ? '/doctor/requests' : r === 'NURSE' ? '/nurse/requests' : r === 'PATIENT' ? '/patient/appointments' : home());
     if (t === 'order') return go(r === 'PHARMACY' ? '/pharmacy/orders' : '/patient/orders');
     if (t === 'lab') return go(r === 'LAB' ? '/lab/tests' : r === 'DOCTOR' ? '/doctor/lab-results' : '/patient/labs?tab=results');
@@ -73,7 +73,7 @@ export async function messagesScreen(el) {
 export async function chatScreen(el, { id }) {
   const partner = await get('/directory/' + id).catch(() => null);
   const name = partner?.name || 'Conversation';
-  el.innerHTML = appBar({ title: esc(name), back: '/messages', roleCls: roleCls(), actions: partner?.phone ? `<a class="action" href="tel:${esc(partner.phone)}" aria-label="Call">📞</a>` : null }) +
+  el.innerHTML = appBar({ title: esc(name), back: '/messages', roleCls: roleCls(), actions: partner ? `<button class="action" data-call="${esc(id)}" data-name="${esc(name)}" data-role="${esc(partner.role || '')}" data-avatar="${esc(partner.avatarUrl || '')}" aria-label="Voice call">📞</button><button class="action" data-call="${esc(id)}" data-name="${esc(name)}" data-role="${esc(partner.role || '')}" data-avatar="${esc(partner.avatarUrl || '')}" data-video="1" aria-label="Video call">🎥</button>` : null }) +
     `<div class="chat" id="chat">${skeleton(3)}</div><div class="thumbs" id="thumbs"></div>
     <form class="composer" id="composer"><button type="button" class="attach" id="attach" aria-label="Attach photo or video">📎</button><input type="text" id="msg" placeholder="Type a message…" autocomplete="off" maxlength="4000"><button type="submit" aria-label="Send">➤</button></form>`;
   const chat = $('#chat', el);

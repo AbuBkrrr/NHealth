@@ -4,6 +4,7 @@ import { get, post, auth, setUnauthorizedHandler, setEmailGateHandler, setFreshH
 import { state, setState, subscribe } from './lib/store.js';
 import { render, go, back, home, onNav, current, softRefresh, currentPattern } from './lib/router.js';
 import { connect, disconnect, on } from './lib/realtime.js';
+import './lib/call.js';
 import { registerSW } from './lib/push.js';
 import { initInstallPrompt } from './lib/install.js';
 import { initSupport } from './lib/support.js';
