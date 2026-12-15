@@ -183,7 +183,7 @@ export function authScreen(el, _params = {}, query = {}) {
         adEvent('CompleteRegistration');
         if (v.listingId) { auth.token = r.token; await post('/facilities/' + v.listingId + '/claim').catch((err) => toast('⚠️ ' + err.message)); }
         toast('🎉 Account created! Check your email for a verification code.');
-        startSession(r.token, r.user);
+        startSession(r.token, r.user, true);
       } catch (err) {
         toastErr(err instanceof ApiError && err.data?.details ? new Error(err.data.details[0]?.message || err.message) : err);
         btn.disabled = false; btn.textContent = login ? 'Sign In' : 'Create Account';
@@ -203,7 +203,7 @@ function googleButton(host, role) {
         try { let r = await post('/auth/google', body); if (r.twoFactorRequired) r = await twoFactorStep(r); startSession(r.token, r.user); }
         catch (e) {
           if (e.status !== 428) return toastErr(e);
-          try { await consentSteps({ data: true }); const r = await post('/auth/google', { ...body, dataConsent: true }); startSession(r.token, r.user); } catch (e2) { toastErr(e2); }
+          try { await consentSteps({ data: true }); const r = await post('/auth/google', { ...body, dataConsent: true }); startSession(r.token, r.user, true); } catch (e2) { toastErr(e2); }
           return;
         }
       },

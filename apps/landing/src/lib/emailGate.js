@@ -83,7 +83,7 @@ export function showEmailGate() {
 window.addEventListener('hashchange', () => { if (needsEmail() && !onEmergency()) { bypass = false; showEmailGate(); } });
 
 // "Verify your identity" pop-up: shown each time the app is opened until KYC is submitted. It can be put off.
-const KYC_SKIP = /^#\/(auth|kyc|patient\/emergency|legal|privacy|terms)/;
+const KYC_SKIP = /^#\/(auth|permissions|kyc|patient\/emergency|legal|privacy|terms)/;
 export function needsKyc() {
   const u = state.user;
   return !!u && u.role !== 'ADMIN' && ['NOT_STARTED', 'DECLINED', 'EXPIRED'].includes(u.kycStatus || 'NOT_STARTED');

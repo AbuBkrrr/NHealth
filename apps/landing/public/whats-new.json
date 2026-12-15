@@ -2,8 +2,10 @@
   {
     "version": "2026.12.15.1",
     "date": "2026-12-15",
-    "title": "One-tap install",
+    "title": "One-tap install and phone permissions",
     "items": [
+      "🔐 New accounts see an \"Allow permissions\" screen for location, microphone, camera and notifications, with what each is for. Find it any time in Profile → Phone permissions.",
+      "🎙️ Calls now ask for your microphone (and camera for video) properly. If you blocked it before, N-Health shows you how to turn it back on.",
       "⬇️ The \"Get the N-Health app\" banner now has an Install button: tap it to install N-Health on your phone straight away."
     ]
   },

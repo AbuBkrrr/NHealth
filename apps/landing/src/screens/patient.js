@@ -71,6 +71,7 @@ function gpsAsk(box, p, kms, reload) {
   const pinned = p?.pinned ? ' (using the spot you set on the map)' : '';
   box.insertAdjacentHTML('afterbegin', `<div class="banner warn small" data-gpsask>📍 ${msg}${pinned} <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn btn-sm btn-primary" data-gps>📍 Use my GPS</button><button class="btn btn-sm btn-outline" data-pin>📌 Set on map</button></div></div>`);
   $('[data-gps]', box).onclick = (e) => busy(e.target, async () => {
+    if (!(await (await import('../lib/permissions.js')).ensurePermission('location', 'To show the services nearest to you.'))) return;
     try {
       const fix = await locatePrecise({ target: 100, timeout: 20000 });
       if (roughPos(fix)) { toast('⚠️ Your device still only knows your rough area. Set your location on the map instead.'); if (await pickLocation()) reload(); return; }

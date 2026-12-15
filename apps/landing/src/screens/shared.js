@@ -170,6 +170,7 @@ export async function profileScreen(el) {
       ${item({ icon: '🎁', title: 'Invite friends', sub: me.referralCode ? 'Your code: ' + esc(me.referralCode) : '', attrs: 'id="ref"' })}
       ${item({ icon: '📚', title: 'Health tips', attrs: 'data-go="/articles"' })}
       ${item({ icon: '🆘', title: 'Help & support', attrs: 'data-go="/support"' })}
+      ${item({ icon: '🔐', title: 'Phone permissions', sub: 'Location, microphone, camera, notifications', attrs: 'data-go="/permissions"' })}
       ${item({ icon: '⚙️', title: 'Settings & privacy', attrs: 'data-go="/settings"' })}
     `)}
     <button class="btn btn-danger btn-block mt8" id="logout">🚪 Logout</button>

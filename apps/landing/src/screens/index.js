@@ -86,6 +86,7 @@ route('/provider/schedule', S.scheduleScreen, { roles: ['DOCTOR', 'NURSE', 'LAB'
 route('/record-requests', S.recordRequestsScreen, { roles: ['PATIENT'] });
 route('/shared-records', S.sharedRecordsScreen, { roles: ['DOCTOR', 'NURSE', 'LAB', 'PHARMACY', 'AMBULANCE', 'INSTITUTION'] });
 route('/item-requests', S.itemRequestsScreen, { roles: ['PATIENT', 'PHARMACY', 'LAB'] });
+route('/permissions', (el, p, q) => import('../lib/permissions.js').then((m) => m.permissionsScreen(el, p, q)));
 route('/provider/earnings', S.earningsScreen, { roles: PROVIDERS });
 route('/provider/:userId', P.providerDetailScreen);
 route('/donations/campaign/:id', P.campaignScreen);
