@@ -14,7 +14,7 @@ const roleCls = () => ROLE_CLS[state.user?.role] || '';
 const isProvider = () => !['PATIENT', 'ADMIN'].includes(state.user?.role);
 
 // ================= NOTIFICATIONS =================
-const N_ICON = { appointment: '📅', payment: '💳', order: '📦', lab: '🔬', emergency: '🚨', message: '💬', system: 'ℹ️', reminder: '💊', kyc: '🪪', donation: '❤️' };
+const N_ICON = { appointment: '📅', payment: '💳', order: '📦', lab: '🔬', emergency: '🚨', message: '💬', system: 'ℹ️', reminder: '💊', kyc: '🪪', donation: '❤️', 'item-request': '🙋', call: '📞' };
 export async function notificationsScreen(el) {
   el.innerHTML = appBar({ title: '🔔 Notifications', back: true, actions: '<button class="action" id="readall">Mark all read</button>' }) + `<div id="list">${skeleton(4)}</div>`;
   const load = async () => {
@@ -32,7 +32,7 @@ export async function notificationsScreen(el) {
     postLater('/notifications/' + n.dataset.n + '/read').then(refreshUnread).catch(() => null);
     const d = JSON.parse(n.dataset.ref || '{}'), r = state.user.role;
     const t = n.dataset.type;
-    if (t === 'message' && d.partnerId) return go('/chat/' + d.partnerId);
+    if ((t === 'message' || t === 'call') && d.partnerId) return go('/chat/' + d.partnerId);
     if (t === 'appointment') return go(r === 'DOCTOR' ? '/doctor/requests' : r === 'NURSE' ? '/nurse/requests' : r === 'PATIENT' ? '/patient/appointments' : home());
     if (t === 'order') return go(r === 'PHARMACY' ? '/pharmacy/orders' : '/patient/orders');
     if (t === 'lab') return go(r === 'LAB' ? '/lab/tests' : r === 'DOCTOR' ? '/doctor/lab-results' : '/patient/labs?tab=results');
@@ -41,6 +41,7 @@ export async function notificationsScreen(el) {
     if (t === 'payment' && d.deposit && d.payableType && r === 'PATIENT') { const { payModal } = await import('./common.js'); return payModal({ payableType: d.payableType, payableId: d.payableId, title: 'Home-care visit' }); }
     if (t === 'payment') return go(r === 'PATIENT' ? '/patient/wallet' : '/provider/earnings');
     if (t === 'records') return go(r === 'PATIENT' ? '/record-requests' : '/shared-records');
+    if (t === 'item-request') return go('/item-requests');
     if (t === 'kyc') return go('/kyc');
     if (t === 'support' && d.ticketId) return go('/support/ticket/' + d.ticketId);
     if (t === 'update') return import('../lib/updates.js').then((m) => m.openUpdate());
@@ -72,7 +73,7 @@ export async function messagesScreen(el) {
 export async function chatScreen(el, { id }) {
   const partner = await get('/directory/' + id).catch(() => null);
   const name = partner?.name || 'Conversation';
-  el.innerHTML = appBar({ title: esc(name), back: '/messages', roleCls: roleCls(), actions: partner?.phone ? `<a class="action" href="tel:${esc(partner.phone)}" aria-label="Call">📞</a>` : null }) +
+  el.innerHTML = appBar({ title: esc(name), back: '/messages', roleCls: roleCls(), actions: partner ? `<button class="action" data-call="${esc(id)}" data-name="${esc(name)}" data-role="${esc(partner.role || '')}" data-avatar="${esc(partner.avatarUrl || '')}" aria-label="Voice call">📞</button><button class="action" data-call="${esc(id)}" data-name="${esc(name)}" data-role="${esc(partner.role || '')}" data-avatar="${esc(partner.avatarUrl || '')}" data-video="1" aria-label="Video call">🎥</button>` : null }) +
     `<div class="chat" id="chat">${skeleton(3)}</div><div class="thumbs" id="thumbs"></div>
     <form class="composer" id="composer"><button type="button" class="attach" id="attach" aria-label="Attach photo or video">📎</button><input type="text" id="msg" placeholder="Type a message…" autocomplete="off" maxlength="4000"><button type="submit" aria-label="Send">➤</button></form>`;
   const chat = $('#chat', el);
@@ -164,6 +165,7 @@ export async function profileScreen(el) {
       ${item({ icon: '🔔', title: 'Notifications', attrs: 'data-go="/notifications"' })}
       ${item({ icon: '💬', title: 'Messages', attrs: 'data-go="/messages"' })}
       ${role === 'PATIENT' ? item({ icon: '💰', title: 'My reward coins', attrs: 'data-go="/patient/wallet"' }) : item({ icon: '💰', title: 'Earnings & payouts', attrs: 'data-go="/provider/earnings"' })}
+      ${['PATIENT', 'PHARMACY', 'LAB'].includes(role) ? item({ icon: '🙋', title: role === 'PATIENT' ? 'My medicine & test requests' : 'Customer requests', sub: role === 'PATIENT' ? 'Things you asked a pharmacy or lab for' : 'Items patients asked for that you have not listed', attrs: 'data-go="/item-requests"' }) : ''}
       ${item({ icon: '🏥', title: 'Affiliations & invitations', attrs: 'data-go="/affiliations"' })}
       ${item({ icon: '🎁', title: 'Invite friends', sub: me.referralCode ? 'Your code: ' + esc(me.referralCode) : '', attrs: 'id="ref"' })}
       ${item({ icon: '📚', title: 'Health tips', attrs: 'data-go="/articles"' })}
@@ -724,4 +726,28 @@ export async function sharedRecordsScreen(el) {
   $('#l', el).innerHTML = requests.length ? requests.map((r) => card(`${item({ avatarHtml: avatar('PATIENT', r.patient.avatarUrl), title: esc(r.patient.name), sub: 'Asked ' + ago(r.createdAt), trailing: badge(r.status) })}
     ${r.status === 'SHARED' ? Object.entries(r.shared || {}).map(([k, v]) => `<div class="kv"><span class="k">${esc(label(k))}</span><span class="v">${showVal(v)}</span></div>`).join('')
       : `<div class="small muted">${r.status === 'PENDING' ? 'Waiting for the patient to choose what to share.' : 'The patient declined.'}</div>`}`)).join('') : empty('📋', 'You have not requested any records yet');
+}
+
+/** Medicines and tests a patient asked for that the pharmacy or lab has not listed. Patients see their requests; providers answer. */
+export async function itemRequestsScreen(el) {
+  const patient = state.user.role === 'PATIENT';
+  el.innerHTML = appBar({ title: patient ? '🙋 My requests' : '🙋 Customer requests', back: home() }) + (patient ? '' : '<div class="banner info small">Patients asked for these because you have not listed them. Tell them if you can supply it, then add it to your ' + (state.user.role === 'LAB' ? 'test catalogue' : 'store') + ' so they can ' + (state.user.role === 'LAB' ? 'book' : 'order') + ' it.</div>') + '<div id="l">' + skeleton(2) + '</div>';
+  const load = async () => {
+    const list = await getFresh(patient ? '/item-requests/mine' : '/item-requests/incoming');
+    $('#l', el).innerHTML = list.length ? list.map((r) => card(`${item({ icon: r.kind === 'TEST' ? '🔬' : '💊', title: esc(r.itemName) + (r.quantity ? ' × ' + r.quantity : ''), sub: (patient ? esc(r.provider.name) : esc(r.patient.name)) + ' • ' + ago(r.createdAt), trailing: badge(r.status) })}
+      ${r.note ? `<p class="small">“${esc(r.note)}”</p>` : ''}
+      ${r.reply ? `<p class="small"><b>Reply:</b> ${esc(r.reply)}</p>` : ''}
+      ${r.status === 'PENDING' ? (patient ? `<div class="row mt8"><span class="small muted grow">Waiting for a reply</span><button class="btn btn-sm" data-cancel="${r.id}">Cancel</button></div>`
+        : `<div class="row gap8 mt8"><button class="btn btn-primary btn-sm grow" data-yes="${r.id}">✅ We have it</button><button class="btn btn-sm grow" data-no="${r.id}">Not available</button></div>`)
+      : patient && r.status === 'AVAILABLE' && r.provider.profileId ? `<button class="btn btn-outline btn-sm mt8" data-go="${r.kind === 'TEST' ? '/patient/labs?lab=' + r.provider.profileId : '/patient/pharmacy/' + r.provider.profileId}">${r.kind === 'TEST' ? '🔬 Book it' : '💊 Go to store'}</button>` : ''}`)).join('')
+      : empty('🙋', patient ? 'No requests yet. When a pharmacy or lab has not listed what you need, tap "Ask" in its store or in Diagnostics.' : 'No requests yet');
+  };
+  el.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-cancel]'), y = e.target.closest('[data-yes]'), n = e.target.closest('[data-no]');
+    if (c) busy(c, async () => { await post(`/item-requests/${c.dataset.cancel}/cancel`); toast('Request cancelled'); load(); }).catch(toastErr);
+    if (y || n) formModal(y ? '✅ We have it' : 'Not available', [{ name: 'reply', label: 'Message to the patient (optional)', type: 'textarea', placeholder: y ? 'e.g. In stock now, ₦2,500. Order from our store.' : 'e.g. Out of stock until next week.' }], { submit: 'Send reply', onSubmit: async (v) => {
+      await post(`/item-requests/${(y || n).dataset[y ? 'yes' : 'no']}/respond`, { available: !!y, reply: v.reply || undefined }); toast('✅ Reply sent'); load();
+    } });
+  });
+  await load();
 }

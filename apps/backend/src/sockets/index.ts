@@ -4,6 +4,7 @@ import { verifyToken } from '../utils/jwt';
 import { env } from '../config/env';
 import { prisma } from '../config/prisma';
 import { signDeep } from '../services/privateFiles';
+import { registerCallHandlers } from './calls';
 
 export function initSockets(httpServer: HttpServer) {
   const origins = (env.corsOrigin || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -53,6 +54,8 @@ export function initSockets(httpServer: HttpServer) {
         active.forEach((r) => io.to(`user:${r.patient.userId}`).emit('ambulance:location', { requestId: r.id, lat: data.lat, lng: data.lng, at: Date.now() }));
       } catch { /* ignore */ }
     });
+
+    registerCallHandlers(io, socket);
 
     // Typing indicator for chat
     socket.on('message:typing', (data: { to: string }) => {

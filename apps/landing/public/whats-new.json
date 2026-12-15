@@ -1,5 +1,17 @@
 [
   {
+    "version": "2026.12.15",
+    "date": "2026-12-15",
+    "title": "In-app calls, and ask for medicines and tests that are not listed",
+    "items": [
+      "📞 Calls now happen inside N-Health. Tap Call on a provider's profile, or 📞 (voice) and 🎥 (video) in a chat. Phone numbers are no longer shown or used. Emergency lines (112 and ambulance crews) still use your phone.",
+      "🔔 If someone calls while you are away, you get a missed call notification. Tap it to call back from the chat.",
+      "🙋 Can't find a medicine in a pharmacy's store, or a test in Diagnostics? Tap \"Ask\" to send that pharmacy or lab a request. You get a notification when they reply.",
+      "📋 See your requests and replies in Profile → My medicine & test requests.",
+      "🏪 Pharmacies and labs: see what patients are asking for in Profile → Customer requests, reply \"We have it\" or \"Not available\", and add popular items to your store or catalogue."
+    ]
+  },
+  {
     "version": "2026.12.14.3",
     "date": "2026-12-14",
     "title": "Find care without an account",

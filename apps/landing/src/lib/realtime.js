@@ -6,13 +6,13 @@ import { toast } from './ui.js';
 let socket = null;
 const bus = new EventTarget();
 export const on = (evt, fn) => { const h = (e) => fn(e.detail); bus.addEventListener(evt, h); return () => bus.removeEventListener(evt, h); };
-export const emit = (evt, data) => socket?.emit(evt, data);
+export const emit = (evt, data, ack) => (ack ? socket?.emit(evt, data, ack) ?? ack({ error: 'No connection. Check your internet and try again.' }) : socket?.emit(evt, data));
 
 import { notifyAlert } from './alert.js';
-const FORWARD = ['notification', 'support:message', 'message:new', 'message:read', 'message:typing', 'appointment:new', 'appointment:updated', 'emergency:new', 'emergency:claimed', 'emergency:accepted', 'emergency:status', 'emergency:cancelled', 'emergency:alert', 'ambulance:location', 'order:new', 'order:updated', 'labresult:new', 'prescription:new', 'payment:confirmed', 'payment:new', 'nurse:new', 'nurse:claimed', 'nurse:accepted', 'er:new', 'er:updated', 'er:location'];
+const FORWARD = ['notification', 'support:message', 'message:new', 'message:read', 'message:typing', 'appointment:new', 'appointment:updated', 'emergency:new', 'emergency:claimed', 'emergency:accepted', 'emergency:status', 'emergency:cancelled', 'emergency:alert', 'ambulance:location', 'order:new', 'order:updated', 'labresult:new', 'prescription:new', 'payment:confirmed', 'payment:new', 'nurse:new', 'nurse:claimed', 'nurse:accepted', 'er:new', 'er:updated', 'er:location', 'call:incoming', 'call:accepted', 'call:signal', 'call:ended'];
 
 // Live updates that change what screens show: saved reads are refreshed on next use.
-const QUIET = new Set(['message:typing', 'ambulance:location', 'er:location']);
+const QUIET = new Set(['message:typing', 'ambulance:location', 'er:location', 'call:incoming', 'call:accepted', 'call:signal', 'call:ended']);
 let attempt = 0;
 export async function connect() {
   disconnect();
