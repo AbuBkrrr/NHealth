@@ -40,13 +40,22 @@ function content() {
     };
   }
   if (deferred) return { text: 'Install N-Health for faster access, offline use and alerts.', action: '<button class="btn btn-primary btn-sm" data-ins="go">⬇️ Install</button>' };
+  const BTN = (label, a = 'go') => `<button class="btn btn-primary btn-sm" data-ins="${a}">${label}</button>`;
+  const ol = (items) => `<ol style="margin:6px 0 0;padding-left:20px;line-height:1.7">${items.map((i) => `<li>${i}</li>`).join('')}</ol>`;
+  // iPhone / iPad: Apple lets only the person add a website to the Home Screen (no install button for any website).
+  if (isIOS && !showSteps) return { text: 'Add N-Health to your Home Screen: it opens like an app, works offline and sends alerts.', action: BTN('📲 Add to Home Screen', 'how') };
   if (isIOS) return {
-    text: 'Add N-Health to your Home Screen: it opens like an app, works offline and sends alerts.',
-    steps: browser === 'safari' || browser === 'other'
-      ? `Tap ${SHARE_ICON} <b>Share</b> below, then <b>Add to Home Screen</b>.`
-      : `Tap ${SHARE_ICON} <b>Share</b> (top or bottom of the screen), then <b>Add to Home Screen</b>. If you don't see it, open this page in Safari.`,
+    text: 'Two taps to add N-Health:',
+    steps: ol([
+      browser === 'safari' || browser === 'other' ? `Tap ${SHARE_ICON} <b>Share</b> in the bar at the bottom of the screen.` : `Tap ${SHARE_ICON} <b>Share</b> (at the top right or bottom of the screen).`,
+      'Scroll down and tap <b>Add to Home Screen</b> ➕, then <b>Add</b>.',
+    ]) + (browser === 'safari' || browser === 'other' ? '' : '<div class="small" style="margin-top:4px">Not there? Open this page in <b>Safari</b> and try again.</div>'),
   };
-  if (isAndroid && !showSteps) return { text: 'Install N-Health on your phone: it opens like an app and works offline.', action: '<button class="btn btn-primary btn-sm" data-ins="go">⬇️ Install</button>' };
+  // Android and computers (Windows, Mac, Linux) with Chrome, Edge, Samsung Internet or Opera: one-tap install.
+  const mac = /Macintosh/i.test(ua);
+  if (browser === 'safari' && mac && !showSteps) return { text: 'Add N-Health to your Dock: it opens like an app on your Mac.', action: BTN('🖥️ Add to Dock', 'how') };
+  if (browser === 'firefox' && !isAndroid) return { text: 'Firefox on computers can\'t install apps. Open this page in Chrome or Edge to install N-Health on this computer.', action: '<button class="btn btn-primary btn-sm" data-ins="copy">Copy link</button>' };
+  if (!showSteps) return { text: isAndroid ? 'Install N-Health on your phone: it opens like an app and works offline.' : `Install N-Health on this ${mac ? 'Mac' : 'computer'}: it opens in its own window, like an app.`, action: BTN('⬇️ Install') };
   if (isAndroid) return {
     text: 'Your browser needs one more step to install N-Health:',
     steps: browser === 'samsung' ? 'Tap <b>≡</b> menu, then <b>Add page to</b> → <b>Home screen</b>.'
@@ -54,10 +63,9 @@ function content() {
         : 'Tap <b>⋮</b> menu, then <b>Install app</b> or <b>Add to Home screen</b>.',
   };
   return {
-    text: 'Install N-Health on this computer for quick access.',
-    steps: browser === 'safari' ? 'In the menu bar choose <b>File</b> → <b>Add to Dock</b>.'
-      : browser === 'firefox' ? 'Firefox on computers can\'t install apps: open this page in Chrome or Edge, or install it on your phone.'
-        : 'Click the install icon at the right of the address bar, or <b>⋮</b> → <b>Install N-Health</b>.',
+    text: 'One more step to install N-Health:',
+    steps: browser === 'safari' ? ol(['In the menu bar at the top, click <b>File</b>.', 'Click <b>Add to Dock</b>, then <b>Add</b>.'])
+      : ol([`Click the install icon <b>⊕</b> at the right end of the address bar${browser === 'edge' ? ' (or <b>⋯</b> → <b>Apps</b> → <b>Install N-Health</b>)' : ' (or <b>⋮</b> → <b>Cast, save and share</b> → <b>Install N-Health</b>)'}.`, 'Click <b>Install</b>. N-Health opens in its own window and gets an icon on your desktop and taskbar.']),
   };
 }
 
@@ -87,6 +95,7 @@ export function initInstallPrompt() {
     const b = e.target.closest('[data-ins]');
     if (!b) return;
     const a = b.dataset.ins;
+    if (a === 'how') { showSteps = true; show(); return; }
     if (a === 'later') { try { sessionStorage.setItem(KEY_LATER, '1'); } catch { /* */ } hide(); }
     if (a === 'go' && !deferred) {
       // The browser has not offered one-tap install yet: wait a moment for it, then show the menu steps.

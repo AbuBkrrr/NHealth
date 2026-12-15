@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.15.2",
+    "date": "2026-12-15",
+    "title": "Install on any device, and switch calls to video",
+    "items": [
+      "📲 The \"Get the N-Health app\" banner now has a button on every device: Install on Android, Windows and Mac (Chrome or Edge), and a two-step guide on iPhone and iPad.",
+      "📞 Calls start as voice calls. Tap 📹 during the call to turn on your camera, 🔄 to switch to the back camera (to show a wound or a prescription), and 📷 to turn it off again."
+    ]
+  },
+  {
     "version": "2026.12.15.1",
     "date": "2026-12-15",
     "title": "One-tap install and phone permissions",
