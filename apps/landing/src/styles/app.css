@@ -327,3 +327,6 @@ body.has-install .help-fab{bottom:calc(250px + env(safe-area-inset-bottom))}
 .call-btn { width: 64px; height: 64px; border-radius: 50%; border: 0; font-size: 26px; background: rgba(255,255,255,.18); color: #fff; cursor: pointer; }
 .call-btn.end { background: #E53935; }
 .call-btn.ok { background: #43A047; }
+
+/* Permission prompts can open over the call screen */
+.modal-overlay.active { z-index: 10001; }

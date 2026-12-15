@@ -50,7 +50,7 @@ document.addEventListener('keydown', (e) => {
 // ---------- Session ----------
 // Where a person may continue after signing in (what they tapped while browsing without an account).
 const SAFE_NEXT = /^\/(provider\/[\w-]+|patient\/pharmacy\/[\w-]+|donations\/campaign\/[\w-]+|patient\/find|browse(\/[\w-]+){0,2})$/;
-export async function startSession(token, user) {
+export async function startSession(token, user, isNew = false) {
   auth.token = token;
   auth.user = user;
   setState({ user });
@@ -59,7 +59,10 @@ export async function startSession(token, user) {
   // Came from a provider's flyer/page: continue there after signing in.
   let next = null;
   try { next = sessionStorage.getItem('nh_after_login'); sessionStorage.removeItem('nh_after_login'); } catch { /* */ }
-  go(next && SAFE_NEXT.test(next) ? next : home(user.role), { replace: true });
+  const dest = next && SAFE_NEXT.test(next) ? next : home(user.role);
+  // New accounts: ask for phone permissions once (location, microphone, camera, notifications), then continue.
+  let seen = null; try { seen = localStorage.getItem('nh_perm_seen'); } catch { /* */ }
+  go(isNew && !seen ? '/permissions?next=' + encodeURIComponent(dest) : dest, { replace: true });
   warmUp();
   setTimeout(() => import('./screens/auth.js').then((m) => m.ensureConsents(state.user)), 1500);
 }

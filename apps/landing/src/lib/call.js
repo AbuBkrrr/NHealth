@@ -3,6 +3,7 @@
 import { get } from './api.js';
 import { on, emit } from './realtime.js';
 import { esc, toast, avatar } from './ui.js';
+import { ensurePermission } from './permissions.js';
 
 let cur = null; // { id, peer, video, outgoing, pc, local, ui, timer, started }
 const sigQ = [];
@@ -60,8 +61,17 @@ function cleanup(msg) {
 
 async function media(video) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Calls are not supported in this browser');
+  // The browser shows its "Allow microphone / camera?" pop-up here, the first time.
   try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { facingMode: 'user', width: { ideal: 640 } } : false }); }
-  catch { throw new Error(video ? 'Allow camera and microphone access to make video calls' : 'Allow microphone access to make calls'); }
+  catch (e) {
+    if (e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError') throw new Error(video ? 'No camera or microphone found on this device' : 'No microphone found on this device');
+    if (e?.name === 'NotReadableError') throw new Error('Your microphone or camera is being used by another app. Close it and try again.');
+    // Blocked earlier: the browser will not ask again, so say where to turn it back on.
+    const how = window.Capacitor?.isNativePlatform?.() || matchMedia('(display-mode: standalone)').matches
+      ? 'Open your phone Settings → Apps → N-Health (or Chrome) → Permissions, and allow Microphone' + (video ? ' and Camera' : '') + '.'
+      : 'Tap the 🔒 icon next to the web address → Permissions, and allow Microphone' + (video ? ' and Camera' : '') + '.';
+    throw Object.assign(new Error((video ? 'Camera and microphone are blocked for N-Health. ' : 'Microphone is blocked for N-Health. ') + how), { long: true });
+  }
 }
 
 async function connectPeer(offerer) {
@@ -101,6 +111,8 @@ async function act(a) {
   if (a === 'cam') { c.camOff = !c.camOff; c.local?.getVideoTracks().forEach((t) => (t.enabled = !c.camOff)); view(); }
   if (a === 'accept') {
     ring(false);
+    if (!(await ensurePermission(c.video ? ['microphone', 'camera'] : ['microphone'], 'To answer this call.'))) { if (cur === c) { emit('call:decline', { callId: c.id }); cleanup('Declined'); } return; }
+    if (cur !== c) return;
     try { c.local = await media(c.video); } catch (e) { emit('call:decline', { callId: c.id }); cleanup(e.message); return; }
     if (cur !== c) { c.local.getTracks().forEach((t) => t.stop()); return; }
     emit('call:accept', { callId: c.id });
@@ -112,8 +124,9 @@ async function act(a) {
 export async function startCall(peer, video = false) {
   if (cur) return toast('You are already on a call');
   if (!peer?.id) return;
+  if (!(await ensurePermission(video ? ['microphone', 'camera'] : ['microphone'], `To call ${peer.name || 'them'} in the app.`))) return;
   let local;
-  try { local = await media(video); } catch (e) { return toast(e.message); }
+  try { local = await media(video); } catch (e) { return e.long ? alert(e.message) : toast(e.message); }
   cur = { peer, video, outgoing: true, local, state: 'ringing' }; view();
   const r = await sock('call:invite', { to: peer.id, video });
   if (!cur || cur.local !== local) { local.getTracks().forEach((t) => t.stop()); return; }
