@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.15",
+    "date": "2026-12-15",
+    "title": "Ask for medicines and tests that are not listed",
+    "items": [
+      "🙋 Can't find a medicine in a pharmacy's store, or a test in Diagnostics? Tap \"Ask\" to send that pharmacy or lab a request. You get a notification when they reply.",
+      "📋 See your requests and replies in Profile → My medicine & test requests.",
+      "🏪 Pharmacies and labs: see what patients are asking for in Profile → Customer requests, reply \"We have it\" or \"Not available\", and add popular items to your store or catalogue."
+    ]
+  },
+  {
     "version": "2026.12.14.3",
     "date": "2026-12-14",
     "title": "Find care without an account",

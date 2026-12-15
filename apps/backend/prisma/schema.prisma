@@ -2055,3 +2055,21 @@ model RecordShareRequest {
   @@index([patientUserId, status])
   @@index([providerId, createdAt])
 }
+
+/// A patient asks a pharmacy or lab for a medicine or test it has not listed; the provider says if it can supply it.
+model ItemRequest {
+  id             String    @id @default(uuid())
+  patientUserId  String
+  providerUserId String
+  kind           String // MEDICINE | TEST
+  itemName       String
+  quantity       Int?
+  note           String?
+  status         String    @default("PENDING") // PENDING | AVAILABLE | UNAVAILABLE | CANCELLED
+  reply          String?
+  createdAt      DateTime  @default(now())
+  respondedAt    DateTime?
+
+  @@index([providerUserId, status])
+  @@index([patientUserId, createdAt])
+}

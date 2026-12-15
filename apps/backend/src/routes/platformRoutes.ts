@@ -27,6 +27,7 @@ import * as direct from '../controllers/platform/directPay';
 import * as integ from '../controllers/platform/integrations';
 import * as mkt from '../controllers/platform/marketing';
 import * as rec from '../controllers/platform/records';
+import * as itemReq from '../controllers/platform/itemRequests';
 import * as pub from '../controllers/platform/publicBrowse';
 import { requireSuperAdmin } from '../middleware/auth';
 
@@ -85,6 +86,12 @@ r.post('/record-requests', auth, requireRole(...PROVIDERS), requireVerifiedProvi
 r.get('/record-requests/sent', auth, requireRole(...PROVIDERS), h(rec.sentRecordRequests));
 r.get('/record-requests/incoming', auth, requireRole('PATIENT'), h(rec.incomingRecordRequests));
 r.post('/record-requests/:id/respond', auth, requireRole('PATIENT'), h(rec.respondRecordRequest));
+// Patients ask a pharmacy or lab for a medicine or test it has not listed; the provider answers.
+r.post('/item-requests', auth, requireRole('PATIENT'), sensitiveLimiter, h(itemReq.createItemRequest));
+r.get('/item-requests/mine', auth, requireRole('PATIENT'), h(itemReq.myItemRequests));
+r.post('/item-requests/:id/cancel', auth, requireRole('PATIENT'), h(itemReq.cancelItemRequest));
+r.get('/item-requests/incoming', auth, requireRole('PHARMACY', 'LAB'), h(itemReq.incomingItemRequests));
+r.post('/item-requests/:id/respond', auth, requireRole('PHARMACY', 'LAB'), requireVerifiedProvider, h(itemReq.respondItemRequest));
 r.get('/provider/kyc-status', auth, requireRole(...PROVIDERS), h(core.getProviderKycStatus));
 r.get('/provider-profile', auth, h(core.getProviderProfile));
 r.patch('/provider-profile', auth, h(core.updateProviderProfile));

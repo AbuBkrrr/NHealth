@@ -932,6 +932,26 @@ export async function ordersScreen(el) {
   };
 }
 
+/** Ask a pharmacy (MEDICINE) or lab (TEST) for something it has not listed. With no profileId, the patient picks a nearby one. */
+async function askForItem(kind, profileId, itemName = '', providerName = '') {
+  const med = kind === 'MEDICINE';
+  let options = null;
+  if (!profileId) {
+    const list = await get('/directory?type=' + (med ? 'PHARMACY' : 'LAB') + '&sort=distance').catch(() => []);
+    options = (Array.isArray(list) ? list : list.items || []).filter((x) => x.profileId).slice(0, 40).map((x) => [x.profileId, x.name + (x.city || x.state ? ' • ' + (x.city || x.state) : '')]);
+    if (!options.length) return toast(med ? 'No pharmacies on NHealth near you yet' : 'No labs on NHealth near you yet');
+  }
+  return formModal(med ? '💊 Ask for a medicine' : '🔬 Ask for a test', [
+    ...(options ? [{ name: 'profileId', label: med ? 'Pharmacy' : 'Lab', type: 'select', options, required: true }] : []),
+    { name: 'itemName', label: med ? 'Medicine (name, strength)' : 'Test', value: itemName, required: true, placeholder: med ? 'e.g. Amoxicillin 500mg' : 'e.g. Hepatitis B profile' },
+    ...(med ? [{ name: 'quantity', label: 'Quantity', type: 'number', value: 1 }] : []),
+    { name: 'note', label: 'Note (optional)' },
+  ], { submit: 'Send request', intro: `<p class="muted mb8">${providerName ? esc(providerName) + ' has' : 'They have'} not listed this yet. We will notify you when they reply.</p>`, onSubmit: async (v) => {
+    await post('/item-requests', { kind, profileId: profileId || v.profileId, itemName: v.itemName, quantity: v.quantity ? Number(v.quantity) : undefined, note: v.note || undefined });
+    toast('✅ Request sent. See replies in My requests.');
+  } });
+}
+
 export async function storeScreen(el, { id }, q) {
   const [inv, rxList, info] = await Promise.all([get('/providers/pharmacies/' + id + '/inventory'), get('/patient/prescriptions').catch(() => []), get('/providers/pharmacies/' + id + '/info').catch(() => null)]);
   const delFee = Number(info?.deliveryFee || 0);
@@ -947,7 +967,8 @@ export async function storeScreen(el, { id }, q) {
     const f = items.filter((i) => !qv || (i.name + ' ' + (i.brand || '') + ' ' + (i.category || '')).toLowerCase().includes(qv.toLowerCase()));
     $('#pl', el).innerHTML = f.length ? f.map((i) => `<div class="product-detail-card"><div class="row between"><div class="grow"><div class="product-name">${esc(i.name)} ${i.requiresPrescription ? '<span class="badge badge-warning">Rx</span>' : ''}</div><div class="product-generic">${esc(i.category || '')}</div></div>${stockBadge(i)}</div>
       <div class="product-details"><div><span class="label">Brand:</span> ${esc(i.brand || '—')}</div><div><span class="label">Manufacturer:</span> ${esc(i.manufacturer || '—')}</div><div><span class="label">Batch:</span> ${esc(i.batchNumber || '—')}</div><div><span class="label">Expiry:</span> ${i.expiryDate ? dateOnly(i.expiryDate) : '—'}</div></div>
-      <div class="row between mt8"><span class="product-price">${money(i.price)}</span><span class="product-stock">${i.stock} ${esc(i.unit || 'units')}</span>${i.stock > 0 ? `<button class="btn btn-pharmacy btn-sm" data-add="${i.id}">+ Add</button>` : ''}</div></div>`).join('') : empty('💊', 'No products found');
+      <div class="row between mt8"><span class="product-price">${money(i.price)}</span><span class="product-stock">${i.stock} ${esc(i.unit || 'units')}</span>${i.stock > 0 ? `<button class="btn btn-pharmacy btn-sm" data-add="${i.id}">+ Add</button>` : ''}</div></div>`).join('') : empty('💊', qv ? 'This pharmacy has not listed it' : 'No products found');
+    $('#pl', el).insertAdjacentHTML('beforeend', `<div class="center mt8"><button class="btn btn-outline btn-sm" data-ask="1">🙋 ${f.length ? "Can't find it? Ask this pharmacy" : qv ? `Ask this pharmacy for "${esc(qv)}"` : 'Ask this pharmacy for a medicine'}</button></div>`);
   };
   const drawCart = () => {
     const lines = Object.entries(cart).map(([iid, qty]) => ({ i: items.find((x) => x.id === iid), qty })).filter((l) => l.i);
@@ -977,6 +998,7 @@ export async function storeScreen(el, { id }, q) {
     });
   };
   el.addEventListener('click', (e) => {
+    if (e.target.closest('[data-ask]')) return askForItem('MEDICINE', id, $('#sq', el).value.trim(), info?.pharmacyName);
     const a = e.target.closest('[data-add],[data-inc],[data-dec]'); if (!a) return;
     const iid = a.dataset.add || a.dataset.inc || a.dataset.dec;
     const it = items.find((x) => x.id === iid);
@@ -999,7 +1021,8 @@ export async function labsScreen(el, _p, q) {
       const load = async (qv = '') => {
         const p = await pos();
         const list = await get('/labs/catalog?q=' + encodeURIComponent(qv) + (q.lab ? '&labId=' + q.lab : '') + nearQ(p));
-        $('#ll', tb).innerHTML = list.length ? list.map((c) => card(`${item({ avatarHtml: '<div class="avatar lab-avatar">🧪</div>', title: esc(c.name), sub: `${esc(c.lab.labName)}${c.distanceKm != null ? ' • 📍 ' + c.distanceKm + ' km' : c.lab.city || c.lab.state ? ' • 📍 ' + esc(c.lab.city || c.lab.state) : ''} • ⏱️ ${c.turnaroundHours}h${c.lab.homeCollection ? ' • 🏠 home collection' : ''}`, trailing: `<b>${money(c.price)}</b>` })}${c.preparation ? `<div class="muted small">ℹ️ ${esc(c.preparation)}</div>` : ''}<div class="row mt8">${dirBtn(c.lab.lat, c.lab.lng, here())}<button class="btn btn-lab btn-sm grow" data-book='${esc(JSON.stringify({ id: c.id, labId: c.lab.id, name: c.name, price: c.price, home: c.lab.homeCollection, lab: c.lab.labName }))}'>Book test</button></div>`)).join('') : empty('🔬', 'No tests found');
+        $('#ll', tb).innerHTML = list.length ? list.map((c) => card(`${item({ avatarHtml: '<div class="avatar lab-avatar">🧪</div>', title: esc(c.name), sub: `${esc(c.lab.labName)}${c.distanceKm != null ? ' • 📍 ' + c.distanceKm + ' km' : c.lab.city || c.lab.state ? ' • 📍 ' + esc(c.lab.city || c.lab.state) : ''} • ⏱️ ${c.turnaroundHours}h${c.lab.homeCollection ? ' • 🏠 home collection' : ''}`, trailing: `<b>${money(c.price)}</b>` })}${c.preparation ? `<div class="muted small">ℹ️ ${esc(c.preparation)}</div>` : ''}<div class="row mt8">${dirBtn(c.lab.lat, c.lab.lng, here())}<button class="btn btn-lab btn-sm grow" data-book='${esc(JSON.stringify({ id: c.id, labId: c.lab.id, name: c.name, price: c.price, home: c.lab.homeCollection, lab: c.lab.labName }))}'>Book test</button></div>`)).join('') : empty('🔬', qv ? 'No lab has listed this test yet' : 'No tests found');
+        $('#ll', tb).insertAdjacentHTML('beforeend', `<div class="center mt8"><button class="btn btn-outline btn-sm" data-asktest="1">🙋 ${list.length ? "Can't find your test? Ask a lab" : qv ? `Ask a lab for "${esc(qv)}"` : 'Ask a lab for a test'}</button></div>`);
         if (!q.lab) gpsAsk($('#ll', tb), p, list.map((c) => c.distanceKm), () => load(qv));
       };
       let tmr; $('#lq', tb).oninput = (e) => { clearTimeout(tmr); tmr = setTimeout(() => load(e.target.value), 300); };
@@ -1014,6 +1037,7 @@ export async function labsScreen(el, _p, q) {
   };
   $$('[data-tab]', el).forEach((x) => (x.onclick = () => { tab = x.dataset.tab; $$('[data-tab]', el).forEach((y) => y.classList.toggle('active', y === x)); draw(); }));
   el.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-asktest]')) return askForItem('TEST', q.lab || null, $('#lq', el)?.value.trim() || '');
     const b = e.target.closest('[data-book],[data-paylab],[data-pdf],[data-revl]'); if (!b) return;
     if (b.dataset.book) {
       const c = JSON.parse(b.dataset.book);
