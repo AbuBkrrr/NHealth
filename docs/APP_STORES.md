@@ -125,3 +125,37 @@ npm run ios              # builds the web app, copies it in, opens Xcode
 ## 5. The older Expo app (`apps/mobile`)
 
 `apps/mobile` is an earlier React Native/Expo app. It doesn't have most of the current features: coins, emergency arrivals, jobs, flyers, facility directory or offline mode. The store apps above use the up-to-date web app instead, so `apps/mobile` doesn't need to be published.
+
+## Downloadable apps (Android .apk and Windows .exe from the website)
+
+The Install button on www.nhealth.com.ng offers a real app download:
+- **Android:** `N-Health.apk`, a Trusted Web Activity built from `native/android/project`.
+- **Windows:** `N-Health-Setup.exe`, an Electron app built from `native/desktop`.
+
+Both open www.nhealth.com.ng full screen, so every website update reaches them at once. Nobody reinstalls.
+
+`.github/workflows/native-apps.yml` builds both apps:
+- It runs when `native/android/project` or `native/desktop` changes, or from **Actions → Native apps → Run workflow**.
+- It publishes them to the `apps-latest` GitHub release, then rebuilds the website image.
+- After it finishes, run `nhealth-update` on the server. The files are then served at `/downloads/`, and `assetlinks.json` at `/.well-known/`.
+
+### One-time: the Android signing key
+
+Every version of the Android app must be signed with the same key. If the key is lost, people have to uninstall the app before a new version installs. Make it once, on the server:
+
+```bash
+mkdir -p /root/nhealth-keys && docker run --rm -it -v /root/nhealth-keys:/k eclipse-temurin:17-jre keytool -genkeypair -keystore /k/nhealth.keystore -alias nhealth -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=N-Health, O=N-Health, C=NG"
+```
+
+```bash
+base64 -w0 /root/nhealth-keys/nhealth.keystore > /root/nhealth-keys/keystore.b64
+```
+
+1. Choose a strong password when asked, and store it in your password manager.
+2. Copy `nhealth.keystore` and `keystore.b64` to your computer (for example with `scp`). Keep a backup of `nhealth.keystore` somewhere safe and offline.
+3. In GitHub, go to the repository's **Settings → Secrets and variables → Actions → New repository secret** and add two secrets:
+   - `ANDROID_KEYSTORE_BASE64`: the contents of `keystore.b64` (open it in Notepad and copy everything).
+   - `ANDROID_KEYSTORE_PASSWORD`: the password.
+4. Go to **Actions → Native apps → Run workflow**. When it finishes, run `nhealth-update`.
+
+Windows will warn "Windows protected your PC" until the .exe is signed with a code-signing certificate, which costs about $200–400 a year. People click **More info → Run anyway**, and the website tells them so.

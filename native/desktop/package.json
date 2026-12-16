@@ -1,0 +1,32 @@
+{
+  "name": "nhealth-desktop",
+  "productName": "N-Health",
+  "version": "1.0.0",
+  "description": "N-Health for Windows",
+  "author": "N-Health",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "ng.com.nhealth.desktop",
+    "productName": "N-Health",
+    "files": ["main.js", "package.json"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "win": { "target": "nsis", "icon": "build/icon.png", "artifactName": "N-Health-Setup.${ext}" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "N-Health",
+      "runAfterFinish": true
+    }
+  }
+}

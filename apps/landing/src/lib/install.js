@@ -1,4 +1,6 @@
 // "Install N-Health" prompt, shown on every visit until the app is installed on this device.
+// - Android phones and Windows computers: download the real N-Health app (.apk / .exe from /downloads,
+//   built by .github/workflows/native-apps.yml), as long as /downloads/apps.json says they are published.
 // - Android / desktop Chrome, Edge, Samsung Internet, Opera: one-tap Install (the browser's own prompt).
 // - iPhone / iPad: Safari, Chrome and others can't install from a button, so we show the two taps (Share -> Add to Home Screen).
 // - WhatsApp, Instagram, Facebook, TikTok... in-app browsers can't install at all: we ask to open the page in the real browser.
@@ -11,16 +13,21 @@ const KEY_LATER = 'nh_install_later';
 let deferred = window.__nhBip || null; // caught early by /bip.js
 let showSteps = false;
 let shown = false;
+let native = null; // /downloads/apps.json once loaded: { version, android: { file, bytes }, windows: { file, bytes } }
+let fetched = null; // 'android' | 'windows' after the person tapped Download: show how to open the file
 
 const ua = navigator.userAgent || '';
 const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/i.test(ua);
+const isWindows = /Windows NT/i.test(ua) && !/Windows Phone/i.test(ua);
+// Inside our own Android app (Trusted Web Activity) or Windows app.
+const inNativeApp = /NHealthDesktop/.test(ua) || /[?&]source=(twa|desktop)\b/.test(location.search) || document.referrer.startsWith('android-app://ng.com.nhealth');
 const inApp = /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|TikTok|musical_ly|Snapchat|Line\/|Twitter|LinkedInApp|GSA\/|; wv\)/i.test(ua);
 const browser = /SamsungBrowser/i.test(ua) ? 'samsung' : /EdgA?|Edg\//i.test(ua) ? 'edge' : /OPR\/|Opera/i.test(ua) ? 'opera'
   : /FxiOS|Firefox/i.test(ua) ? 'firefox' : /CriOS|Chrome/i.test(ua) ? 'chrome' : /Safari/i.test(ua) ? 'safari' : 'other';
 
 export const isInstalled = () => {
-  if (window.Capacitor?.isNativePlatform?.()) return true; // inside the App Store / Play Store app
+  if (window.Capacitor?.isNativePlatform?.() || inNativeApp) return true; // inside the N-Health app itself
   try { if (localStorage.getItem(KEY_DONE)) return true; } catch { /* */ }
   return window.matchMedia?.('(display-mode: standalone)').matches || window.matchMedia?.('(display-mode: minimal-ui)').matches || navigator.standalone === true;
 };
@@ -39,9 +46,22 @@ function content() {
       action: intent ? `<a class="btn btn-primary btn-sm" href="${intent}">Open in Chrome</a>` : '<button class="btn btn-primary btn-sm" data-ins="copy">Copy link</button>',
     };
   }
+  const ol = (items) => `<ol style="margin:6px 0 0;padding-left:20px;line-height:1.7">${items.map((i) => `<li>${i}</li>`).join('')}</ol>`;
+  const mb = (n) => (n ? ` (${Math.max(1, Math.round(n / 1048576))} MB)` : '');
+  if (fetched === 'android') return {
+    text: 'Almost done. To install the N-Health app:',
+    steps: ol(['Open <b>N-Health.apk</b> from the download message or your <b>Downloads</b>.', 'If your phone asks, allow your browser to install apps (<b>Settings</b> → <b>Allow from this source</b>), then go back.', 'Tap <b>Install</b>, then <b>Open</b>.']),
+    action: `<a class="btn btn-primary btn-sm" href="/downloads/${native.android.file}" download>Download again</a>`,
+  };
+  if (fetched === 'windows') return {
+    text: 'Almost done. To install N-Health on this computer:',
+    steps: ol(['Open <b>N-Health-Setup.exe</b> from your browser\'s downloads (top right, or <b>Ctrl + J</b>).', 'If Windows says <b>"Windows protected your PC"</b>, click <b>More info</b> → <b>Run anyway</b>.', 'N-Health installs and opens by itself, with an icon on your desktop and Start menu.']),
+    action: `<a class="btn btn-primary btn-sm" href="/downloads/${native.windows.file}" download>Download again</a>`,
+  };
+  if (isAndroid && native?.android) return { text: 'Download the N-Health app for Android: it opens full screen, works offline, and gets calls and alerts.', action: `<a class="btn btn-primary btn-sm" href="/downloads/${native.android.file}" download data-ins="got-android">⬇️ Download app${mb(native.android.bytes)}</a>` };
+  if (isWindows && native?.windows) return { text: 'Download N-Health for Windows: it opens in its own window, like WhatsApp Desktop.', action: `<a class="btn btn-primary btn-sm" href="/downloads/${native.windows.file}" download data-ins="got-windows">⬇️ Download for Windows${mb(native.windows.bytes)}</a>` };
   if (deferred) return { text: 'Install N-Health for faster access, offline use and alerts.', action: '<button class="btn btn-primary btn-sm" data-ins="go">⬇️ Install</button>' };
   const BTN = (label, a = 'go') => `<button class="btn btn-primary btn-sm" data-ins="${a}">${label}</button>`;
-  const ol = (items) => `<ol style="margin:6px 0 0;padding-left:20px;line-height:1.7">${items.map((i) => `<li>${i}</li>`).join('')}</ol>`;
   // iPhone / iPad: Apple lets only the person add a website to the Home Screen (no install button for any website).
   if (isIOS && !showSteps) return { text: 'Add N-Health to your Home Screen: it opens like an app, works offline and sends alerts.', action: BTN('📲 Add to Home Screen', 'how') };
   if (isIOS) return {
@@ -85,6 +105,13 @@ function show() {
 }
 
 export function initInstallPrompt() {
+  if (inNativeApp) { try { localStorage.setItem(KEY_DONE, '1'); } catch { /* */ } return; }
+  // Are the Android / Windows apps published? (Missing file: the server answers with the web page, so check the JSON.)
+  if (isAndroid || isWindows) {
+    fetch('/downloads/apps.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (j && (j.android || j.windows)) { native = j; if (shown) show(); }
+    }).catch(() => null);
+  }
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; showSteps = false; if (shown || !isInstalled()) show(); });
   // Already installed on this phone (opened in the browser instead): don't ask again.
   navigator.getInstalledRelatedApps?.().then((apps) => { if (apps?.length) { try { localStorage.setItem(KEY_DONE, '1'); } catch { /* */ } hide(); } }).catch(() => null);
@@ -95,6 +122,7 @@ export function initInstallPrompt() {
     const b = e.target.closest('[data-ins]');
     if (!b) return;
     const a = b.dataset.ins;
+    if (a === 'got-android' || a === 'got-windows') { fetched = a.slice(4); setTimeout(show, 300); return; } // the link downloads the file
     if (a === 'how') { showSteps = true; show(); return; }
     if (a === 'later') { try { sessionStorage.setItem(KEY_LATER, '1'); } catch { /* */ } hide(); }
     if (a === 'go' && !deferred) {
