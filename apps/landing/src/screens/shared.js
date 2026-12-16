@@ -139,7 +139,7 @@ export async function profileScreen(el) {
     ${isProvider() && ver !== 'VERIFIED' ? `<div class="banner warn">⚕️ Upload your licence documents so patients can book you.<button class="btn btn-sm btn-primary" data-go="/kyc">Upload</button></div>` : ''}
     ${(me.roles || []).length > 1 ? card(cardHead('🔁 Switch account') + `<div class="row wrap">${me.roles.filter((r) => r !== 'ADMIN' || me.isSuperAdmin || r === role).map((r) => `<span class="chip ${r === role ? 'active' : ''}" data-switch="${r}">${r.toLowerCase()}</span>`).join('')}</div>`) : ''}
     ${card(cardHead('📝 Personal information', '<button class="link" id="editp">Edit</button>') + `
-      <div class="kv"><span class="k">Phone</span><span class="v">${esc(me.phone || '—')}${me.phone && !me.phoneVerified ? ' <button class="link" id="vp">verify</button>' : me.phone ? ' ✅' : ''}</span></div>
+      <div class="kv"><span class="k">Phone</span><span class="v">${esc(me.phone || '—')}${me.phone && me.phoneVerified ? ' ✅' : ` <button class="link" id="vp">${me.phone ? 'verify' : 'add & verify'}</button>`}</span></div>
       <div class="kv"><span class="k">Country</span><span class="v">${esc((COUNTRIES.find((c) => c[0] === me.country) || [])[1] || me.country)}</span></div>
       ${role === 'PATIENT' ? `
       <div class="kv"><span class="k">Date of birth</span><span class="v">${p.dateOfBirth ? dateOnly(p.dateOfBirth) : '—'}</span></div>
@@ -178,7 +178,7 @@ export async function profileScreen(el) {
 
   const changePhoto = async () => {
     const f = await pickFile('image/*'); if (!f) return;
-    try { toast('Uploading…'); const dataUri = await fileToDataUri(f, { maxDim: 600 }); const up = await post('/uploads', { dataUri, folder: 'avatars' }); await post('/account/avatar-url', { url: up.url }); toast('✅ Photo updated'); profileScreen(el); } catch (e) { toastErr(e); }
+    try { toast('Uploading…'); const dataUri = await fileToDataUri(f, { maxDim: 400 }); const up = await post('/uploads', { dataUri, folder: 'avatars' }); await post('/account/avatar-url', { url: up.url }); toast('✅ Photo updated'); profileScreen(el); } catch (e) { toastErr(e); }
   };
   $('#av', el).onclick = changePhoto; $('#chg', el).onclick = changePhoto;
   $('#logout', el).onclick = async () => { if (await confirmBox('Log out of N-Health?', { ok: 'Logout', danger: true })) logout('👋 Logged out'); };
@@ -249,9 +249,31 @@ export async function verifyEmail(after) {
   try { await post('/auth/verify-email/send'); } catch (e) { return toastErr(e); }
   formModal('📧 Verify email', [{ name: 'code', label: `Enter the 6-digit code we emailed to ${esc(state.user?.email || 'you')}`, inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '123456', required: true }], { intro: '<p class="small muted">Check your inbox and spam folder. The code expires in 10 minutes.</p>', submit: 'Verify', onSubmit: async (v) => { v.code = String(v.code || '').replace(/\s/g, ''); if (!/^\d{6}$/.test(v.code)) throw new Error('Enter the 6-digit code from the email, not your email address'); await post('/auth/verify-email/confirm', v); toast('✅ Email verified'); if (after) { await refreshMe().catch(() => null); return after(); } go('/profile', { replace: true }); } });
 }
+/** Phone verification: the person enters their number, we send a 6-digit code by SMS, they type it back. */
 async function verifyPhone() {
-  try { await post('/auth/verify-phone/send'); } catch (e) { return toastErr(e); }
-  formModal('📱 Verify phone', [{ name: 'code', label: 'Code sent on WhatsApp (or to your email)', inputmode: 'numeric', required: true }], { submit: 'Verify', onSubmit: async (v) => { await post('/auth/verify-phone/confirm', v); toast('✅ Phone verified'); go('/profile', { replace: true }); } });
+  const me = state.user || {};
+  formModal('📱 Verify your phone', [{ name: 'phone', label: 'Your phone number', type: 'tel', inputmode: 'tel', autocomplete: 'tel', value: me.phone || '', placeholder: '0803 123 4567', required: true }], {
+    intro: '<p class="small muted">We will send a 6-digit code by SMS to this number.</p>', submit: 'Send code',
+    onSubmit: async (v) => {
+      const r = await post('/auth/verify-phone/send', { phone: v.phone });
+      setTimeout(() => enterPhoneCode(r.phone || v.phone, r.channel), 50);
+    },
+  });
+}
+function enterPhoneCode(phone, channel) {
+  formModal('📱 Enter the code', [{ name: 'code', label: `Code sent ${channel === 'whatsapp' ? 'on WhatsApp' : 'by SMS'} to ${esc(phone)}`, inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '123456', required: true }], {
+    intro: '<p class="small muted">The code expires in 10 minutes. <button class="link" type="button" id="resend">Send again</button> · <button class="link" type="button" id="chg">Change number</button></p>',
+    submit: 'Verify',
+    onMount: (box, close) => {
+      box.querySelector('#resend').onclick = async () => { try { await post('/auth/verify-phone/send', { phone }); toast('Code sent again'); } catch (e) { toastErr(e); } };
+      box.querySelector('#chg').onclick = () => { close?.(); setTimeout(verifyPhone, 50); };
+    },
+    onSubmit: async (v) => {
+      v.code = String(v.code || '').replace(/\s/g, '');
+      if (!/^\d{6}$/.test(v.code)) throw new Error('Enter the 6-digit code from the message');
+      await post('/auth/verify-phone/confirm', v); await refreshMe().catch(() => null); toast('✅ Phone verified'); go('/profile', { replace: true });
+    },
+  });
 }
 
 // ================= KYC (Didit) & provider documents =================
@@ -325,7 +347,7 @@ export async function kycScreen(el) {
     const k = b.dataset.kup;
     $('#kn_' + k, el).textContent = 'Uploading…';
     try {
-      const up = await post('/uploads', { dataUri: await fileToDataUri(f), folder: 'kyc', private: true });
+      const up = await post('/uploads', { dataUri: await fileToDataUri(f, { maxDim: 1600 }), folder: 'kyc', private: true });
       files[k] = up.ref; b.querySelector('.ic').textContent = '✅'; $('#kn_' + k, el).textContent = 'Added';
     } catch (err) { $('#kn_' + k, el).textContent = 'Try again'; toastErr(err); }
   }));
@@ -349,7 +371,7 @@ export async function kycScreen(el) {
   });
   el.querySelectorAll('[data-up]').forEach((btn) => btn.addEventListener('click', async () => {
     const f = await pickFile('image/*,application/pdf'); if (!f) return;
-    let dataUri; try { dataUri = await fileToDataUri(f); } catch (e) { return toastErr(e); }
+    let dataUri; try { dataUri = await fileToDataUri(f, { maxDim: 1600 }); } catch (e) { return toastErr(e); }
     formModal('Document details', [
       { name: 'type', label: 'Type', type: 'select', options: Object.entries(DOC_LABEL), value: btn.dataset.up || 'CERTIFICATE' },
       { name: 'title', label: 'Title', value: f.name.replace(/\.[^.]+$/, '') },

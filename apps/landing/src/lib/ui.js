@@ -150,7 +150,7 @@ export function formModal(title, fields, { submit = 'Save', onSubmit, intro = ''
     const body = fields.map(field).join('');
     modal(`<div class="modal-title">${title}</div>${intro}<form novalidate>${body}<button class="btn btn-primary btn-block mt8" type="submit">${esc(submit)}</button></form>`, (box, close) => {
       const form = box.querySelector('form');
-      onMount?.(box);
+      onMount?.(box, close);
       form.onsubmit = async (e) => {
         e.preventDefault();
         const vals = readForm(form);
@@ -196,7 +196,7 @@ document.addEventListener('click', (e) => {
 
 // ---------- Files ----------
 /** Reads a file to a data URI; images are downscaled & re-encoded (saves data on mobile networks). */
-export function fileToDataUri(file, { maxDim = 1600, quality = 0.82 } = {}) {
+export function fileToDataUri(file, { maxDim = 1280, quality = 0.78 } = {}) {
   return new Promise((resolve, reject) => {
     if (file.type.startsWith('video/') && file.size > 25 * 1024 * 1024) return reject(new Error('Videos must be under 25MB (about 30 seconds)'));
     if (!file.type.startsWith('image/') && !file.type.startsWith('video/') && file.size > 10 * 1024 * 1024) return reject(new Error('Files must be under 10MB'));

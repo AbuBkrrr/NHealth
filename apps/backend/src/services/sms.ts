@@ -1,6 +1,6 @@
-// Marketing SMS through SMSala (https://smsala.com/en/developers/sms-api/). Used only for marketing broadcasts to
-// people who opted in - sign-in codes and account updates stay in-app, by email and on the official WhatsApp API.
-// Without SMSALA_API_TOKEN nothing is sent (dev logs the message instead).
+// SMS through SMSala (https://smsala.com/en/developers/sms-api/): marketing broadcasts to people who opted in,
+// and phone-number verification codes (sent as OTP messages). Without SMSALA_API_TOKEN nothing is sent
+// (dev logs the message instead).
 import { env } from '../config/env';
 import { http } from './http';
 import { normalisePhone } from './whatsapp';
@@ -11,7 +11,7 @@ export const smsReady = () => !!(env.raw.SMSALA_API_TOKEN && env.raw.SMSALA_SEND
 export let lastSmsError = '';
 
 /** True when SMSala accepted the message. */
-export async function sendSms(to: string, text: string): Promise<boolean> {
+export async function sendSms(to: string, text: string, kind: 'promo' | 'otp' = 'promo'): Promise<boolean> {
   const phone = normalisePhone(to);
   if (!phone) return false;
   if (!smsReady()) {
@@ -22,7 +22,7 @@ export async function sendSms(to: string, text: string): Promise<boolean> {
   try {
     const r = await http.post(`${env.raw.SMSALA_BASE_URL.replace(/\/$/, '')}/SendSmsV2`, {
       apiToken: env.raw.SMSALA_API_TOKEN,
-      messageType: '1', // 1 promotional, 2 transactional, 3 OTP
+      messageType: kind === 'otp' ? '3' : '1', // 1 promotional, 2 transactional, 3 OTP
       messageEncoding: unicode ? '8' : '1',
       destinationAddress: phone,
       sourceAddress: env.raw.SMSALA_SENDER_ID,

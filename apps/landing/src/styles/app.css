@@ -336,3 +336,9 @@ body.has-install .help-fab{bottom:calc(250px + env(safe-area-inset-bottom))}
 
 /* Permission prompts can open over the call screen */
 .modal-overlay.active { z-index: 10001; }
+
+/* Every avatar is a small circle unless a screen sets its own size: profile photos never stretch a card. */
+.avatar { width: 44px; height: 44px; min-width: 0; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.provider-detail-card .row { align-items: center; gap: 12px; }
+.provider-detail-card .row > .grow { min-width: 0; overflow-wrap: anywhere; }

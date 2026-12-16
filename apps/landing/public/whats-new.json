@@ -1,5 +1,16 @@
 [
   {
+    "version": "2026.12.16",
+    "date": "2026-12-16",
+    "title": "Clearer calls, phone verification by SMS",
+    "items": [
+      "📞 Both people now always hear each other on in-app calls. If your phone holds the sound back, tap the call screen once.",
+      "📱 Verify your phone number: enter it in Profile and type in the 6-digit code we send by SMS.",
+      "🖼️ Profile photos stay small and round in lists, and new photos are compressed so pages load faster.",
+      "👨‍⚕️ Doctors who typed \"Dr\" in their name no longer show as \"Dr. Dr\"."
+    ]
+  },
+  {
     "version": "2026.12.15.2",
     "date": "2026-12-15",
     "title": "Install on any device, and switch calls to video",

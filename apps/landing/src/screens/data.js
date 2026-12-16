@@ -21,7 +21,9 @@ export const PROFESSIONS = [
   ['DIETITIAN', 'Dietitian', 'DRBN', ['Clinical nutrition', 'Diabetes & weight management', 'Paediatric nutrition', 'Sports nutrition']],
   ['CLINICAL_PSYCHOLOGIST', 'Clinical psychologist', 'NPA', ['Counselling & therapy', 'Anxiety & depression', 'Child psychology', 'Addiction']],
 ];
-export const drName = (name, profession) => (!profession || profession === 'DOCTOR' || profession === 'DENTIST' ? 'Dr. ' : '') + (name || '');
+// "Dr." is added only when the name doesn't already start with it (people often type "Dr Musa" themselves).
+const hasDr = (n) => /^\s*(dr|doctor)\b\.?/i.test(n || '');
+export const drName = (name, profession) => (!hasDr(name) && (!profession || profession === 'DOCTOR' || profession === 'DENTIST') ? 'Dr. ' : '') + (name || '');
 export const professionLabel = (p) => (PROFESSIONS.find((x) => x[0] === p) || [0, 'Doctor'])[1];
 export const INSTITUTION_TYPES = [['HOSPITAL', '🏥 Hospital'], ['CLINIC', '🏥 Clinic'], ['DIAGNOSTIC', '🔬 Diagnostic Center'], ['MATERNITY', '🤱 Maternity'], ['SPECIALIST', '⚕️ Specialist Centre'], ['OTHER', 'Other']];
 export const COUNTRIES = [['NG', '🇳🇬 Nigeria', 'NGN', 'Africa/Lagos'], ['GH', '🇬🇭 Ghana', 'GHS', 'Africa/Accra'], ['KE', '🇰🇪 Kenya', 'KES', 'Africa/Nairobi'], ['ZA', '🇿🇦 South Africa', 'ZAR', 'Africa/Johannesburg'], ['EG', '🇪🇬 Egypt', 'EGP', 'Africa/Cairo'], ['UG', '🇺🇬 Uganda', 'UGX', 'Africa/Kampala'], ['TZ', '🇹🇿 Tanzania', 'TZS', 'Africa/Dar_es_Salaam'], ['RW', '🇷🇼 Rwanda', 'RWF', 'Africa/Kigali'], ['SN', '🇸🇳 Senegal', 'XOF', 'Africa/Dakar'], ['CI', "🇨🇮 Côte d'Ivoire", 'XOF', 'Africa/Abidjan'], ['GB', '🇬🇧 United Kingdom', 'GBP', 'Europe/London'], ['US', '🇺🇸 United States', 'USD', 'America/New_York'], ['CA', '🇨🇦 Canada', 'USD', 'America/Toronto'], ['DE', '🇩🇪 Germany', 'EUR', 'Europe/Berlin'], ['FR', '🇫🇷 France', 'EUR', 'Europe/Paris'], ['AE', '🇦🇪 UAE', 'USD', 'Asia/Dubai'], ['IN', '🇮🇳 India', 'USD', 'Asia/Kolkata']];
