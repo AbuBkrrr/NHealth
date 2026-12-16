@@ -328,5 +328,11 @@ body.has-install .help-fab{bottom:calc(250px + env(safe-area-inset-bottom))}
 .call-btn.end { background: #E53935; }
 .call-btn.ok { background: #43A047; }
 
+/* Video turned on during a call: the other person fills the screen, my camera in the corner */
+.call-screen.has-video .call-who { background: rgba(0,0,0,.35); padding: 6px 14px; border-radius: 16px; }
+.call-screen.has-video .call-name { font-size: 17px; }
+.call-screen #lv.mirror { transform: scaleX(-1); }
+.call-btn.on { background: #fff; color: #0b1b2b; }
+
 /* Permission prompts can open over the call screen */
 .modal-overlay.active { z-index: 10001; }

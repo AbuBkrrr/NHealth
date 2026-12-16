@@ -73,7 +73,7 @@ export async function messagesScreen(el) {
 export async function chatScreen(el, { id }) {
   const partner = await get('/directory/' + id).catch(() => null);
   const name = partner?.name || 'Conversation';
-  el.innerHTML = appBar({ title: esc(name), back: '/messages', roleCls: roleCls(), actions: partner ? `<button class="action" data-call="${esc(id)}" data-name="${esc(name)}" data-role="${esc(partner.role || '')}" data-avatar="${esc(partner.avatarUrl || '')}" aria-label="Voice call">📞</button><button class="action" data-call="${esc(id)}" data-name="${esc(name)}" data-role="${esc(partner.role || '')}" data-avatar="${esc(partner.avatarUrl || '')}" data-video="1" aria-label="Video call">🎥</button>` : null }) +
+  el.innerHTML = appBar({ title: esc(name), back: '/messages', roleCls: roleCls(), actions: partner ? `<button class="action" data-call="${esc(id)}" data-name="${esc(name)}" data-role="${esc(partner.role || '')}" data-avatar="${esc(partner.avatarUrl || '')}" aria-label="Call">📞</button>` : null }) +
     `<div class="chat" id="chat">${skeleton(3)}</div><div class="thumbs" id="thumbs"></div>
     <form class="composer" id="composer"><button type="button" class="attach" id="attach" aria-label="Attach photo or video">📎</button><input type="text" id="msg" placeholder="Type a message…" autocomplete="off" maxlength="4000"><button type="submit" aria-label="Send">➤</button></form>`;
   const chat = $('#chat', el);

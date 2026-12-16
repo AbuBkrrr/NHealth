@@ -1,11 +1,12 @@
-// In-app voice and video calls (WebRTC). Ringing and connection set-up go through the app's socket;
-// sound and video go directly between the two devices. No phone numbers are used.
+// In-app calls (WebRTC). Every call starts as a voice call; either person can turn their camera on during the call.
+// Ringing and connection set-up go through the app's socket; sound and video go directly between the two devices.
+// No phone numbers are used.
 import { get } from './api.js';
 import { on, emit } from './realtime.js';
 import { esc, toast, avatar } from './ui.js';
 import { ensurePermission } from './permissions.js';
 
-let cur = null; // { id, peer, video, outgoing, pc, local, ui, timer, started }
+let cur = null; // { id, peer, outgoing, pc, local (mic), cam (camera track), vt (video transceiver), myVideo, peerVideo, ui, timer, started }
 const sigQ = [];
 
 function sock(evt, data) {
@@ -30,17 +31,26 @@ function ring(on_) {
 
 function view() {
   const c = cur; if (!c) return;
-  if (!c.ui) { c.ui = document.createElement('div'); c.ui.className = 'call-screen'; document.body.appendChild(c.ui); }
-  const status = c.state === 'ringing' ? (c.outgoing ? 'Ringing…' : (c.video ? 'Incoming video call' : 'Incoming call'))
+  if (!c.ui) {
+    c.ui = document.createElement('div'); c.ui.className = 'call-screen';
+    // Video elements are made once so sound never restarts when the buttons change.
+    c.ui.innerHTML = '<video id="rv" autoplay playsinline></video><video id="lv" autoplay playsinline muted></video><div class="call-who"></div><div class="call-actions"></div>';
+    c.ui.onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) act(b.dataset.c); };
+    document.body.appendChild(c.ui);
+  }
+  const rv = c.ui.querySelector('#rv'), lv = c.ui.querySelector('#lv');
+  if (c.remote && rv.srcObject !== c.remote) { rv.srcObject = c.remote; rv.play?.().catch(() => null); }
+  rv.classList.toggle('hidden', !c.peerVideo);
+  lv.classList.toggle('hidden', !c.myVideo);
+  c.ui.classList.toggle('has-video', !!(c.peerVideo || c.myVideo));
+  const status = c.state === 'ringing' ? (c.outgoing ? 'Ringing…' : 'Incoming call')
     : c.state === 'connecting' ? 'Connecting…' : c.state === 'live' ? '<span id="ct">00:00</span>' : esc(c.msg || 'Call ended');
-  c.ui.innerHTML = `<video id="rv" autoplay playsinline class="${c.video ? '' : 'hidden'}"></video><video id="lv" autoplay playsinline muted class="${c.video ? '' : 'hidden'}"></video>
-    <div class="call-who">${avatar(c.peer.role, c.peer.avatarUrl).replace('class="avatar', 'style="width:96px;height:96px;font-size:44px;margin:0 auto 12px" class="avatar')}<div class="call-name">${esc(c.peer.name || 'N-Health user')}</div><div class="call-status">${status}</div></div>
-    <div class="call-actions">${!c.outgoing && c.state === 'ringing'
-      ? '<button class="call-btn end" data-c="decline" aria-label="Decline">✕</button><button class="call-btn ok" data-c="accept" aria-label="Answer">📞</button>'
-      : c.state === 'done' ? '' : `<button class="call-btn" data-c="mute" aria-label="Mute">${c.muted ? '🔇' : '🎙️'}</button>${c.video ? `<button class="call-btn" data-c="cam" aria-label="Camera">${c.camOff ? '🚫' : '📷'}</button>` : ''}<button class="call-btn end" data-c="end" aria-label="End call">✕</button>`}</div>`;
-  c.ui.onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) act(b.dataset.c); };
-  if (c.remote) { const v = c.ui.querySelector('#rv'); v.srcObject = c.remote; v.play?.().catch(() => null); }
-  if (c.local && c.video) c.ui.querySelector('#lv').srcObject = c.local;
+  c.ui.querySelector('.call-who').innerHTML = `${c.peerVideo ? '' : avatar(c.peer.role, c.peer.avatarUrl).replace('class="avatar', 'style="width:96px;height:96px;font-size:44px;margin:0 auto 12px" class="avatar')}<div class="call-name">${esc(c.peer.name || 'N-Health user')}</div><div class="call-status">${status}</div>`;
+  c.ui.querySelector('.call-actions').innerHTML = !c.outgoing && c.state === 'ringing'
+    ? '<button class="call-btn end" data-c="decline" aria-label="Decline">✕</button><button class="call-btn ok" data-c="accept" aria-label="Answer">📞</button>'
+    : c.state === 'done' ? ''
+      : `<button class="call-btn" data-c="mute" aria-label="${c.muted ? 'Unmute' : 'Mute'}">${c.muted ? '🔇' : '🎙️'}</button>${c.state === 'live' ? `<button class="call-btn${c.myVideo ? ' on' : ''}" data-c="cam" aria-label="${c.myVideo ? 'Turn camera off' : 'Switch to video'}">${c.myVideo ? '📷' : '📹'}</button>${c.myVideo ? '<button class="call-btn" data-c="flip" aria-label="Switch camera">🔄</button>' : ''}` : ''}<button class="call-btn end" data-c="end" aria-label="End call">✕</button>`;
+  if (c.peerVideo && !c.myVideo && c.state === 'live' && !c.hinted) { c.hinted = true; toast(`${c.peer.name || 'They'} turned on video. Tap 📹 to show yours.`); }
 }
 
 function tick() {
@@ -53,13 +63,13 @@ function cleanup(msg) {
   const c = cur; if (!c) return;
   ring(false); clearInterval(c.timer);
   try { c.pc?.close(); } catch { /* */ }
-  c.local?.getTracks().forEach((t) => t.stop());
-  c.state = 'done'; c.msg = msg; view();
+  c.local?.getTracks().forEach((t) => t.stop()); c.cam?.stop();
+  c.state = 'done'; c.msg = msg; c.myVideo = c.peerVideo = false; view();
   setTimeout(() => { c.ui?.remove(); }, 1600);
   cur = null; sigQ.length = 0;
 }
 
-async function media(video) {
+async function media(video = false) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Calls are not supported in this browser');
   // The browser shows its "Allow microphone / camera?" pop-up here, the first time.
   try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { facingMode: 'user', width: { ideal: 640 } } : false }); }
@@ -81,8 +91,11 @@ async function connectPeer(offerer) {
   if (cur !== c) return;
   const pc = c.pc = new RTCPeerConnection({ iceServers });
   c.local.getTracks().forEach((t) => pc.addTrack(t, c.local));
+  // A video slot is agreed at the start (no camera yet), so turning the camera on later needs no new set-up.
+  if (offerer) c.vt = pc.addTransceiver('video', { direction: 'sendrecv' });
+  c.remote = new MediaStream();
+  pc.ontrack = (e) => { c.remote.addTrack(e.track); view(); };
   pc.onicecandidate = (e) => { if (e.candidate) emit('call:signal', { callId: c.id, data: { ice: e.candidate } }); };
-  pc.ontrack = (e) => { c.remote = e.streams[0]; const v = c.ui?.querySelector('#rv'); if (v) { v.srcObject = c.remote; v.play?.().catch(() => null); } };
   pc.onconnectionstatechange = () => {
     if (cur !== c) return;
     if (pc.connectionState === 'connected' && c.state !== 'live') { c.state = 'live'; c.started = Date.now(); view(); c.timer = setInterval(tick, 1000); }
@@ -94,13 +107,40 @@ async function connectPeer(offerer) {
 
 async function onSignal(d) {
   const c = cur; if (!c || d.callId !== c.id) return;
+  if (typeof d.data?.video === 'boolean') { c.peerVideo = d.data.video; if (!c.peerVideo) c.hinted = false; view(); return; }
   if (!c.pc) { sigQ.push(d); return; }
   try {
     if (d.data.sdp) {
       await c.pc.setRemoteDescription(d.data.sdp);
-      if (d.data.sdp.type === 'offer') { await c.pc.setLocalDescription(await c.pc.createAnswer()); emit('call:signal', { callId: c.id, data: { sdp: c.pc.localDescription } }); }
+      if (d.data.sdp.type === 'offer') {
+        c.vt = c.pc.getTransceivers().find((t) => t.receiver.track?.kind === 'video');
+        if (c.vt) c.vt.direction = 'sendrecv';
+        await c.pc.setLocalDescription(await c.pc.createAnswer()); emit('call:signal', { callId: c.id, data: { sdp: c.pc.localDescription } });
+      }
     } else if (d.data.ice) await c.pc.addIceCandidate(d.data.ice).catch(() => null);
   } catch { /* */ }
+}
+
+/** Turns this person's camera on or off during a call (facing: 'user' front, 'environment' back). */
+async function camera(onOff, facing = 'user') {
+  const c = cur; if (!c?.vt) return;
+  if (onOff) {
+    if (!(await ensurePermission('camera', 'To switch this call to video.'))) return;
+    let t;
+    try { t = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 640 } } })).getVideoTracks()[0]; }
+    catch { return toast(facing === 'environment' ? 'Could not open the back camera' : 'Could not open the camera'); }
+    if (cur !== c) return t.stop();
+    await c.vt.sender.replaceTrack(t);
+    c.cam?.stop(); c.cam = t; c.facing = facing;
+    c.ui.querySelector('#lv').srcObject = new MediaStream([t]);
+    c.ui.querySelector('#lv').classList.toggle('mirror', facing === 'user');
+  } else {
+    await c.vt.sender.replaceTrack(null).catch(() => null);
+    c.cam?.stop(); c.cam = null;
+  }
+  c.myVideo = onOff;
+  emit('call:signal', { callId: c.id, data: { video: onOff } });
+  view();
 }
 
 async function act(a) {
@@ -108,27 +148,28 @@ async function act(a) {
   if (a === 'end') { emit('call:end', { callId: c.id }); cleanup(c.state === 'live' ? 'Call ended' : 'Cancelled'); }
   if (a === 'decline') { emit('call:decline', { callId: c.id }); cleanup('Declined'); }
   if (a === 'mute') { c.muted = !c.muted; c.local?.getAudioTracks().forEach((t) => (t.enabled = !c.muted)); view(); }
-  if (a === 'cam') { c.camOff = !c.camOff; c.local?.getVideoTracks().forEach((t) => (t.enabled = !c.camOff)); view(); }
+  if (a === 'cam') camera(!c.myVideo);
+  if (a === 'flip') camera(true, c.facing === 'environment' ? 'user' : 'environment');
   if (a === 'accept') {
     ring(false);
-    if (!(await ensurePermission(c.video ? ['microphone', 'camera'] : ['microphone'], 'To answer this call.'))) { if (cur === c) { emit('call:decline', { callId: c.id }); cleanup('Declined'); } return; }
+    if (!(await ensurePermission(['microphone'], 'To answer this call.'))) { if (cur === c) { emit('call:decline', { callId: c.id }); cleanup('Declined'); } return; }
     if (cur !== c) return;
-    try { c.local = await media(c.video); } catch (e) { emit('call:decline', { callId: c.id }); cleanup(e.message); return; }
+    try { c.local = await media(); } catch (e) { emit('call:decline', { callId: c.id }); cleanup(e.message); return; }
     if (cur !== c) { c.local.getTracks().forEach((t) => t.stop()); return; }
     emit('call:accept', { callId: c.id });
     connectPeer(false);
   }
 }
 
-/** Start a voice (or video) call with another N-Health user. */
-export async function startCall(peer, video = false) {
+/** Start a call with another N-Health user. Calls always start as voice calls; either person can switch on video. */
+export async function startCall(peer) {
   if (cur) return toast('You are already on a call');
   if (!peer?.id) return;
-  if (!(await ensurePermission(video ? ['microphone', 'camera'] : ['microphone'], `To call ${peer.name || 'them'} in the app.`))) return;
+  if (!(await ensurePermission(['microphone'], `To call ${peer.name || 'them'} in the app.`))) return;
   let local;
-  try { local = await media(video); } catch (e) { return e.long ? alert(e.message) : toast(e.message); }
-  cur = { peer, video, outgoing: true, local, state: 'ringing' }; view();
-  const r = await sock('call:invite', { to: peer.id, video });
+  try { local = await media(); } catch (e) { return e.long ? alert(e.message) : toast(e.message); }
+  cur = { peer, outgoing: true, local, state: 'ringing' }; view();
+  const r = await sock('call:invite', { to: peer.id, video: false });
   if (!cur || cur.local !== local) { local.getTracks().forEach((t) => t.stop()); return; }
   if (r?.error) { cleanup(r.error); return; }
   cur.id = r.callId;
@@ -137,7 +178,7 @@ export async function startCall(peer, video = false) {
 
 on('call:incoming', (d) => {
   if (cur) { emit('call:decline', { callId: d.callId }); return; }
-  cur = { id: d.callId, peer: d.from || {}, video: !!d.video, outgoing: false, state: 'ringing' };
+  cur = { id: d.callId, peer: d.from || {}, outgoing: false, state: 'ringing' };
   view(); ring(true);
 });
 on('call:accepted', (d) => { if (cur?.id === d.callId && cur.outgoing) connectPeer(true); });
@@ -148,9 +189,9 @@ on('call:ended', (d) => {
   cleanup(why);
 });
 
-/** A call button for screens: <button data-call="userId" data-name=".." data-role=".." data-video="1">. */
+/** A call button for screens: <button data-call="userId" data-name=".." data-role="..">. */
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-call]'); if (!b) return;
   e.preventDefault();
-  startCall({ id: b.dataset.call, name: b.dataset.name, role: b.dataset.role, avatarUrl: b.dataset.avatar }, b.dataset.video === '1');
+  startCall({ id: b.dataset.call, name: b.dataset.name, role: b.dataset.role, avatarUrl: b.dataset.avatar });
 });

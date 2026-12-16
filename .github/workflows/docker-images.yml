@@ -46,6 +46,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Android and Windows installers for /downloads (built by native-apps.yml)
+        if: matrix.image == 'web'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          d=apps/landing/public/downloads
+          if gh release download apps-latest -R "$GITHUB_REPOSITORY" -D "$d" -p 'N-Health*' -p apps.json -p assetlinks.json; then
+            mkdir -p apps/landing/public/.well-known && mv "$d/assetlinks.json" apps/landing/public/.well-known/assetlinks.json 2>/dev/null || true
+            ls -la "$d"
+          else
+            echo "No app installers published yet: the Install button keeps the browser install."
+          fi
       - name: Image name
         id: name
         run: echo "repo=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nhealth-${{ matrix.image }}" >> "$GITHUB_OUTPUT"
