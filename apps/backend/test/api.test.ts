@@ -754,7 +754,7 @@ describe('no licence needed: rewards-only coins, direct payments, NGO donations,
     }
   });
 
-  it('passes insurance enrolment to the HMO, and sends codes on WhatsApp or email (never SMS)', async () => {
+  it('passes insurance enrolment to the HMO, and sends phone codes only to the phone (never by email)', async () => {
     const pat = await register('PATIENT');
     const plan = await prisma.insurancePlan.create({ data: { name: 'Family Basic ' + uniq(), provider: 'Test HMO', type: 'HMO', monthlyPremium: 3500, coverage: ['Outpatient'] } });
     const r = await request(app).post(`/api/insurance/plans/${plan.id}/enrol`).set(auth(pat.token)).send({ memberCount: 3 });
@@ -764,7 +764,7 @@ describe('no licence needed: rewards-only coins, direct payments, NGO donations,
     await prisma.user.update({ where: { id: pat.user.id }, data: { phone: '+23480' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0') } });
     const v = await request(app).post('/api/auth/verify-phone/send').set(auth(pat.token));
     expect(v.status).toBe(200);
-    expect(v.body.channel).toBe('email'); // WhatsApp isn't configured in tests
+    expect(v.body.channel).toBe('dev'); // SMS and WhatsApp aren't configured in tests: the code is only logged
   });
 });
 

@@ -14,7 +14,8 @@ import { verifyTotp, seal, unseal, base32Encode, newBackupCodes, useBackupCode, 
 import { OAuth2Client } from 'google-auth-library';
 import { issueOtp, checkOtp } from '../services/otp';
 import { sendEmail } from '../services/email';
-import { sendWhatsAppCode } from '../services/whatsapp';
+import { sendWhatsAppCode, normalisePhone } from '../services/whatsapp';
+import { sendSms } from '../services/sms';
 import { notify } from '../services/notify';
 import { invalidateUserState } from '../middleware/auth';
 import { rewardInviter } from '../services/coins';
@@ -501,15 +502,26 @@ export async function confirmVerifyEmail(req: Request, res: Response) {
   res.json({ message: 'Email verified' });
 }
 
+/** Sends a code by SMS to the number entered (or the one on file); proving the person holds that phone. */
 export async function sendVerifyPhone(req: Request, res: Response) {
-  const user = await prisma.user.findUnique({ where: { id: req.user!.userId } });
-  if (!user?.phone) throw ApiError.badRequest('Add a phone number to your profile first');
+  let user = await prisma.user.findUnique({ where: { id: req.user!.userId } });
+  if (!user) throw ApiError.notFound('User not found');
+  const entered = req.body?.phone ? String(req.body.phone).trim() : '';
+  if (entered) {
+    const p = normalisePhone(entered);
+    if (!/^\d{10,15}$/.test(p)) throw ApiError.badRequest('Enter a valid phone number, e.g. 0803 123 4567');
+    if (normalisePhone(user.phone || '') !== p) user = await prisma.user.update({ where: { id: user.id }, data: { phone: entered, phoneVerifiedAt: null } });
+  }
+  if (!user.phone) throw ApiError.badRequest('Enter your phone number');
   const code = await issueOtp(user.phone, 'phone_verify', user.id);
-  const sent = await sendWhatsAppCode(user.phone, code);
-  // Without WhatsApp set up (or when the number isn't on WhatsApp) the code goes to the account email instead.
-  if (!sent) await sendEmail(user.email, 'Your N-Health phone verification code', 'Phone verification code',
-    `Use this code to confirm your phone number: <b style="font-size:20px;letter-spacing:3px">${code}</b><br>It expires in 10 minutes.`);
-  res.json({ message: sent ? 'Verification code sent on WhatsApp' : 'Verification code sent to your email', channel: sent ? 'whatsapp' : 'email' });
+  // SMS first (works on every phone); WhatsApp if SMS isn't set up or fails. Never email: the code must reach the phone.
+  let channel = (await sendSms(user.phone, `Your N-Health verification code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'otp')) ? 'sms' : '';
+  if (!channel && (await sendWhatsAppCode(user.phone, code))) channel = 'whatsapp';
+  if (!channel) {
+    if (env.nodeEnv !== 'production') return res.json({ message: 'Code logged on the server (development)', channel: 'dev', phone: user.phone });
+    throw new ApiError(503, 'We could not send a code to this number right now. Check the number and try again in a few minutes.');
+  }
+  res.json({ message: channel === 'sms' ? 'Code sent by SMS' : 'Code sent on WhatsApp', channel, phone: user.phone });
 }
 
 export async function confirmVerifyPhone(req: Request, res: Response) {

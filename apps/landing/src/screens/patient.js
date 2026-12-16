@@ -1329,7 +1329,7 @@ export async function recordsScreen(el, _p, q) {
       tb.innerHTML = `<button class="btn btn-primary btn-block btn-sm mb8" id="addd">⬆️ Upload document</button>` + (d.length ? card(d.map((x) => item({ icon: '📄', title: esc(x.title), sub: esc(x.category) + ' • ' + dateOnly(x.createdAt), trailing: `<a class="link" href="${esc(x.fileUrl)}" target="_blank" rel="noopener">Open</a> <button class="link" data-deld="${x.id}">🗑️</button>` })).join('')) : empty('📄', 'Store scans, discharge summaries, old results and insurance cards'));
       $('#addd', tb).onclick = async () => {
         const f = await pickFile('image/*,application/pdf'); if (!f) return;
-        let dataUri; try { dataUri = await fileToDataUri(f); } catch (err) { return toastErr(err); }
+        let dataUri; try { dataUri = await fileToDataUri(f, { maxDim: 1600 }); } catch (err) { return toastErr(err); }
         formModal('Document', [{ name: 'title', label: 'Title', value: f.name.replace(/\.[^.]+$/, ''), required: true }, { name: 'category', label: 'Category', type: 'select', options: ['LAB', 'SCAN', 'PRESCRIPTION', 'DISCHARGE', 'INSURANCE', 'OTHER'] }], { submit: 'Upload', onSubmit: async (v) => { const up = await post('/uploads', { dataUri, folder: 'health', private: true }); await post('/health/documents', { ...v, fileUrl: up.url, fileId: up.fileId, mimeType: up.mimeType }); draw(); } });
       };
     } else {

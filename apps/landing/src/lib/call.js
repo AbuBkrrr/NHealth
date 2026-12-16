@@ -34,12 +34,16 @@ function view() {
   if (!c.ui) {
     c.ui = document.createElement('div'); c.ui.className = 'call-screen';
     // Video elements are made once so sound never restarts when the buttons change.
-    c.ui.innerHTML = '<video id="rv" autoplay playsinline></video><video id="lv" autoplay playsinline muted></video><div class="call-who"></div><div class="call-actions"></div>';
-    c.ui.onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) act(b.dataset.c); };
+    c.ui.innerHTML = '<audio id="ra" autoplay></audio><video id="rv" autoplay playsinline muted></video><video id="lv" autoplay playsinline muted></video><div class="call-who"></div><div class="call-actions"></div>';
+    // Any tap on the call screen also restarts the sound, in case the browser held it back.
+    c.ui.onclick = (e) => { hear(); const b = e.target.closest('[data-c]'); if (b) act(b.dataset.c); };
     document.body.appendChild(c.ui);
   }
   const rv = c.ui.querySelector('#rv'), lv = c.ui.querySelector('#lv');
+  // Sound plays from an audio element that is never hidden (hidden video elements are silenced on some phones);
+  // the video element only shows the picture.
   if (c.remote && rv.srcObject !== c.remote) { rv.srcObject = c.remote; rv.play?.().catch(() => null); }
+  hear();
   rv.classList.toggle('hidden', !c.peerVideo);
   lv.classList.toggle('hidden', !c.myVideo);
   c.ui.classList.toggle('has-video', !!(c.peerVideo || c.myVideo));
@@ -51,6 +55,13 @@ function view() {
     : c.state === 'done' ? ''
       : `<button class="call-btn" data-c="mute" aria-label="${c.muted ? 'Unmute' : 'Mute'}">${c.muted ? '🔇' : '🎙️'}</button>${c.state === 'live' ? `<button class="call-btn${c.myVideo ? ' on' : ''}" data-c="cam" aria-label="${c.myVideo ? 'Turn camera off' : 'Switch to video'}">${c.myVideo ? '📷' : '📹'}</button>${c.myVideo ? '<button class="call-btn" data-c="flip" aria-label="Switch camera">🔄</button>' : ''}` : ''}<button class="call-btn end" data-c="end" aria-label="End call">✕</button>`;
   if (c.peerVideo && !c.myVideo && c.state === 'live' && !c.hinted) { c.hinted = true; toast(`${c.peer.name || 'They'} turned on video. Tap 📹 to show yours.`); }
+}
+
+/** Plays the other person's voice. Called whenever a track arrives and on any tap, so blocked autoplay recovers. */
+function hear() {
+  const c = cur; const ra = c?.ui?.querySelector('#ra'); if (!ra || !c.remote) return;
+  if (ra.srcObject !== c.remote) ra.srcObject = c.remote;
+  if (ra.paused) ra.play?.().catch(() => { if (c.state === 'live' && !c.tapHint) { c.tapHint = true; toast('Tap the screen to hear the call'); } });
 }
 
 function tick() {
@@ -90,11 +101,15 @@ async function connectPeer(offerer) {
   const { iceServers } = await get('/calls/ice').catch(() => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }));
   if (cur !== c) return;
   const pc = c.pc = new RTCPeerConnection({ iceServers });
-  c.local.getTracks().forEach((t) => pc.addTrack(t, c.local));
-  // A video slot is agreed at the start (no camera yet), so turning the camera on later needs no new set-up.
-  if (offerer) c.vt = pc.addTransceiver('video', { direction: 'sendrecv' });
+  // The caller adds the microphone and an empty video slot (so turning the camera on later needs no new set-up).
+  // The person answering puts their microphone into the caller's audio slot once the offer arrives (onSignal),
+  // which every browser pairs correctly, so both people always hear each other.
+  if (offerer) {
+    c.local.getAudioTracks().forEach((t) => pc.addTransceiver(t, { direction: 'sendrecv', streams: [c.local] }));
+    c.vt = pc.addTransceiver('video', { direction: 'sendrecv' });
+  }
   c.remote = new MediaStream();
-  pc.ontrack = (e) => { c.remote.addTrack(e.track); view(); };
+  pc.ontrack = (e) => { if (!c.remote.getTrackById(e.track.id)) c.remote.addTrack(e.track); e.track.onunmute = () => hear(); view(); };
   pc.onicecandidate = (e) => { if (e.candidate) emit('call:signal', { callId: c.id, data: { ice: e.candidate } }); };
   pc.onconnectionstatechange = () => {
     if (cur !== c) return;
@@ -113,7 +128,12 @@ async function onSignal(d) {
     if (d.data.sdp) {
       await c.pc.setRemoteDescription(d.data.sdp);
       if (d.data.sdp.type === 'offer') {
-        c.vt = c.pc.getTransceivers().find((t) => t.receiver.track?.kind === 'video');
+        const tx = c.pc.getTransceivers();
+        const at = tx.find((t) => t.receiver.track?.kind === 'audio');
+        const mic = c.local?.getAudioTracks()[0];
+        if (at && mic) { at.direction = 'sendrecv'; await at.sender.replaceTrack(mic); at.sender.setStreams?.(c.local); }
+        else if (mic) c.pc.addTrack(mic, c.local);
+        c.vt = tx.find((t) => t.receiver.track?.kind === 'video');
         if (c.vt) c.vt.direction = 'sendrecv';
         await c.pc.setLocalDescription(await c.pc.createAnswer()); emit('call:signal', { callId: c.id, data: { sdp: c.pc.localDescription } });
       }

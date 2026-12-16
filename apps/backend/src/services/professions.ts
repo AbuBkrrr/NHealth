@@ -27,5 +27,6 @@ export const PROFESSIONS: Record<string, { label: string; board: string; dr?: bo
 export const ALLIED = Object.keys(PROFESSIONS).filter((k) => k !== 'DOCTOR');
 export const professionOf = (p?: string | null) => (p && PROFESSIONS[p] ? p : 'DOCTOR');
 /** "Dr. Ada Obi" for doctors and dentists, plain name otherwise. */
-export const drName = (name: string, profession?: string | null) => (PROFESSIONS[professionOf(profession)].dr ? 'Dr. ' : '') + name;
+/** "Dr." is added only when the name doesn't already start with it (people often type "Dr Musa" themselves). */
+export const drName = (name: string, profession?: string | null) => (PROFESSIONS[professionOf(profession)].dr && !/^\s*(dr|doctor)\b\.?/i.test(name || '') ? 'Dr. ' : '') + name;
 export const canPrescribe = (profession?: string | null) => !!PROFESSIONS[professionOf(profession)].rx;
