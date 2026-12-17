@@ -206,12 +206,18 @@ const laterMap = () => { try { return JSON.parse(localStorage.getItem(LATER_KEY)
  * paid (in the app, cash, not yet, or it didn't happen). Settles the balance after a deposit and keeps cash honest.
  */
 export async function afterServiceCheck() {
-  if (state.user?.role !== 'PATIENT' || document.querySelector('#modal.active')) return;
-  const list = await getFresh('/patient/after-service').catch(() => []);
+  if (state.user?.role !== 'PATIENT') return hidePaywall();
+  const list = await getFresh('/patient/after-service').catch(() => null);
+  if (!list) return; // offline: keep whatever is shown
+  // A finished service with a balance: the app stays locked until it is paid (or the provider confirms cash).
+  const bill = list.find((x) => x.blocking);
+  if (bill) return showPaywall(bill);
+  hidePaywall();
+  if (document.querySelector('#modal.active')) return;
   const later = laterMap();
-  const it = (list || []).find((x) => !(later[x.id] > Date.now()));
-  if (!it || document.querySelector('#modal.active')) return;
-  const askPay = it.payment !== 'PAID';
+  const it = list.find((x) => x.needsReview && !(later[x.id] > Date.now()));
+  if (!it) return;
+  const askPay = false; // payments are settled on the lock screen; this pop-up only asks for the review
   modal(`<div class="modal-title">🩺 How was your ${esc(it.label)}?</div>
     <p class="muted small">With <b>${esc(it.provider)}</b>. Your answers keep N-Health fair and safe.</p>
     ${it.needsReview ? `<div class="stars center">${[1, 2, 3, 4, 5].map((n) => `<span data-s="${n}">★</span>`).join('')}</div>
@@ -240,4 +246,50 @@ export async function afterServiceCheck() {
     $('#asrs', box)?.addEventListener('click', (e) => busy(e.target, async () => { if (!stars) throw new Error('Tap the stars to rate'); await review(); close(); toast('🙏 Thanks for your review'); }));
     $('#aslater', box).onclick = () => { const m = laterMap(); m[it.id] = Date.now() + 12 * 3600_000; try { localStorage.setItem(LATER_KEY, JSON.stringify(m)); } catch { /* private mode */ } close(); };
   });
+}
+
+// ---------------------------------------------------------------- balance lock screen
+// Emergency help, messages, calls and support always stay reachable.
+const FREE_ROUTES = /^#\/(patient\/emergency|chat\/|support|notifications|call)/;
+let paywallItem = null;
+function hidePaywall() { paywallItem = null; document.getElementById('paywall')?.remove(); }
+function showPaywall(it) {
+  paywallItem = it;
+  let el = document.getElementById('paywall');
+  if (FREE_ROUTES.test(location.hash)) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'paywall'; el.className = 'paywall'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el); }
+  const cash = it.payment === 'CASH_UNCONFIRMED';
+  el.innerHTML = `<div class="paywall-card">
+    <div class="modal-title">${cash ? '⏳ Waiting for cash confirmation' : '💳 Pay the balance for your ' + esc(it.label)}</div>
+    <p class="muted small">${cash
+      ? `You said you paid <b>${money(it.amount)}</b> in cash. <b>${esc(it.provider)}</b> must tap <b>Received</b> to close this bill. We have told them.`
+      : `<b>${esc(it.provider)}</b> marked your ${esc(it.label)} as completed. <b>${money(it.amount)}</b> is left to pay.`}</p>
+    ${cash ? `<button class="btn btn-primary btn-block mt8" data-pw="REMIND">🔔 Remind ${esc(it.provider)}</button>
+      <button class="btn btn-outline btn-block mt8" data-pw="CARD">💳 Pay by card instead</button>`
+    : `<button class="btn btn-primary btn-block mt8" data-pw="CARD">💳 Pay ${money(it.amount)} now</button>
+      <button class="btn btn-outline btn-block mt8" data-pw="CASH">💵 I paid cash to the provider</button>
+      <button class="btn btn-outline btn-block mt8" data-pw="APP">🧾 I already paid in the app</button>`}
+    ${it.providerUserId ? `<button class="btn btn-outline btn-block mt8" data-pw="CHAT">💬 Message ${esc(it.provider)}</button>` : ''}
+    <button class="btn btn-outline btn-block mt8" data-pw="NO_SERVICE">❌ The service didn't happen</button>
+    <div data-pw-note style="display:none" class="mt8"><textarea id="pwnt" rows="2" maxlength="500" placeholder="What happened?" style="width:100%"></textarea><button class="btn btn-primary btn-block mt8" data-pw="SEND">Send to N-Health</button></div>
+    <div class="row mt12" style="justify-content:center;gap:16px"><a href="#/patient/emergency" class="small">🚨 Emergency</a><a href="#/support" class="small">❓ Help</a></div>
+  </div>`;
+  el.onclick = async (e) => {
+    const b = e.target.closest('[data-pw]'); if (!b) return;
+    const k = b.dataset.pw;
+    if (k === 'CHAT') return go('/chat/' + it.providerUserId);
+    if (k === 'NO_SERVICE') { el.querySelector('[data-pw-note]').style.display = 'block'; return; }
+    if (k === 'CARD') { await payModal({ payableType: it.type, payableId: it.id, amount: it.amount, title: 'Pay the balance' }); return afterServiceCheck(); }
+    busy(b, async () => {
+      const r = await post('/patient/after-service', { type: it.type, id: it.id, paid: k === 'SEND' ? 'NO_SERVICE' : k, note: el.querySelector('#pwnt')?.value || '' });
+      toast(r.status === 'WAITING' ? (k === 'REMIND' ? (r.reminded ? '🔔 Reminder sent' : 'Reminder already sent - try again in a few minutes') : `💵 We asked ${it.provider} to confirm`)
+        : r.status === 'CHECKING' ? '🔎 No payment found yet - N-Health has been asked to check it' : r.status === 'DISPUTE' ? '🙏 Sent - an N-Health officer will look into it' : '✅ Paid - thank you');
+      await afterServiceCheck();
+    });
+  };
+}
+if (typeof window !== 'undefined') {
+  // Follow the patient around the app and react at once when the provider completes a job or confirms cash.
+  window.addEventListener('hashchange', () => { if (paywallItem) showPaywall(paywallItem); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.user?.role === 'PATIENT') afterServiceCheck().catch(() => null); });
 }

@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.17.4",
+    "date": "2026-12-17",
+    "title": "Pay the balance after your visit; tidier patient profile",
+    "items": [
+      "💳 When a provider completes your consultation, visit, test or delivery, the app asks you to pay the balance. It stays on screen until the bill is paid, or until the provider confirms they received your cash. Emergency, messages and help are always available.",
+      "💵 Paid cash? The provider is asked to tap Received, and you can remind them from the app.",
+      "👥 Providers: the patient profile is cleaner, with private details shown once and a single Request health records button."
+    ]
+  },
+  {
     "version": "2026.12.17.3",
     "date": "2026-12-17",
     "title": "Pharmacists can join as providers",

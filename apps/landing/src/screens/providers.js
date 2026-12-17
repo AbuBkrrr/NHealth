@@ -110,15 +110,21 @@ export async function doctorPatients(el) {
   draw();
 }
 
+/** Values the server hides until the patient shares their records. */
+const hidden = (v) => typeof v === 'string' && v.startsWith('Ask the patient');
 export async function doctorPatientDetail(el, { id }) {
   const d = await get('/doctor/patients/' + id);
   const p = d.patient;
   el.innerHTML = appBar({ title: esc(p.user.name), back: '/doctor/patients', roleCls: 'doctor-title' }) +
-    card(`<div class="row">${avatar('PATIENT', p.user.avatarUrl)}<div class="grow"><b>${esc(p.user.name)}</b><div class="muted">${p.dateOfBirth ? Math.floor((Date.now() - new Date(p.dateOfBirth)) / 3.156e10) + ' yrs • ' : ''}${esc(p.gender || '')}</div></div><button class="btn btn-outline btn-sm" data-go="/chat/${p.user.id}">💬</button></div>
-      <div class="kv"><span class="k">Blood / Genotype</span><span class="v">${esc(p.bloodType || '—')} / ${esc(p.genotype || '—')}</span></div>
-      <div class="kv"><span class="k">Allergies</span><span class="v" style="color:${p.allergies ? 'var(--error)' : 'inherit'}">${esc(p.allergies || 'None recorded')}</span></div>
-      <div class="kv"><span class="k">Conditions</span><span class="v">${esc(p.chronicConditions || '—')}</span></div><div class="kv"><span class="k">Medications</span><span class="v">${esc(p.currentMedications || '—')}</span></div>
-      <div class="kv"><span class="k">Height / Weight</span><span class="v">${p.height || '—'} cm / ${p.weight || '—'} kg</span></div><div class="kv"><span class="k">Emergency contact</span><span class="v">${esc([p.emergencyContact, p.emergencyPhone].filter(Boolean).join(' • ') || '—')}</span></div>
+    card(`<div class="pt-head">${avatar('PATIENT', p.user.avatarUrl)}<div class="grow"><div class="pt-name">${esc(p.user.name)}</div><div class="muted small">${[p.dateOfBirth ? Math.floor((Date.now() - new Date(p.dateOfBirth)) / 3.156e10) + ' yrs' : '', esc(p.gender || '')].filter(Boolean).join(' • ') || 'Patient'}</div></div><button class="btn btn-outline btn-sm" data-go="/chat/${p.user.id}" aria-label="Message">💬</button></div>
+      <div class="pt-grid">${[
+        ['🩸 Blood group', p.bloodType], ['🧬 Genotype', p.genotype],
+        ['⚠️ Allergies', p.allergies || (hidden(p.allergies) ? p.allergies : 'None recorded'), p.allergies && !hidden(p.allergies)],
+        ['📏 Height / weight', p.height || p.weight ? `${p.height ? p.height + ' cm' : '—'} / ${p.weight ? p.weight + ' kg' : '—'}` : null],
+        ['🩺 Conditions', p.chronicConditions], ['💊 Medications', p.currentMedications],
+        ['📞 Emergency contact', hidden(p.emergencyContact) || hidden(p.emergencyPhone) ? p.emergencyContact : [p.emergencyContact, p.emergencyPhone].filter(Boolean).join(' • ')],
+      ].map(([k, v, warn]) => `<div class="pt-fact${String(k).includes('contact') ? ' wide' : ''}"><span class="k">${k}</span><span class="v${warn ? ' warn' : ''}">${hidden(v) ? '🔒 Private' : esc(v || '—')}</span></div>`).join('')}</div>
+      ${[p.bloodType, p.genotype, p.allergies, p.emergencyContact, p.emergencyPhone, p.chronicConditions, p.currentMedications].some(hidden) ? `<div class="banner info mt8">🔒 Some details are private until the patient shares them. ${recBtn({ userId: p.user.id, user: p.user })}</div>` : ''}
       <div class="row mt12">${['DOCTOR', 'DENTIST', 'OPTOMETRIST'].includes(state.user?.doctorProfile?.profession || 'DOCTOR') ? '<button class="btn btn-doctor btn-sm grow" id="rx">💊 Prescribe</button>' : ''}<button class="btn btn-lab btn-sm grow" id="lab">🔬 Order test</button></div>
       <p class="muted small mt8">🔒 This access is logged and visible to the patient.</p>`) +
     card(cardHead('📅 Visits') + (d.appointments.length ? d.appointments.map((a) => item({ icon: '📅', title: dt(a.scheduledAt), sub: esc(a.notes || a.reason || ''), trailing: badge(a.status) })).join('') : empty('📅', 'No visits'))) +
