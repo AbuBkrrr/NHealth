@@ -1,10 +1,11 @@
 [
   {
-    "version": "2026.12.17",
+    "version": "2026.12.17.1",
     "date": "2026-12-17",
-    "title": "Clearer document status for providers",
+    "title": "Booking deposits by card fixed; clearer document status",
     "announce": false,
     "items": [
+      "💳 Fixed card payment for booking deposits: Paystack no longer refuses small deposits with \"Invalid sharing configuration\".",
       "📎 Uploaded verification documents now show as uploaded and awaiting review, with a tick only once an N-Health officer approves them."
     ]
   },

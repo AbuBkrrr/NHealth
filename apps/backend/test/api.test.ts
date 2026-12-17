@@ -1508,7 +1508,9 @@ describe('Paystack split shapes', () => {
   it('sends a full-amount payment (e.g. a donation to the NGO) to one subaccount that bears the fee, never a zero-share main account', async () => {
     const { paystackSplit } = await import('../src/services/gateways');
     expect(paystackSplit([{ subaccount: 'ACCT_ngo', amount: 100 }], 10000)).toEqual({ subaccount: 'ACCT_ngo', transaction_charge: 0, bearer: 'subaccount' });
-    expect(paystackSplit([{ subaccount: 'ACCT_doc', amount: 90 }], 10000)).toEqual({ split: { type: 'flat', bearer_type: 'account', subaccounts: [{ subaccount: 'ACCT_doc', share: 9000 }] } });
+    expect(paystackSplit([{ subaccount: 'ACCT_doc', amount: 90 }], 10000)).toEqual({ subaccount: 'ACCT_doc', transaction_charge: 1000, bearer: 'account' });
+    // ₦105 deposit, N-Health keeps ₦1: too little to cover the fee, so the provider bears it
+    expect(paystackSplit([{ subaccount: 'ACCT_doc', amount: 104 }], 10500)).toEqual({ subaccount: 'ACCT_doc', transaction_charge: 100, bearer: 'subaccount' });
     expect(paystackSplit([{ subaccount: 'A', amount: 60 }, { subaccount: 'B', amount: 40 }], 10000).split.bearer_type).toBe('all-proportional');
     expect(paystackSplit([], 10000)).toEqual({});
   });

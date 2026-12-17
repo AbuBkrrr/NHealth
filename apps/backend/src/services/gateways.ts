@@ -29,11 +29,20 @@ export interface SplitShares { paystack?: { subaccount: string; amount: number }
  * - Several receivers and nothing left for N-Health: fees are shared in proportion.
  * - Otherwise N-Health keeps the remainder (commission + booking fee) and bears the fees.
  */
+/** Paystack's local card fee in kobo: 1.5% + ₦100 from ₦2,500, capped at ₦2,000. */
+export const paystackFee = (kobo: number) => Math.min(200000, Math.ceil(kobo * 0.015) + (kobo >= 250000 ? 10000 : 0));
+
 export function paystackSplit(shares: { subaccount: string; amount: number }[], kobo: number): Record<string, any> {
   const subs = shares.map((x) => ({ subaccount: x.subaccount, share: Math.round(x.amount * 100) })).filter((x) => x.share > 0);
   if (!subs.length) return {};
   const total = subs.reduce((t, x) => t + x.share, 0);
-  if (subs.length === 1 && subs[0].share >= kobo) return { subaccount: subs[0].subaccount, transaction_charge: 0, bearer: 'subaccount' };
+  if (subs.length === 1) {
+    // One receiver (the usual case): Paystack's subaccount + flat transaction_charge form. The dynamic "split"
+    // object is refused for small amounts ("Invalid sharing configuration, the total must be >= 100").
+    const charge = Math.max(0, kobo - subs[0].share);
+    // N-Health bears Paystack's fee only when its own charge covers it; otherwise the receiver does.
+    return { subaccount: subs[0].subaccount, transaction_charge: charge, bearer: charge >= paystackFee(kobo) ? 'account' : 'subaccount' };
+  }
   return { split: { type: 'flat', bearer_type: total >= kobo ? 'all-proportional' : 'account', subaccounts: subs } };
 }
 
