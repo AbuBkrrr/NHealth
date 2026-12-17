@@ -197,3 +197,47 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.invite === 'share' && navigator.share) { navigator.share({ title: 'N-Health', text }).catch(() => null); return; }
   try { await navigator.clipboard.writeText(text); toast('📋 Invite copied - paste it in any chat'); } catch { toast(text); }
 });
+
+// ---------------------------------------------------------------- after-service check-in
+const LATER_KEY = 'nh_after_later';
+const laterMap = () => { try { return JSON.parse(localStorage.getItem(LATER_KEY) || '{}'); } catch { return {}; } };
+/**
+ * Pops up once a consultation, nurse visit, lab test or delivery is finished: rate it and say how the bill was
+ * paid (in the app, cash, not yet, or it didn't happen). Settles the balance after a deposit and keeps cash honest.
+ */
+export async function afterServiceCheck() {
+  if (state.user?.role !== 'PATIENT' || document.querySelector('#modal.active')) return;
+  const list = await getFresh('/patient/after-service').catch(() => []);
+  const later = laterMap();
+  const it = (list || []).find((x) => !(later[x.id] > Date.now()));
+  if (!it || document.querySelector('#modal.active')) return;
+  const askPay = it.payment !== 'PAID';
+  modal(`<div class="modal-title">🩺 How was your ${esc(it.label)}?</div>
+    <p class="muted small">With <b>${esc(it.provider)}</b>. Your answers keep N-Health fair and safe.</p>
+    ${it.needsReview ? `<div class="stars center">${[1, 2, 3, 4, 5].map((n) => `<span data-s="${n}">★</span>`).join('')}</div>
+    <textarea id="asrv" rows="2" maxlength="500" placeholder="Review (optional)" style="width:100%" class="mt8"></textarea>` : ''}
+    ${askPay ? `<div class="small mt8" style="font-weight:600">${money(it.amount)} ${it.payment === 'CASH_UNCONFIRMED' ? 'to pay in cash' : 'still to pay'} - how was it paid?</div>
+    <button class="btn btn-outline btn-block mt8" data-as="APP">💳 I paid in the app</button>
+    <button class="btn btn-outline btn-block mt8" data-as="CASH">💵 I paid cash to the provider</button>
+    <button class="btn btn-primary btn-block mt8" data-as="NOT_YET">⏳ Not paid yet - pay now</button>
+    <button class="btn btn-outline btn-block mt8" data-as="NO_SERVICE">❌ The service didn't happen</button>
+    <div id="asnote" style="display:none" class="mt8"><textarea id="asnt" rows="2" maxlength="500" placeholder="What happened? (optional)" style="width:100%"></textarea><button class="btn btn-primary btn-block mt8" id="assend">Send</button></div>`
+    : '<button class="btn btn-primary btn-block mt8" id="asrs">Submit review</button>'}
+    <button class="btn btn-outline btn-block mt8" id="aslater">Later</button>`, (box, close) => {
+    let stars = 0;
+    $$('[data-s]', box).forEach((s) => (s.onclick = () => { stars = +s.dataset.s; $$('[data-s]', box).forEach((x) => x.classList.toggle('on', +x.dataset.s <= stars)); }));
+    const review = async () => { if (stars && it.needsReview) await post('/reviews', { contextType: it.type, contextId: it.id, rating: stars, comment: $('#asrv', box)?.value || undefined }).catch(() => null); };
+    const answer = (paid, btn) => busy(btn, async () => {
+      if (it.needsReview && !stars && paid !== 'NO_SERVICE') throw new Error('Tap the stars to rate first');
+      const r = await post('/patient/after-service', { type: it.type, id: it.id, paid, note: $('#asnt', box)?.value || '' });
+      await review();
+      close();
+      if (r.status === 'PAY') { await payModal({ payableType: it.type, payableId: it.id, amount: r.amount, title: 'Pay the balance' }); return; }
+      toast(r.status === 'PAID' ? '🙏 Thank you - recorded as paid' : r.status === 'CHECKING' ? '🔎 Thanks - N-Health is checking your payment' : '🙏 Thanks - an N-Health officer will look into it');
+    });
+    $$('[data-as]', box).forEach((b) => (b.onclick = () => (b.dataset.as === 'NO_SERVICE' ? ($('#asnote', box).style.display = 'block') : answer(b.dataset.as, b))));
+    $('#assend', box)?.addEventListener('click', (e) => answer('NO_SERVICE', e.target));
+    $('#asrs', box)?.addEventListener('click', (e) => busy(e.target, async () => { if (!stars) throw new Error('Tap the stars to rate'); await review(); close(); toast('🙏 Thanks for your review'); }));
+    $('#aslater', box).onclick = () => { const m = laterMap(); m[it.id] = Date.now() + 12 * 3600_000; try { localStorage.setItem(LATER_KEY, JSON.stringify(m)); } catch { /* private mode */ } close(); };
+  });
+}

@@ -11,6 +11,9 @@ router.get('/profile', asyncHandler(patient.getProfile));
 router.patch('/profile', asyncHandler(patient.updateProfile));
 
 router.get('/appointments', asyncHandler(patient.listAppointments));
+// After-service check-in: review + "how did you pay?" for finished services.
+router.get('/after-service', asyncHandler(async (req, res) => { const { pendingAfterService } = await import('../services/afterService'); res.json(await pendingAfterService(req.user!.userId)); }));
+router.post('/after-service', asyncHandler(async (req, res) => { const { answerAfterService } = await import('../services/afterService'); res.json(await answerAfterService(req.user!.userId, req.body)); }));
 router.post('/appointments', asyncHandler(patient.createAppointment));
 router.post('/appointments/:id/reschedule', asyncHandler(patient.rescheduleAppointment));
 router.post('/appointments/:id/cancel', asyncHandler(patient.cancelAppointment));
