@@ -40,9 +40,10 @@ export function authScreen(el, _params = {}, query = {}) {
     }
     const provider = s.side === 'PROVIDER';
     // allied health specialists (dentists, optometrists, physios…) sign up on the doctor profile with their own profession
-    const allied = provider && s.role === 'SPECIALIST';
+    // a pharmacist (a person, not a pharmacy business) signs up the same way, with the profession fixed
+    const allied = provider && (s.role === 'SPECIALIST' || s.role === 'PHARMACIST');
     const role = provider ? (allied ? 'DOCTOR' : s.role) : 'PATIENT';
-    const prof = PROFESSIONS.find((x) => x[0] === s.profession) || PROFESSIONS[0];
+    const prof = PROFESSIONS.find((x) => x[0] === (s.role === 'PHARMACIST' ? 'PHARMACIST' : s.profession)) || PROFESSIONS[0];
     const isInst = role === 'INSTITUTION';
     const login = s.mode === 'login';
     const country = guessCountry();
@@ -77,7 +78,7 @@ export function authScreen(el, _params = {}, query = {}) {
           ${field({ name: 'email', label: 'Email', type: 'email', required: true, autocomplete: 'email' })}
           ${field({ name: 'phone', label: 'Phone', type: 'tel', autocomplete: 'tel', required: provider, placeholder: '+234 801 234 5678' })}
           ${provider ? `
-            ${allied ? `<div class="form-group"><label>Profession</label><select id="prof">${PROFESSIONS.map(([k, l, b]) => `<option value="${k}" ${k === prof[0] ? 'selected' : ''}>${l} (${b})</option>`).join('')}</select></div>` : ''}
+            ${allied && s.role !== 'PHARMACIST' ? `<div class="form-group"><label>Profession</label><select id="prof">${PROFESSIONS.filter((x) => x[0] !== 'PHARMACIST').map(([k, l, b]) => `<option value="${k}" ${k === prof[0] ? 'selected' : ''}>${l} (${b})</option>`).join('')}</select></div>` : ''}
             ${field({ name: 'specialty', label: role === 'AMBULANCE' ? 'Service level' : role === 'PHARMACY' || role === 'LAB' ? 'Category' : 'Specialty', type: 'select', options: allied ? prof[3] : SPECIALTIES[role], required: true })}
             ${role === 'NURSE' ? `<label class="check mt8"><input type="checkbox" id="grad" ${s.graduate ? 'checked' : ''}> <span>Fresh graduate? <b>I&#39;m awaiting my NMCN licence</b>. I will offer non-clinical health support only (caregiving, vitals checks, health education, first aid training).</span></label>
             ${s.graduate ? field({ name: 'school', label: 'School of nursing / university', required: true }) + field({ name: 'graduationYear', label: 'Year of graduation', type: 'number', required: true, min: 2000, max: 2100 }) + '<p class="small muted">You will upload your CV and nursing certificate (or statement of result) for verification. Until your licence is verified you cannot offer injections, wound dressing, IV or medication.</p>' : ''}` : ''}

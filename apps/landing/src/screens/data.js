@@ -7,7 +7,7 @@ export const SPECIALTIES = {
   AMBULANCE: ['Basic Life Support (BLS)', 'Advanced Life Support (ALS)', 'Patient Transport', 'Neonatal Transport', 'Air Ambulance'],
 };
 export const PROVIDER_ROLES = [
-  ['DOCTOR', '👨‍⚕️', 'Doctor'], ['SPECIALIST', '🦷', 'Allied health specialist (dentist, optometrist, physio…)'], ['PHARMACY', '💊', 'Pharmacy'], ['LAB', '🔬', 'Diagnostic Center'], ['AMBULANCE', '🚑', 'Ambulance'], ['NURSE', '👩‍⚕️', 'Nurse'], ['INSTITUTION', '🏥', 'Institution'],
+  ['DOCTOR', '👨‍⚕️', 'Doctor'], ['SPECIALIST', '🦷', 'Allied health specialist (dentist, optometrist, physio…)'], ['PHARMACY', '💊', 'Pharmacy'], ['PHARMACIST', '🧑‍⚕️', 'Pharmacist'], ['LAB', '🔬', 'Diagnostic Center'], ['AMBULANCE', '🚑', 'Ambulance'], ['NURSE', '👩‍⚕️', 'Nurse'], ['INSTITUTION', '🏥', 'Institution'],
 ];
 // Professions on the doctor profile; the server's /config list wins when loaded. Only doctors and dentists are "Dr.".
 export const PROFESSIONS = [
@@ -19,6 +19,7 @@ export const PROFESSIONS = [
   ['SPEECH_THERAPIST', 'Speech therapist', 'MRTB', ['Speech & language delay', 'Stammering', 'Swallowing difficulty', 'Voice disorders']],
   ['AUDIOLOGIST', 'Audiologist', 'MRTB', ['Hearing test', 'Hearing aids', 'Tinnitus', 'Paediatric audiology']],
   ['DIETITIAN', 'Dietitian', 'DRBN', ['Clinical nutrition', 'Diabetes & weight management', 'Paediatric nutrition', 'Sports nutrition']],
+  ['PHARMACIST', 'Pharmacist', 'PCN', ['Medication review & counselling', 'Chronic disease care (diabetes, hypertension)', 'Clinical pharmacy', 'Vaccination & immunisation', 'Family planning advice', 'Home medication management']],
   ['CLINICAL_PSYCHOLOGIST', 'Clinical psychologist', 'NPA', ['Counselling & therapy', 'Anxiety & depression', 'Child psychology', 'Addiction']],
 ];
 // "Dr." is added only when the name doesn't already start with it (people often type "Dr Musa" themselves).
