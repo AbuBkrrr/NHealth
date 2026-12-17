@@ -129,7 +129,7 @@ export function VerificationsPage() {
                 <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {['Government-issued ID', 'Proof of address', 'Health / practising licence'].map((label) => {
                     const missing = (u.missingDocuments || []).includes(label);
-                    return <span key={label} className={`badge ${missing ? 'badge-inactive' : 'badge-active'}`}>{missing ? '✗' : '✓'} {label}</span>;
+                    return <span key={label} className={`badge ${missing ? 'badge-inactive' : 'badge-active'}`}>{missing ? '✗' : '📎'} {label}{missing ? ' missing' : ' uploaded'}</span>;
                   })}
                 </div>
                 {u.missingDocuments?.length > 0 && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--error)' }}>Approve unlocks when all three documents are uploaded.</div>}

@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.17",
+    "date": "2026-12-17",
+    "title": "Clearer document status for providers",
+    "announce": false,
+    "items": [
+      "📎 Uploaded verification documents now show as uploaded and awaiting review, with a tick only once an N-Health officer approves them."
+    ]
+  },
+  {
     "version": "2026.12.16",
     "date": "2026-12-16",
     "title": "Clearer calls, phone verification by SMS",
