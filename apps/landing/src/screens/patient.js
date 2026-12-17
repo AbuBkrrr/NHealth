@@ -5,7 +5,7 @@ import { on } from '../lib/realtime.js';
 import { go } from '../lib/router.js';
 import { createMap } from '../lib/map.js';
 import { t } from '../lib/i18n.js';
-import { loadBalance, payModal, reviewModal, emergencyNumbers, inviteCard, loadInviteStats } from './common.js';
+import { loadBalance, payModal, reviewModal, emergencyNumbers, inviteCard, loadInviteStats, afterServiceCheck } from './common.js';
 import { BLOOD, ORGANS, GENOTYPES, NG_STATES, SPECIALTIES, drName } from './data.js';
 
 const upcoming = (a) => ['PENDING', 'CONFIRMED', 'IN_PROGRESS'].includes(a.status) && new Date(a.scheduledAt).getTime() > Date.now() - 2 * 3600e3;
@@ -84,6 +84,7 @@ function gpsAsk(box, p, kms, reload) {
 // ================= HOME =================
 export async function homeScreen(el) {
   const u = state.user;
+  setTimeout(() => afterServiceCheck().catch(() => null), 1500); // finished service: review + how was it paid
   el.innerHTML = appBar({ title: brandTitle() }) + `
     <div class="welcome-text">${t('Hello')}, 👋 ${esc(u.name.split(' ')[0])}</div>
     <div class="welcome-sub">Your complete health companion</div>
@@ -598,6 +599,9 @@ async function erTrip(body, t, nums, redraw, setMap) {
 }
 
 // ================= APPOINTMENTS =================
+const apptTotal = (a) => Number(a.fee) + Number(a.serviceFee) || Number(a.doctor.consultationFee);
+/** What is left to pay: the bill minus a paid booking deposit and any coins applied. */
+const apptBalance = (a) => Math.max(0, Math.round((apptTotal(a) - (a.depositStatus === 'PAID' ? Number(a.depositAmount) : 0) - (a.coinsValue || 0)) * 100) / 100);
 export async function appointmentsScreen(el, _p, q) {
   let tab = q.tab || 'upcoming';
   el.innerHTML = appBar({ title: '📅 Appointments', back: '/patient/home', actions: '<button class="action" id="new">+ New</button>' }) + tabs([['upcoming', 'Upcoming'], ['book', 'Book'], ['history', 'History']], tab) + '<div id="tb"></div>';
@@ -612,10 +616,11 @@ export async function appointmentsScreen(el, _p, q) {
     const shown = tab === 'upcoming' ? list.filter(upcoming).sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt)) : list.filter((a) => !upcoming(a));
     tb.innerHTML = shown.length ? shown.map((a) => card(`${item({ avatarHtml: avatar('DOCTOR', a.doctor.user.avatarUrl), title: esc(drName(a.doctor.user.name, a.doctor.profession)), sub: esc(a.doctor.specialty) + ' • ' + relDay(a.scheduledAt), trailing: badge(a.status) })}
       ${a.reason ? `<div class="muted small">Reason: ${esc(a.reason)}</div>` : ''}${a.notes ? `<div class="banner info">📝 ${esc(a.notes)}</div>` : ''}${a.cancelReason ? `<div class="muted small">Cancelled: ${esc(a.cancelReason)}</div>` : ''}
-      <div class="kv"><span class="k">Fee</span><span class="v">${money(Number(a.fee) + Number(a.serviceFee) || a.doctor.consultationFee)} • ${badge(a.paymentStatus === 'UNPAID' ? 'UNPAID' : 'PAID', a.paymentStatus.replace('_', ' ').toLowerCase())}</span></div>
+      <div class="kv"><span class="k">Fee</span><span class="v">${money(apptTotal(a))} • ${a.paymentStatus === 'UNPAID' && a.depositStatus === 'PAID' ? badge('UNPAID', 'balance due') : badge(a.paymentStatus === 'UNPAID' ? 'UNPAID' : 'PAID', a.paymentStatus.replace('_', ' ').toLowerCase())}</span></div>
+      ${a.depositStatus === 'PAID' ? `<div class="kv"><span class="k">✅ Deposit paid</span><span class="v">${money(a.depositAmount)}${a.paymentStatus === 'UNPAID' ? ` • balance <b>${money(apptBalance(a))}</b>` : ''}</span></div>` : ''}
       ${a.coinsApplied ? `<div class="kv"><span class="k">🪙 ${a.coinsApplied} coins used</span><span class="v">−${money(a.coinsValue)} • ${a.paymentStatus === 'CASH_DUE' ? 'pay' : 'left'} <b>${money((Number(a.fee) + Number(a.serviceFee)) - a.coinsValue)}</b>${a.paymentStatus === 'CASH_DUE' ? ' in cash' : ''}</span></div>` : ''}
       <div class="row wrap mt8">
-        ${tab === 'upcoming' && a.paymentStatus === 'UNPAID' && a.status !== 'CANCELLED' ? `<button class="btn btn-primary btn-sm" data-pay="${a.id}" data-amt="${Number(a.fee) + Number(a.serviceFee) || a.doctor.consultationFee}">💳 Pay</button>` : ''}
+        ${a.paymentStatus === 'UNPAID' && a.status !== 'CANCELLED' && apptBalance(a) > 0 ? `<button class="btn btn-primary btn-sm" data-pay="${a.id}" data-amt="${apptBalance(a)}">💳 Pay${a.depositStatus === 'PAID' ? ' balance ' + money(apptBalance(a)) : ''}</button>` : ''}
         <button class="btn btn-outline btn-sm" data-go="/chat/${a.doctor.userId}">💬 Message</button>
         ${tab === 'upcoming' ? `<button class="btn btn-outline btn-sm" data-resch="${a.id}" data-doc="${a.doctor.userId}">🔁 Reschedule</button><button class="btn btn-danger btn-sm" data-cancel="${a.id}">✕ Cancel</button>` : ''}
         ${a.status === 'COMPLETED' ? `<button class="btn btn-outline btn-sm" data-rev="${a.id}" data-name="${esc(drName(a.doctor.user.name, a.doctor.profession))}">⭐ Review</button><button class="btn btn-outline btn-sm" data-go="/provider/${a.doctor.userId}">Book again</button>` : ''}

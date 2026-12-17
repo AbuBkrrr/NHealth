@@ -1,5 +1,26 @@
 [
   {
+    "version": "2026.12.17.2",
+    "date": "2026-12-17",
+    "title": "Deposits, balances and after-visit check-in",
+    "items": [
+      "✅ Bookings now show the deposit you paid and the balance left, with a Pay balance button (also after the visit).",
+      "🩺 After a consultation, nurse visit, test or delivery, you are asked to rate it and say how you paid: in the app, cash, not yet (pay now), or it didn't happen.",
+      "💳 Card payments the app missed (closed browser, lost connection) are now confirmed automatically with Paystack within minutes.",
+      "🕒 Appointment notifications show a readable date and time instead of a code-like timestamp."
+    ]
+  },
+  {
+    "version": "2026.12.17.1",
+    "date": "2026-12-17",
+    "title": "Booking deposits by card fixed; clearer document status",
+    "announce": false,
+    "items": [
+      "💳 Fixed card payment for booking deposits: Paystack no longer refuses small deposits with \"Invalid sharing configuration\".",
+      "📎 Uploaded verification documents now show as uploaded and awaiting review, with a tick only once an N-Health officer approves them."
+    ]
+  },
+  {
     "version": "2026.12.16",
     "date": "2026-12-16",
     "title": "Clearer calls, phone verification by SMS",

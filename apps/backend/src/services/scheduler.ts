@@ -40,8 +40,8 @@ export async function runOnce(now = new Date()) {
   });
   for (const a of soon) {
     const when = a.scheduledAt.toISOString();
-    await notify(a.patient.userId, 'appointment', 'Appointment reminder', `You have an appointment with ${drName(a.doctor.user.name, a.doctor.profession)} at ${when}.`, { email: true, whatsapp: true, data: { appointmentId: a.id, at: when } });
-    await notify(a.doctor.user.id, 'appointment', 'Upcoming appointment', `Appointment scheduled at ${when}.`, { data: { appointmentId: a.id } });
+    await notify(a.patient.userId, 'appointment', 'Appointment reminder', `You have an appointment with ${drName(a.doctor.user.name, a.doctor.profession)} on ${atLagos(a.scheduledAt)}.`, { email: true, whatsapp: true, data: { appointmentId: a.id, at: when } });
+    await notify(a.doctor.user.id, 'appointment', 'Upcoming appointment', `Appointment scheduled on ${atLagos(a.scheduledAt)}.`, { data: { appointmentId: a.id } });
     await prisma.appointment.update({ where: { id: a.id }, data: { reminderSentAt: now } });
   }
 
@@ -68,6 +68,8 @@ export async function runOnce(now = new Date()) {
     }
   }
 
+  // Card payments the app never confirmed (browser closed, webhook missed): ask the gateway again.
+  if (now.getUTCMinutes() % 5 === 2) await import('./afterService').then((m) => m.reconcilePendingCardPayments(now)).catch((e) => console.error('[scheduler] reconcile', e));
   // Expire stale pending payments
   await prisma.payment.updateMany({ where: { status: 'PENDING', expiresAt: { lt: now } }, data: { status: 'EXPIRED' } });
 

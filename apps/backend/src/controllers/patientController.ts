@@ -1,3 +1,4 @@
+import { atLagos } from '../utils/time';
 import { Request, Response } from 'express';
 import { drName } from '../services/professions';
 import { assertTakingRequests } from '../services/earnings';
@@ -95,7 +96,7 @@ export async function createAppointment(req: Request, res: Response) {
     },
   });
   const me = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { name: true } });
-  await notify(doctor.user.id, 'appointment', 'New appointment request 📅', `${me?.name || 'A patient'} requested ${at.toISOString()}${data.reason ? ' - ' + data.reason : ''}.`, { email: true, data: { appointmentId: appointment.id } });
+  await notify(doctor.user.id, 'appointment', 'New appointment request 📅', `${me?.name || 'A patient'} requested ${atLagos(at)}${data.reason ? ' - ' + data.reason : ''}.`, { email: true, data: { appointmentId: appointment.id } });
   req.app.get('io')?.to(`user:${doctor.user.id}`).emit('appointment:new', appointment);
   await attachCharges(req.user!.userId, 'APPOINTMENT', appointment.id);
   const deposit = await openDeposit('APPOINTMENT', appointment.id, req.user!.userId);
@@ -112,7 +113,7 @@ export async function rescheduleAppointment(req: Request, res: Response) {
   if (isNaN(at.getTime())) throw ApiError.badRequest('Invalid date');
   if (!(await isBookable(appt.doctor.userId, at))) throw ApiError.conflict('That time slot is not available');
   const updated = await prisma.appointment.update({ where: { id: appt.id }, data: { scheduledAt: at, status: 'PENDING', reminderSentAt: null, rescheduledFromId: appt.id } });
-  await notify(appt.doctor.userId, 'appointment', 'Appointment rescheduled', `A patient moved their appointment to ${at.toISOString()}.`, { data: { appointmentId: appt.id } });
+  await notify(appt.doctor.userId, 'appointment', 'Appointment rescheduled', `A patient moved their appointment to ${atLagos(at)}.`, { data: { appointmentId: appt.id } });
   res.json(updated);
 }
 
@@ -522,5 +523,11 @@ export async function addInsurance(req: Request, res: Response) {
 async function withCoinParts<T extends { id: string }>(payableType: string, list: T[]) {
   const parts = await prisma.coinRedemption.findMany({ where: { payableType, payableId: { in: list.map((x) => x.id) }, status: 'ACTIVE' }, select: { payableId: true, coins: true, amount: true } });
   const by = new Map(parts.map((x) => [x.payableId, x]));
-  return list.map((x) => { const c = by.get(x.id); return c ? { ...x, coinsApplied: c.coins, coinsValue: Number(c.amount) } : x; });
+  // Booking deposit: shown on the card ("deposit ₦X paid • balance ₦Y") so a paid deposit never looks like nothing was paid.
+  const deps = await prisma.bookingDeposit.findMany({ where: { payableType, payableId: { in: list.map((x) => x.id) } }, select: { payableId: true, amount: true, status: true } });
+  const dep = new Map(deps.map((d) => [d.payableId, d]));
+  return list.map((x) => {
+    const c = by.get(x.id), d = dep.get(x.id);
+    return { ...x, ...(c ? { coinsApplied: c.coins, coinsValue: Number(c.amount) } : {}), ...(d ? { depositAmount: Number(d.amount), depositStatus: d.status } : {}) };
+  });
 }
