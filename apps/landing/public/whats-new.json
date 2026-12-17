@@ -1,5 +1,13 @@
 [
   {
+    "version": "2026.12.17.3",
+    "date": "2026-12-17",
+    "title": "Pharmacists can join as providers",
+    "items": [
+      "🧑‍⚕️ Pharmacists can now sign up as individual providers (separate from a pharmacy business) for medication reviews, counselling and chronic-care support, licensed by PCN."
+    ]
+  },
+  {
     "version": "2026.12.17.2",
     "date": "2026-12-17",
     "title": "Deposits, balances and after-visit check-in",

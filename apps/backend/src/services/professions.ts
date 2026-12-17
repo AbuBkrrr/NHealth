@@ -21,6 +21,8 @@ export const PROFESSIONS: Record<string, { label: string; board: string; dr?: bo
     specialties: ['Hearing test', 'Hearing aids', 'Tinnitus', 'Paediatric audiology'] },
   DIETITIAN: { label: 'Dietitian', board: 'DRBN (Dietitians Registration Board of Nigeria)',
     specialties: ['Clinical nutrition', 'Diabetes & weight management', 'Paediatric nutrition', 'Sports nutrition'] },
+  PHARMACIST: { label: 'Pharmacist', board: 'PCN (Pharmacy Council of Nigeria)',
+    specialties: ['Medication review & counselling', 'Chronic disease care (diabetes, hypertension)', 'Clinical pharmacy', 'Vaccination & immunisation', 'Family planning advice', 'Home medication management'] },
   CLINICAL_PSYCHOLOGIST: { label: 'Clinical psychologist', board: 'NPA (Nigerian Psychological Association)',
     specialties: ['Counselling & therapy', 'Anxiety & depression', 'Child psychology', 'Addiction'] },
 };
