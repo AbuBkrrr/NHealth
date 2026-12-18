@@ -101,6 +101,10 @@ export async function refreshMe() {
 let lastMe = 0;
 document.addEventListener('visibilitychange', () => { if (!document.hidden && auth.token && Date.now() - lastMe > 60_000) { lastMe = Date.now(); refreshMe().catch(() => null); } });
 on('notification', (e) => { const n = e?.detail || e; if (n?.type === 'kyc') refreshMe().catch(() => null); });
+// Finished service with a balance: lock until paid; unlock as soon as the provider confirms cash.
+const balanceCheck = () => { if (state.user?.role === 'PATIENT') import('./screens/common.js').then((m) => m.afterServiceCheck()).catch(() => null); };
+on('notification', (e) => { const n = e?.detail || e; if (['appointment', 'payment', 'order', 'nurse', 'lab'].includes(n?.type)) balanceCheck(); });
+on('payment:confirmed', balanceCheck);
 
 // ---------- Connectivity (mockup offline banner) ----------
 function netBanner() {
@@ -220,7 +224,7 @@ const DEFAULT_CONFIG = { gateways: [], currencies: ['NGN'], rates: { NGN: 1 }, e
     render();
     setTimeout(() => sessionStorage.removeItem('nh_chunk_reload'), 10000);
     confirmCardPayment();
-    if (state.user) { warmUp(); syncOutbox(); }
+    if (state.user) { warmUp(); syncOutbox(); balanceCheck(); }
   });
   registerSW();
   initInstallPrompt();

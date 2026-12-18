@@ -17,7 +17,7 @@ async function register(role: string, profile: Record<string, unknown> = {}) {
 describe('after-service check-in (review + how did you pay)', () => {
   afterAll(async () => { await prisma.$disconnect(); });
 
-  it('asks about finished consultations; cash charges commission, "did not happen" goes to an admin', async () => {
+  it('asks about finished consultations; cash waits for the provider, "did not happen" goes to an admin', async () => {
     const doc = await register('DOCTOR', { specialty: 'GP', licenseNumber: 'MDCN-A' + uniq(), consultationFee: 2000 });
     const pat = await register('PATIENT');
     const dprof = await prisma.doctorProfile.findUniqueOrThrow({ where: { userId: doc.user.id } });
@@ -29,14 +29,24 @@ describe('after-service check-in (review + how did you pay)', () => {
     expect(list.body.map((x: any) => x.id).sort()).toEqual([cash.id, gone.id, unpaid.id].sort());
     expect(list.body[0]).toMatchObject({ type: 'APPOINTMENT', label: 'consultation', amount: 2100, needsReview: true, payment: 'UNPAID' });
 
-    // Paid cash: recorded as paid and the doctor's commission charged.
-    expect((await request(app).post('/api/patient/after-service').set(auth(pat.token)).send({ type: 'APPOINTMENT', id: cash.id, paid: 'CASH' })).body).toMatchObject({ status: 'PAID' });
-    expect(await prisma.payment.findFirstOrThrow({ where: { payableId: cash.id } })).toMatchObject({ method: 'CASH', status: 'CONFIRMED', patientAnswer: 'PAID' });
+    // Paid cash: stays open (blocking) until the doctor taps "Received"; the doctor is told at once.
+    expect(list.body[0].blocking).toBe(true);
+    expect((await request(app).post('/api/patient/after-service').set(auth(pat.token)).send({ type: 'APPOINTMENT', id: cash.id, paid: 'CASH' })).body).toMatchObject({ status: 'WAITING' });
+    const cp = await prisma.payment.findFirstOrThrow({ where: { payableId: cash.id } });
+    expect(cp).toMatchObject({ method: 'CASH', status: 'PENDING' });
+    expect(await prisma.notification.count({ where: { userId: doc.user.id, title: { contains: 'Confirm cash received' } } })).toBe(1);
+    const waiting = (await request(app).get('/api/patient/after-service').set(auth(pat.token))).body.find((x: any) => x.id === cash.id);
+    expect(waiting).toMatchObject({ payment: 'CASH_UNCONFIRMED', blocking: true });
+    // a reminder right away is not sent twice
+    expect((await request(app).post('/api/patient/after-service').set(auth(pat.token)).send({ type: 'APPOINTMENT', id: cash.id, paid: 'REMIND' })).body).toMatchObject({ status: 'WAITING', reminded: false });
+    await request(app).post(`/api/payments/${cp.id}/confirm`).set(auth(doc.token)).expect(200);
     expect(await prisma.providerLedgerEntry.count({ where: { providerUserId: doc.user.id, type: 'CASH_COMMISSION', sourceId: cash.id } })).toBe(1);
+    expect((await request(app).get('/api/patient/after-service').set(auth(pat.token))).body.find((x: any) => x.id === cash.id)).toMatchObject({ payment: 'PAID', blocking: false });
 
     // Did not happen: open dispute for an admin, no commission.
     expect((await request(app).post('/api/patient/after-service').set(auth(pat.token)).send({ type: 'APPOINTMENT', id: gone.id, paid: 'NO_SERVICE', note: 'No one came' })).body).toMatchObject({ status: 'DISPUTE' });
     expect(await prisma.payment.findFirstOrThrow({ where: { payableId: gone.id } })).toMatchObject({ disputeStatus: 'OPEN', patientAnswer: 'NOT_PAID' });
+    expect((await request(app).get('/api/patient/after-service').set(auth(pat.token))).body.find((x: any) => x.id === gone.id)).toMatchObject({ payment: 'DISPUTED', blocking: false });
 
     // Not paid yet: the app offers to pay the balance.
     expect((await request(app).post('/api/patient/after-service').set(auth(pat.token)).send({ type: 'APPOINTMENT', id: unpaid.id, paid: 'NOT_YET' })).body).toMatchObject({ status: 'PAY', amount: 2100 });
@@ -45,6 +55,6 @@ describe('after-service check-in (review + how did you pay)', () => {
     await request(app).post('/api/reviews').set(auth(pat.token)).send({ contextType: 'APPOINTMENT', contextId: cash.id, rating: 5 }).expect(201);
     const after = await request(app).get('/api/patient/after-service').set(auth(pat.token));
     expect(after.body.map((x: any) => x.id)).not.toContain(cash.id);
-    expect(after.body.find((x: any) => x.id === gone.id)).toMatchObject({ payment: 'PAID', needsReview: true });
+    expect(after.body.find((x: any) => x.id === gone.id)).toMatchObject({ payment: 'DISPUTED', needsReview: true });
   });
 });
