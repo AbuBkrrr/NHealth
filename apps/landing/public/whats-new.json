@@ -1,5 +1,13 @@
 [
   {
+    "version": "2026.12.19.5",
+    "date": "2026-12-19",
+    "title": "Update now button on update notices",
+    "items": [
+      "⬆️ Update notices now have an Update now button: on your phone's notification, in the 🔔 list, and in a bar that appears as soon as the notice arrives."
+    ]
+  },
+  {
     "version": "2026.12.19.4",
     "date": "2026-12-19",
     "title": "App updates list fixed",

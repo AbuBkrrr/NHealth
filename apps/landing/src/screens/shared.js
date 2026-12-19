@@ -19,7 +19,9 @@ export async function notificationsScreen(el) {
   el.innerHTML = appBar({ title: '🔔 Notifications', back: true, actions: '<button class="action" id="readall">Mark all read</button>' }) + `<div id="list">${skeleton(4)}</div>`;
   const load = async () => {
     const r = await get('/notifications?limit=100');
-    $('#list', el).innerHTML = r.items.length ? card(r.items.map((n) => item({
+    const behind = r.items.some((n) => n.type === 'update') && await import('../lib/updates.js').then((m) => m.updateAvailable()).catch(() => false);
+    const updBtn = `<button class="btn btn-sm btn-primary" style="white-space:nowrap">${behind ? '⬆️ Update now' : "✨ What's new"}</button>`;
+    $('#list', el).innerHTML = r.items.length ? card(r.items.map((n) => item({ trailing: n.type === 'update' ? updBtn : '',
       icon: N_ICON[n.type] || '🔔', title: (n.readAt ? '' : '<b style="color:var(--primary)">● </b>') + esc(n.title), sub: esc(n.body) + ' • ' + ago(n.createdAt), attrs: `data-n="${n.id}" data-type="${n.type}" data-ref='${esc(JSON.stringify(n.data || {}))}'`,
     })).join('')) : empty('🔕', 'No notifications yet');
     setState({ unread: r.unread });

@@ -28,6 +28,7 @@ export async function connect() {
     if (!location.hash.includes('/notifications')) toast((n.type === 'emergency' ? '🚨 ' : '🔔 ') + n.title);
     // Already reading this chat: no need to announce it.
     const openChat = n.type === 'message' && n.data?.partnerId && location.hash.startsWith('#/chat/' + n.data.partnerId);
+    if (n.type === 'update') import('./updates.js').then((m) => m.announceUpdate()).catch(() => null);
     if (n.type === 'call' || openChat) return;
     notifyAlert(n.type === 'emergency' ? 'emergency' : 'normal');
     speak(phraseFor(n));
