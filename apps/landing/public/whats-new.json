@@ -2,10 +2,11 @@
   {
     "version": "2026.12.19.2",
     "date": "2026-12-19",
-    "title": "Help when the app can't start on older phones",
+    "title": "N-Health now opens on older Android phones",
     "announce": false,
     "items": [
-      "📱 On older phones (e.g. Android 8) where N-Health can't start, you now see what to do (Retry, update Chrome or Android System WebView) instead of an endless loading screen."
+      "📱 Fixed: on older phones (e.g. Android 8 with an older Chrome), the app stayed on the loading screen. It now opens normally.",
+      "🔁 If the app still can't start, you now see Retry and links to update Chrome or Android System WebView instead of an endless loading screen."
     ]
   },
   {
