@@ -69,6 +69,32 @@ export function phraseFor(n = {}) {
   }
 }
 let lastSpoken = 0;
+let current = null; // keep a reference: Chrome can drop an utterance that is garbage-collected mid-speech
+let waiting = null; // { text, at }: blocked because the page had no tap yet; said on the next tap
+const synth = () => window.speechSynthesis;
+/** Prefer an on-device English voice (online voices often stay silent on phones and in the background). */
+function pickVoice() {
+  const all = synth().getVoices() || [];
+  const en = all.filter((v) => /^en/i.test(v.lang));
+  const local = en.filter((v) => v.localService !== false);
+  const pref = (list) => list.find((v) => /en[-_]NG/i.test(v.lang)) || list.find((v) => /^en[-_](GB|US)/i.test(v.lang)) || list[0];
+  return pref(local) || pref(en) || null;
+}
+function say(text) {
+  const s = synth();
+  if (s.paused) s.resume();
+  if (s.speaking || s.pending) s.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = pickVoice();
+  if (v) u.voice = v;
+  u.lang = v?.lang || 'en-GB'; u.rate = 1; u.pitch = 1; u.volume = 1;
+  u.onerror = (e) => { if (e.error === 'not-allowed') waiting = { text, at: Date.now() }; };
+  u.onend = () => { if (current === u) current = null; };
+  current = u;
+  s.speak(u);
+  // Android Chrome sometimes leaves a fresh utterance paused; nudge it.
+  setTimeout(() => { try { if (s.paused) s.resume(); } catch { /* */ } }, 250);
+}
 /** Reads the announcement aloud with the device's built-in voice (no download). Several at once: said once. */
 export function speak(text, { force = false } = {}) {
   const p = alertPrefs();
@@ -77,14 +103,33 @@ export function speak(text, { force = false } = {}) {
   if (!force && now - lastSpoken < 4000) return;
   lastSpoken = now;
   try {
-    const u = new SpeechSynthesisUtterance(text);
-    const voices = window.speechSynthesis.getVoices();
-    u.voice = voices.find((v) => /en[-_]NG/i.test(v.lang)) || voices.find((v) => /^en[-_](GB|US)/i.test(v.lang)) || voices.find((v) => /^en/i.test(v.lang)) || null;
-    u.lang = u.voice?.lang || 'en-GB'; u.rate = 1; u.volume = 1;
-    window.speechSynthesis.cancel();
-    // after the chime
-    setTimeout(() => window.speechSynthesis.speak(u), 450);
+    // after the chime; wait briefly for voices if the browser has not loaded them yet
+    const go = () => { try { say(text); } catch { /* no speech on this device */ } };
+    if ((synth().getVoices() || []).length) setTimeout(go, 450);
+    else {
+      let done = false;
+      const once = () => { if (!done) { done = true; go(); } };
+      synth().addEventListener?.('voiceschanged', once, { once: true });
+      setTimeout(once, 900);
+    }
   } catch { /* no speech on this device */ }
 }
-// Some browsers load voices late; ask early so the first announcement has one.
-try { window.speechSynthesis?.getVoices(); } catch { /* */ }
+// Browsers only allow speech after the person has tapped the page once. Use the first tap to unlock it
+// (a silent word), and say an announcement that was blocked moments ago.
+function unlockSpeech() {
+  try {
+    if (!('speechSynthesis' in window)) return;
+    if (waiting && Date.now() - waiting.at < 60000) { const t = waiting.text; waiting = null; say(t); return; }
+    waiting = null;
+    if (unlockSpeech.done) return;
+    unlockSpeech.done = true;
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    synth().speak(u);
+  } catch { /* */ }
+}
+try {
+  ['pointerdown', 'keydown', 'touchend'].forEach((e) => window.addEventListener(e, unlockSpeech, { capture: true, passive: true }));
+  // Some browsers load voices late; ask early so the first announcement has one.
+  window.speechSynthesis?.getVoices();
+} catch { /* */ }
