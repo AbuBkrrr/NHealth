@@ -2,7 +2,7 @@ import { get, getFresh, post, postLater, pendingWrites, patch, put, del, downloa
 import { state, setState } from '../lib/store.js';
 import { esc, $, $$, appBar, card, cardHead, item, avatar, badge, empty, skeleton, toast, toastErr, formModal, modal, confirmBox, busy, dt, ago, relDay, dateOnly, timeOnly, money, coins, fileToDataUri, pickFile, takeSelfie, field, readForm, tabs, closeModal, webOrigin } from '../lib/ui.js';
 import { on, emit, disconnect } from '../lib/realtime.js';
-import { alertPrefs, setAlertPrefs, notifyAlert } from '../lib/alert.js';
+import { alertPrefs, setAlertPrefs, notifyAlert, speak } from '../lib/alert.js';
 import { go, home } from '../lib/router.js';
 import { enablePush } from '../lib/push.js';
 import { logout, refreshMe, refreshUnread, startSession } from '../main.js';
@@ -409,7 +409,8 @@ export async function settingsScreen(el) {
       <label class="check"><input type="checkbox" id="mkt" ${me.marketingOptIn ? 'checked' : ''}> <span>Health tips & product news</span></label>
       <label class="check"><input type="checkbox" id="asnd" ${alertPrefs().sound ? 'checked' : ''}> <span>🔊 Sound for new notifications</span></label>
       <label class="check"><input type="checkbox" id="avib" ${alertPrefs().vibrate ? 'checked' : ''}> <span>📳 Vibrate for new notifications</span></label>
-      <button class="btn btn-outline btn-block btn-sm mb8" id="atest" type="button">▶️ Test sound & vibration</button>
+      <label class="check"><input type="checkbox" id="avoice" ${alertPrefs().voice ? 'checked' : ''}> <span>🗣️ Say new messages and bookings out loud ("You have a new message on N-Health")</span></label>
+      <button class="btn btn-outline btn-block btn-sm mb8" id="atest" type="button">▶️ Test sound, voice & vibration</button>
       <button class="btn btn-outline btn-block btn-sm" id="push">Enable push on this device</button>`) +
     card(cardHead('🔐 Security') + `
       ${item({ icon: '🔑', title: 'Change password', attrs: 'id="pw"' })}
@@ -427,7 +428,8 @@ export async function settingsScreen(el) {
   $('#mkt', el).onchange = (e) => patch('/auth/profile', { marketingOptIn: e.target.checked }).catch(toastErr);
   $('#asnd', el).onchange = (e) => setAlertPrefs({ sound: e.target.checked });
   $('#avib', el).onchange = (e) => setAlertPrefs({ vibrate: e.target.checked });
-  $('#atest', el).onclick = () => notifyAlert('normal', { force: true });
+  $('#avoice', el).onchange = (e) => setAlertPrefs({ voice: e.target.checked });
+  $('#atest', el).onclick = () => { notifyAlert('normal', { force: true }); if (alertPrefs().voice) speak('You have a new message on N Health', { force: true }); };
   $('#push', el).onclick = (e) => busy(e.target, async () => { await enablePush(); toast('✅ Push notifications enabled'); });
   $('#tfa', el).onclick = () => twoFactorSettings(() => settingsScreen(el));
   $('#pw', el).onclick = () => formModal('Change password', [
