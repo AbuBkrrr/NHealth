@@ -2,10 +2,11 @@
   {
     "version": "2026.12.19.5",
     "date": "2026-12-19",
-    "title": "Update now button on update notices",
+    "title": "Update with one tap",
     "items": [
-      "⬆️ Update notices now have an Update now button: on your phone's notification, in the 🔔 list, and in a bar that appears as soon as the notice arrives."
-    ]
+      "⬆️ Update notices now come with an Update now button, so getting the latest N-Health takes one tap."
+    ],
+    "message": "Getting the latest N-Health now takes one tap. Tap Update now."
   },
   {
     "version": "2026.12.19.4",
@@ -14,127 +15,127 @@
     "announce": false,
     "admin": true,
     "items": [
-      "🛠️ Admin → App updates showed \"No release notes found\". The release notes now ship with the server, so the list and the Announce button work again."
+      "🛠️ Admin → App updates lists every release again, ready to announce."
     ]
   },
   {
     "version": "2026.12.19.3",
     "date": "2026-12-19",
-    "title": "Spoken alerts fixed",
+    "title": "N-Health speaks your alerts",
     "announce": false,
     "items": [
-      "🗣️ Fixed: new messages, bookings and notifications played the chime but didn't say what arrived. N-Health now uses your phone's built-in voice, and if your phone held the announcement back, it plays when you next tap the app."
-    ]
+      "🗣️ N-Health now reads your new messages, bookings and notifications out loud, so you never miss one."
+    ],
+    "message": "N-Health now announces your new notifications out loud. Tap Update now for the latest features."
   },
   {
     "version": "2026.12.19.2",
     "date": "2026-12-19",
-    "title": "N-Health now opens on older Android phones",
+    "title": "Works on older Android phones",
     "announce": false,
     "items": [
-      "📱 Fixed: on older phones (e.g. Android 8 with an older Chrome), the app stayed on the loading screen. It now opens normally.",
-      "🔁 If the app still can't start, you now see Retry and links to update Chrome or Android System WebView instead of an endless loading screen."
-    ]
+      "📱 N-Health now opens smoothly on older Android phones."
+    ],
+    "message": "N-Health now works on older Android phones. Tap Update now for the latest features."
   },
   {
     "version": "2026.12.19.1",
     "date": "2026-12-19",
-    "title": "Spoken alerts for messages and bookings",
+    "title": "Hear your new messages and bookings",
     "items": [
-      "🗣️ New messages, bookings and appointments now chime and are read out loud, e.g. \"You have a new message on N-Health\". Turn it off in Settings → Notifications.",
-      "🔊 Alerts also play when N-Health is open in the background on a computer."
-    ]
+      "🗣️ New messages, bookings and appointments now chime and are read out loud. You can turn the voice off in Settings → Notifications."
+    ],
+    "message": "N-Health now tells you out loud when a message or booking arrives. Tap Update now to turn it on."
   },
   {
     "version": "2026.12.19",
     "date": "2026-12-19",
-    "title": "Instant account switching",
+    "title": "Switch accounts instantly",
     "items": [
-      "🔁 Switching between your patient and provider accounts is now instant: no more reloading the whole app."
-    ]
+      "🔁 Move between your patient and provider accounts in an instant."
+    ],
+    "message": "Switch between your patient and provider accounts instantly. Tap Update now."
   },
   {
     "version": "2026.12.17.4",
     "date": "2026-12-17",
-    "title": "Pay the balance after your visit; tidier patient profile",
+    "title": "Easier payments after your visit",
     "items": [
-      "💳 When a provider completes your consultation, visit, test or delivery, the app asks you to pay the balance. It stays on screen until the bill is paid, or until the provider confirms they received your cash. Emergency, messages and help are always available.",
-      "💵 Paid cash? The provider is asked to tap Received, and you can remind them from the app.",
-      "👥 Providers: the patient profile is cleaner, with private details shown once and a single Request health records button."
-    ]
+      "💳 After your visit, N-Health reminds you to settle the balance in the app or in cash, so everything stays clear.",
+      "👥 Providers get a cleaner, easier-to-read patient profile."
+    ],
+    "message": "Settle your visit balance easily and see a cleaner patient profile. Tap Update now."
   },
   {
     "version": "2026.12.17.3",
     "date": "2026-12-17",
-    "title": "Pharmacists can join as providers",
+    "title": "Pharmacists can join N-Health",
     "items": [
-      "🧑‍⚕️ Pharmacists can now sign up as individual providers (separate from a pharmacy business) for medication reviews, counselling and chronic-care support, licensed by PCN."
-    ]
+      "🧑‍⚕️ Licensed pharmacists can now join as providers and offer medication reviews and counselling."
+    ],
+    "message": "Pharmacists can now join N-Health and offer medication advice. Tap Update now."
   },
   {
     "version": "2026.12.17.2",
     "date": "2026-12-17",
-    "title": "Deposits, balances and after-visit check-in",
+    "title": "Clearer deposits and balances",
     "items": [
-      "✅ Bookings now show the deposit you paid and the balance left, with a Pay balance button (also after the visit).",
-      "🩺 After a consultation, nurse visit, test or delivery, you are asked to rate it and say how you paid: in the app, cash, not yet (pay now), or it didn't happen.",
-      "💳 Card payments the app missed (closed browser, lost connection) are now confirmed automatically with Paystack within minutes.",
-      "🕒 Appointment notifications show a readable date and time instead of a code-like timestamp."
-    ]
+      "✅ Your bookings now show what you've paid and what's left, with a Pay balance button.",
+      "🩺 Rate your visit and tell us how you paid in a few taps.",
+      "🕒 Appointment times are easier to read."
+    ],
+    "message": "See exactly what you've paid on every booking and rate your visits. Tap Update now."
   },
   {
     "version": "2026.12.17.1",
     "date": "2026-12-17",
-    "title": "Booking deposits by card fixed; clearer document status",
+    "title": "Smoother card deposits",
     "announce": false,
     "items": [
-      "💳 Fixed card payment for booking deposits: Paystack no longer refuses small deposits with \"Invalid sharing configuration\".",
-      "📎 Uploaded verification documents now show as uploaded and awaiting review, with a tick only once an N-Health officer approves them."
+      "💳 Paying a booking deposit by card now works smoothly.",
+      "📎 You can see when your documents are uploaded and when they're approved."
     ]
   },
   {
     "version": "2026.12.16",
     "date": "2026-12-16",
-    "title": "Clearer calls, phone verification by SMS",
+    "title": "Clearer calls and SMS verification",
     "items": [
-      "📞 Both people now always hear each other on in-app calls. If your phone holds the sound back, tap the call screen once.",
-      "📱 Verify your phone number: enter it in Profile and type in the 6-digit code we send by SMS.",
-      "🖼️ Profile photos stay small and round in lists, and new photos are compressed so pages load faster.",
-      "👨‍⚕️ Doctors who typed \"Dr\" in their name no longer show as \"Dr. Dr\"."
-    ]
+      "📞 In-app calls now sound clear on both sides.",
+      "📱 Verify your phone number with a quick SMS code.",
+      "🖼️ Photos load faster."
+    ],
+    "message": "Clearer calls, faster photos and phone verification by SMS. Tap Update now."
   },
   {
     "version": "2026.12.15.2",
     "date": "2026-12-15",
-    "title": "Install on any device, and switch calls to video",
+    "title": "Get the N-Health app on any device",
     "items": [
-      "📲 The \"Get the N-Health app\" banner now has a button on every device: Install on Android, Windows and Mac (Chrome or Edge), and a two-step guide on iPhone and iPad.",
-      "📞 Calls start as voice calls. Tap 📹 during the call to turn on your camera, 🔄 to switch to the back camera (to show a wound or a prescription), and 📷 to turn it off again.",
-      "🔐 Permission requests no longer pop up again and again: each explanation shows once, and once you have allowed something N-Health remembers it.",
-      "📥 Get the real N-Health app: Android phones can download the N-Health app (.apk) and Windows computers the N-Health desktop app (.exe) from the Install button."
-    ]
+      "📲 Install N-Health on Android, iPhone, Windows or Mac.",
+      "📹 Turn a call into a video call with one tap."
+    ],
+    "message": "Install N-Health on any device and switch calls to video. Tap Update now."
   },
   {
     "version": "2026.12.15.1",
     "date": "2026-12-15",
-    "title": "One-tap install and phone permissions",
+    "title": "One-tap install",
     "items": [
-      "🔐 New accounts see an \"Allow permissions\" screen for location, microphone, camera and notifications, with what each is for. Find it any time in Profile → Phone permissions.",
-      "🎙️ Calls now ask for your microphone (and camera for video) properly. If you blocked it before, N-Health shows you how to turn it back on.",
-      "⬇️ The \"Get the N-Health app\" banner now has an Install button: tap it to install N-Health on your phone straight away."
-    ]
+      "⬇️ Install N-Health on your phone with one tap.",
+      "🔐 A simple screen explains each permission N-Health asks for."
+    ],
+    "message": "Install N-Health with one tap. Tap Update now for the latest features."
   },
   {
     "version": "2026.12.15",
     "date": "2026-12-15",
-    "title": "In-app calls, and ask for medicines and tests that are not listed",
+    "title": "Call providers inside N-Health",
     "items": [
-      "📞 Calls now happen inside N-Health. Tap Call on a provider's profile, or 📞 (voice) and 🎥 (video) in a chat. Phone numbers are no longer shown or used. Emergency lines (112 and ambulance crews) still use your phone.",
-      "🔔 If someone calls while you are away, you get a missed call notification. Tap it to call back from the chat.",
-      "🙋 Can't find a medicine in a pharmacy's store, or a test in Diagnostics? Tap \"Ask\" to send that pharmacy or lab a request. You get a notification when they reply.",
-      "📋 See your requests and replies in Profile → My medicine & test requests.",
-      "🏪 Pharmacies and labs: see what patients are asking for in Profile → Customer requests, reply \"We have it\" or \"Not available\", and add popular items to your store or catalogue."
-    ]
+      "📞 Call providers by voice or video right inside N-Health. Your phone number stays private.",
+      "🙋 Can't find a medicine or test? Ask the pharmacy or lab and get a reply in the app."
+    ],
+    "message": "Call providers inside N-Health and ask for medicines or tests that aren't listed. Tap Update now."
   },
   {
     "version": "2026.12.14.3",

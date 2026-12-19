@@ -21,7 +21,7 @@ export function latestRelease(): { version: string; title: string; items?: strin
   try { const f = releasesFile(); return f ? JSON.parse(fs.readFileSync(f, 'utf8'))[0] || null : null; } catch { return null; }
 }
 
-type Release = { version: string; date?: string; title: string; items?: string[]; announce?: boolean; admin?: boolean };
+type Release = { version: string; date?: string; title: string; items?: string[]; message?: string; announce?: boolean; admin?: boolean };
 type Sent = { at: string; by: string | null; sent: number; title: string; body: string; status: 'SENDING' | 'DONE' };
 
 export function allReleases(): Release[] {
@@ -38,8 +38,10 @@ export async function announcementLog(): Promise<Record<string, Sent>> {
 
 /** The default message for a release: its title and first three items. */
 export function defaultMessage(rel: Release) {
-  const items = (rel.items || []).slice(0, 3).map((i) => i.replace(/^\S+\s/, '')).join(' • ');
-  return { title: '🎉 N-Health update ready', body: `${rel.title}. ${items}`.slice(0, 400) + ' Tap to update.' };
+  // A release can carry its own short announcement ("message"); otherwise: its title and first item, plus a call to update.
+  if (rel.message) return { title: '🎉 New on N-Health', body: rel.message.slice(0, 400) };
+  const first = (rel.items || [])[0]?.replace(/^\S+\s/, '') || '';
+  return { title: '🎉 New on N-Health', body: `${rel.title}. ${first}`.slice(0, 340) + ' Tap Update now for the latest features.' };
 }
 
 /**
