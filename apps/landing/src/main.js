@@ -1,3 +1,4 @@
+import './lib/polyfills.js';
 import './styles/mockup.css';
 import './styles/app.css';
 import { get, post, auth, setUnauthorizedHandler, setEmailGateHandler, setFreshHandler, setReadTracker, prefetch, flushOutbox, onOutbox, pendingWrites } from './lib/api.js';

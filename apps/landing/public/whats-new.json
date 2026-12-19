@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.19.2",
+    "date": "2026-12-19",
+    "title": "N-Health now opens on older Android phones",
+    "announce": false,
+    "items": [
+      "📱 Fixed: on older phones (e.g. Android 8 with an older Chrome), the app stayed on the loading screen. It now opens normally.",
+      "🔁 If the app still can't start, you now see Retry and links to update Chrome or Android System WebView instead of an endless loading screen."
+    ]
+  },
+  {
     "version": "2026.12.19.1",
     "date": "2026-12-19",
     "title": "Spoken alerts for messages and bookings",
