@@ -1,5 +1,13 @@
 [
   {
+    "version": "2026.12.19",
+    "date": "2026-12-19",
+    "title": "Instant account switching",
+    "items": [
+      "🔁 Switching between your patient and provider accounts is now instant: no more reloading the whole app."
+    ]
+  },
+  {
     "version": "2026.12.17.4",
     "date": "2026-12-17",
     "title": "Pay the balance after your visit; tidier patient profile",
