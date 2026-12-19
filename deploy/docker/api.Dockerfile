@@ -11,6 +11,8 @@ COPY apps/backend ./apps/backend
 RUN NODE_ENV=development pnpm install --frozen-lockfile --filter "@nhealth/backend..." \
     && pnpm --filter @nhealth/backend build \
     && mkdir -p apps/backend/uploads && chown -R node:node apps/backend/uploads
+# Release notes (admin → App updates and the in-app "Update now" read this file)
+COPY apps/landing/public/whats-new.json ./apps/landing/public/whats-new.json
 USER node
 WORKDIR /app/apps/backend
 ENV PORT=4000 HOME=/tmp npm_config_cache=/tmp/.npm

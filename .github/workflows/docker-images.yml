@@ -88,3 +88,5 @@ jobs:
           for i in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' api)" = healthy ] && break; sleep 3; done
           docker logs --tail 40 api
           [ "$(docker inspect -f '{{.State.Health.Status}}' api)" = healthy ]
+          # Release notes must ship with the API (admin → App updates reads them)
+          docker exec api node -e 'const n=require("./dist/apps/backend/src/services/releases.js").allReleases().length; console.log("release notes:", n); process.exit(n ? 0 : 1)'
