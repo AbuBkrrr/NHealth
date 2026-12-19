@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.19.3",
+    "date": "2026-12-19",
+    "title": "Spoken alerts fixed",
+    "announce": false,
+    "items": [
+      "🗣️ Fixed: new messages, bookings and notifications played the chime but didn't say what arrived. N-Health now uses your phone's built-in voice, and if your phone held the announcement back, it plays when you next tap the app."
+    ]
+  },
+  {
     "version": "2026.12.19.2",
     "date": "2026-12-19",
     "title": "N-Health now opens on older Android phones",
