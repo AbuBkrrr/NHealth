@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.19.1",
+    "date": "2026-12-19",
+    "title": "Spoken alerts for messages and bookings",
+    "items": [
+      "🗣️ New messages, bookings and appointments now chime and are read out loud, e.g. \"You have a new message on N-Health\". Turn it off in Settings → Notifications.",
+      "🔊 Alerts also play when N-Health is open in the background on a computer."
+    ]
+  },
+  {
     "version": "2026.12.19",
     "date": "2026-12-19",
     "title": "Instant account switching",
