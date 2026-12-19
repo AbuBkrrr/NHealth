@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.19.2",
+    "date": "2026-12-19",
+    "title": "Help when the app can't start on older phones",
+    "announce": false,
+    "items": [
+      "📱 On older phones (e.g. Android 8) where N-Health can't start, you now see what to do (Retry, update Chrome or Android System WebView) instead of an endless loading screen."
+    ]
+  },
+  {
     "version": "2026.12.19.1",
     "date": "2026-12-19",
     "title": "Spoken alerts for messages and bookings",
