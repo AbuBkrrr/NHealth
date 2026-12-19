@@ -67,6 +67,17 @@ export async function showWhatsNew(force = false) {
     (box, close) => { box.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close)); });
 }
 
+/** True when a newer version than the one running is published. */
+export async function updateAvailable() {
+  const latest = (await notes())[0];
+  return !!(latest && newer(latest.version, RUNNING));
+}
+
+/** An admin just announced an update: show the "Update now" bar right away (nothing if this phone already has it). */
+export async function announceUpdate() {
+  if (await updateAvailable()) return showUpdateReady();
+}
+
 /** From the "New update" notification: install it if this phone is behind, else show the notes. */
 export async function openUpdate() {
   const latest = (await notes())[0];

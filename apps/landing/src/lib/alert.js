@@ -65,6 +65,7 @@ export function phraseFor(n = {}) {
     case 'payment': case 'cash_check': return 'You have a payment update on N Health';
     case 'emergency': return 'Emergency alert on N Health';
     case 'reminder': return 'You have a reminder on N Health';
+    case 'update': return 'A new update is ready on N Health';
     default: return 'You have a new notification on N Health';
   }
 }

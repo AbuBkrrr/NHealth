@@ -78,13 +78,14 @@ self.addEventListener('push', (e) => {
   e.waitUntil(self.registration.showNotification(d.title || 'N-Health', {
     body: d.body || '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: d.data || {}, tag: d.type || 'nhealth',
     vibrate: d.type === 'emergency' ? [400, 150, 400, 150, 400] : [120, 80, 120],
+    actions: d.type === 'update' ? [{ action: 'update', title: '⬆️ Update now' }] : undefined,
     renotify: true, silent: false, requireInteraction: d.type === 'emergency', // sound + vibration on every new one, even with the same tag
   }));
 });
 self.addEventListener('message', (e) => { if (e.data?.type === 'SKIP_WAITING') self.skipWaiting(); });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const update = e.notification.tag === 'update'; // "New update" -> install it / show what's new
+  const update = e.notification.tag === 'update' || e.action === 'update'; // "New update" -> install it / show what's new
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => {
     for (const c of list) { if ('focus' in c) { c.postMessage({ type: update ? 'apply-update' : 'open-notifications' }); return c.focus(); } }
     return self.clients.openWindow(update ? '/#/?whatsnew=1' : '/#/notifications');
