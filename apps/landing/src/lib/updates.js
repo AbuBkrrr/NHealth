@@ -63,8 +63,14 @@ export async function showWhatsNew(force = false) {
   const rels = visible((await notes()).filter((r) => !newer(r.version, RUNNING) && (force || newer(r.version, seen))));
   const shown = force ? rels.slice(0, 3) : rels;
   if (!shown.length) return;
-  modal(`<h3 style="margin:0 0 4px">✨ ${force ? "What's new" : "You're up to date"}</h3><p class="small muted" style="margin:0">${force ? 'Recent changes to N-Health' : 'Here is what changed in this update'}</p>${list(shown)}<button class="btn btn-primary btn-block mt8" data-close>Got it</button>`,
-    (box, close) => { box.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close)); });
+  // Opened from an update notice: offer Update now (fetches the newest version and reloads; harmless if already current).
+  const btn = force ? '<button class="btn btn-primary btn-block mt8" id="nhUpd3">⬆️ Update now</button>' : '<button class="btn btn-primary btn-block mt8" data-close>Got it</button>';
+  modal(`<h3 style="margin:0 0 4px">✨ ${force ? "What's new" : "You're up to date"}</h3><p class="small muted" style="margin:0">${force ? 'Recent changes to N-Health' : 'Here is what changed in this update'}</p>${list(shown)}${btn}`,
+    (box, close) => {
+      box.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
+      const u = $('#nhUpd3', box);
+      if (u) u.onclick = () => { u.disabled = true; u.textContent = '⏳ Updating…'; applyUpdate(); };
+    });
 }
 
 /** True when a newer version than the one running is published. */

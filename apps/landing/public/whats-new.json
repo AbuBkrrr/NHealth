@@ -1,5 +1,14 @@
 [
   {
+    "version": "2026.12.19.6",
+    "date": "2026-12-19",
+    "title": "Update now, every time",
+    "announce": false,
+    "items": [
+      "⬆️ Every update notice now ends with an Update now button."
+    ]
+  },
+  {
     "version": "2026.12.19.5",
     "date": "2026-12-19",
     "title": "Update with one tap",
