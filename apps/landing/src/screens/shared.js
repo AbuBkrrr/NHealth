@@ -1,11 +1,11 @@
-import { get, getFresh, post, postLater, pendingWrites, patch, put, del, download, auth, API_BASE } from '../lib/api.js';
+import { get, getFresh, post, postLater, pendingWrites, patch, put, del, download, auth, API_BASE, clearReadCache } from '../lib/api.js';
 import { state, setState } from '../lib/store.js';
 import { esc, $, $$, appBar, card, cardHead, item, avatar, badge, empty, skeleton, toast, toastErr, formModal, modal, confirmBox, busy, dt, ago, relDay, dateOnly, timeOnly, money, coins, fileToDataUri, pickFile, takeSelfie, field, readForm, tabs, closeModal, webOrigin } from '../lib/ui.js';
-import { on, emit } from '../lib/realtime.js';
+import { on, emit, disconnect } from '../lib/realtime.js';
 import { alertPrefs, setAlertPrefs, notifyAlert } from '../lib/alert.js';
 import { go, home } from '../lib/router.js';
 import { enablePush } from '../lib/push.js';
-import { logout, refreshMe, refreshUnread } from '../main.js';
+import { logout, refreshMe, refreshUnread, startSession } from '../main.js';
 import { LANGS } from '../lib/i18n.js';
 import { COUNTRIES, BLOOD, GENOTYPES, ROLE_CLS, SPECIALTIES, NG_STATES } from './data.js';
 import { legal } from './auth.js';
@@ -192,7 +192,17 @@ export async function profileScreen(el) {
   $('#vp', el)?.addEventListener('click', verifyPhone);
   $$('[data-switch]', el).forEach((c) => (c.onclick = async () => {
     if (c.dataset.switch === role) return;
-    try { const r = await post('/auth/switch-role', { role: c.dataset.switch }); auth.token = r.token; auth.user = r.user; setState({ user: r.user }); location.hash = home(r.user.role); location.reload(); } catch (e) { toastErr(e); }
+    // Switch in place (no page reload): new token, fresh reads for the new role, reconnect, open its home.
+    $$('[data-switch]', el).forEach((x) => x.classList.toggle('active', x === c));
+    c.textContent = '⏳ ' + c.dataset.switch.toLowerCase();
+    try {
+      const r = await post('/auth/switch-role', { role: c.dataset.switch });
+      clearReadCache();
+      try { localStorage.removeItem('nh_cache:/auth/me'); } catch { /* private mode */ }
+      disconnect();
+      await startSession(r.token, r.user);
+      toast('🔁 Switched to your ' + r.user.role.toLowerCase() + ' account');
+    } catch (e) { toastErr(e); $$('[data-switch]', el).forEach((x) => { x.classList.toggle('active', x.dataset.switch === role); x.textContent = x.dataset.switch.toLowerCase(); }); }
   }));
   $('#editp', el).onclick = () => formModal('Edit personal information', [
     { name: 'name', label: 'Full name', value: me.name, required: true },
