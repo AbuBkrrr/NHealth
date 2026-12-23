@@ -331,7 +331,7 @@ export async function kycScreen(el) {
         <div class="form-row">${field({ name: 'city', label: 'City / town', value: pp.city || '' })}${field({ name: 'state', label: 'State', type: 'select', required: true, value: pp.state || '', options: [['', 'Choose…'], ...NG_STATES] })}</div>
         ${field({ name: 'lga', label: 'LGA' })}
         ${field({ name: 'idType', label: 'ID type', type: 'select', required: true, value: ID_FROM_PROFILE[pp.nationalIdType] || 'NIN', options: [['NIN', 'National ID (NIN slip or card)'], ['PASSPORT', 'International passport'], ['DRIVERS_LICENCE', "Driver's licence"], ['VOTERS_CARD', "Voter's card"]] })}
-        <div class="form-row">${field({ name: 'idNumber', label: 'ID number', required: true, inputmode: 'numeric', placeholder: '11-digit NIN' })}${field({ name: 'idExpiry', label: 'Expiry date (if any)', type: 'date' })}</div>
+        <div class="form-row">${field({ name: 'idNumber', label: 'ID number', required: true, inputmode: 'numeric', placeholder: '11-digit NIN' })}<span id="kexp">${field({ name: 'idExpiry', label: 'Expiry date', type: 'date' })}</span></div>
         <div class="kyc-uploads">
           ${[['idFront', '🪪 Front of your ID', 'image/*,application/pdf', ''], ['idBack', '🪪 Back of your ID (if it has one)', 'image/*,application/pdf', ''], ['selfie', '🤳 Selfie holding your ID (front camera)', 'image/*', 'user'], ['proofOfAddress', '🏠 Proof of address (utility bill or bank statement, last 3 months)', 'image/*,application/pdf', '']].map(([k, l, acc, cap]) => `<button type="button" class="kyc-up" data-kup="${k}" data-acc="${acc}" data-cap="${cap}"><span class="ic">⬜</span><span class="grow">${l}${k === 'idBack' ? '' : ' <span style="color:var(--error)">*</span>'}</span><span class="small muted" id="kn_${k}">Add</span></button>`).join('')}
         </div>
@@ -362,15 +362,30 @@ export async function kycScreen(el) {
       files[k] = up.ref; b.querySelector('.ic').textContent = '✅'; $('#kn_' + k, el).textContent = 'Added';
     } catch (err) { $('#kn_' + k, el).textContent = 'Try again'; toastErr(err); }
   }));
+  // NIN and voter's cards have no expiry date: hide that field for them.
+  const NO_EXPIRY = ['NIN', 'VOTERS_CARD'];
+  const ID_HINT = { NIN: ['11-digit NIN', 'numeric'], PASSPORT: ['e.g. A12345678', 'text'], DRIVERS_LICENCE: ['Licence number', 'text'], VOTERS_CARD: ['VIN on your card', 'text'] };
+  const syncId = () => {
+    const t = $('#f_idType', el)?.value; if (!t) return;
+    const none = NO_EXPIRY.includes(t);
+    $('#kexp', el).style.display = none ? 'none' : '';
+    $('#kexp', el).parentElement.style.gridTemplateColumns = none ? '1fr' : '';
+    if (none) $('#f_idExpiry', el).value = '';
+    const n = $('#f_idNumber', el), [ph, im] = ID_HINT[t] || ['', 'text'];
+    n.placeholder = ph; n.setAttribute('inputmode', im);
+  };
+  $('#f_idType', el)?.addEventListener('change', syncId);
+  syncId();
   $('#kycf', el)?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const v = readForm(e.target);
+    if (NO_EXPIRY.includes(v.idType)) v.idExpiry = '';
     const need = [['fullName', 'your full name'], ['dateOfBirth', 'your date of birth'], ['address', 'your address'], ['state', 'your state'], ['idNumber', 'your ID number']].find(([k]) => !v[k]);
     if (need) return toast('⚠️ Please add ' + need[1]);
     const dob = new Date(v.dateOfBirth), today = new Date();
     if (isNaN(dob) || dob > today) return toast('⚠️ Your date of birth is in the future (' + v.dateOfBirth + '). Check the year.');
     if (today.getFullYear() - dob.getFullYear() > 120) return toast('⚠️ Check the year of your date of birth');
-    if (v.idExpiry && new Date(v.idExpiry) < new Date(today.toISOString().slice(0, 10))) return toast('⚠️ This ID expired on ' + v.idExpiry + '. Use an ID that is still valid, or leave the expiry date empty if it has none.');
+    if (v.idExpiry && new Date(v.idExpiry) < new Date(today.toISOString().slice(0, 10))) return toast('⚠️ This ID expired on ' + v.idExpiry + '. Use an ID that is still valid.');
     for (const [k, l] of [['idFront', 'a photo of the front of your ID'], ['selfie', 'a selfie holding your ID'], ['proofOfAddress', 'your proof of address']]) if (!files[k]) return toast('⚠️ Please add ' + l);
     if (!v.consent) return toast('⚠️ Please confirm your details are true');
     await busy(e.target.querySelector('[type=submit]'), async () => {

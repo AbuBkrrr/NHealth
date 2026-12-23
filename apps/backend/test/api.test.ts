@@ -614,7 +614,7 @@ describe('identity form, role changes, blood banks and medicines', () => {
     expect((await request(app).post('/api/kyc/manual').set(auth(pat.token)).send(form)).status).toBe(400);
     const future = await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...form, idNumber: '12345678901', dateOfBirth: '2999-11-30' });
     expect(future.status).toBe(400); expect(future.body.error || future.body.message).toMatch(/future/);
-    const expired = await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...form, idNumber: '12345678901', idExpiry: '1990-03-30' });
+    const expired = await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...form, idType: 'PASSPORT', idNumber: 'A12345678', idExpiry: '1990-03-30' });
     expect(expired.status).toBe(400); expect(expired.body.error || expired.body.message).toMatch(/expired/);
     const sub = await request(app).post('/api/kyc/manual').set(auth(pat.token)).send({ ...form, idNumber: '12345678901' });
     expect(sub.body.status).toBe('IN_REVIEW');

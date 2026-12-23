@@ -108,6 +108,7 @@ export async function submitManualKyc(req: Request, res: Response) {
   if (isNaN(dob.getTime())) throw ApiError.badRequest('Enter a valid date of birth');
   if (dob > new Date()) throw ApiError.badRequest('Your date of birth is in the future. Check the year.');
   if (new Date().getFullYear() - dob.getFullYear() > 120) throw ApiError.badRequest('Check the year of your date of birth');
+  if (['NIN', 'VOTERS_CARD'].includes(String(b.idType))) b.idExpiry = undefined; // these IDs have no expiry date
   if (b.idExpiry && !isNaN(new Date(String(b.idExpiry)).getTime()) && String(b.idExpiry).slice(0, 10) < new Date().toISOString().slice(0, 10)) throw ApiError.badRequest('This ID has expired. Use an ID that is still valid, or leave the expiry date empty if it has none.');
   const files = ['idFront', 'idBack', 'selfie', 'proofOfAddress'].reduce((o: any, k) => { const r = strv(b[k], 2000); if (r) { const u = openUploadRef(r, req.user!.userId); if (!u) throw ApiError.badRequest('Upload the documents again'); o[k] = u; } return o; }, {});
   const form = {
