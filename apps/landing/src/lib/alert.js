@@ -16,8 +16,9 @@ function audio() {
   if (ctx.state === 'suspended') ctx.resume().catch(() => null);
   return ctx;
 }
-// Unlock audio on the first touch/click/key so later notifications can play.
-['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, function unlock() { audio(); window.removeEventListener(ev, unlock); }, { once: true, passive: true }));
+// Unlock audio on a touch/click/key so later notifications can play. Kept on every tap: phones suspend
+// sound again when the app goes to the background.
+['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => { if (!ctx || ctx.state !== 'running') audio(); }, { passive: true }));
 
 function tone(a, freq, start, dur, vol) {
   const o = a.createOscillator(), g = a.createGain();
@@ -96,13 +97,68 @@ function say(text) {
   // Android Chrome sometimes leaves a fresh utterance paused; nudge it.
   setTimeout(() => { try { if (s.paused) s.resume(); } catch { /* */ } }, 250);
 }
-/** Reads the announcement aloud with the device's built-in voice (no download). Several at once: said once. */
+// Recorded voice clips (public/voice), played through the same audio path as the chime. Phones and browsers
+// often keep the built-in speech engine silent (no voice installed, background tab, autoplay rules), so the
+// device voice is only a fallback for text that has no clip.
+const CLIPS = {
+  'You have a new message on N Health': 'message', 'You have a new booking on N Health': 'booking',
+  'You have an appointment on N Health soon': 'appt_soon', 'You have an appointment update on N Health': 'appt_update',
+  'You have a new order on N Health': 'order_new', 'You have an order update on N Health': 'order_update',
+  'You have a new request on N Health': 'request', 'You have a new lab update on N Health': 'lab',
+  'You have a payment update on N Health': 'payment', 'Emergency alert on N Health': 'emergency',
+  'You have a reminder on N Health': 'reminder', 'A new update is ready on N Health': 'update',
+  'You have a new notification on N Health': 'notification',
+};
+const buffers = {};
+function loadClip(a, key) {
+  if (!buffers[key]) {
+    buffers[key] = fetch('/voice/' + key + '.mp3').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('missing'))))
+      .then((b) => new Promise((ok, no) => { const pr = a.decodeAudioData(b, ok, no); if (pr && pr.then) pr.then(ok, no); }))
+      .catch((e) => { delete buffers[key]; throw e; });
+  }
+  return buffers[key];
+}
+let pendingClip = null; // { key, at }: audio was still locked (no tap yet); played on the next tap
+/** Plays a recorded clip; resolves false when it could not be played. */
+async function playClip(key, delay) {
+  const a = audio();
+  if (!a) return false;
+  if (a.state !== 'running') {
+    await Promise.race([a.resume().catch(() => null), new Promise((r) => setTimeout(r, 300))]);
+    if (a.state !== 'running') { pendingClip = { key, at: Date.now() }; return true; }
+  }
+  try {
+    const buf = await loadClip(a, key);
+    const src = a.createBufferSource(), g = a.createGain();
+    g.gain.value = 1;
+    src.buffer = buf; src.connect(g).connect(a.destination);
+    src.start(a.currentTime + delay);
+    return true;
+  } catch { return false; }
+}
+// On the first tap: play an announcement that arrived while sound was still locked (within a minute).
+['pointerdown', 'keydown', 'touchend'].forEach((ev) => window.addEventListener(ev, () => {
+  if (!pendingClip) return;
+  const c = pendingClip; pendingClip = null;
+  if (Date.now() - c.at < 60000) setTimeout(() => { const a = audio(); if (a && a.state === 'running') playClip(c.key, 0); }, 150);
+}, { capture: true, passive: true }));
+
+/** Reads the announcement aloud (recorded voice, or the device voice for other text). Several at once: said once. */
 export function speak(text, { force = false } = {}) {
   const p = alertPrefs();
-  if ((!p.voice && !force) || !('speechSynthesis' in window) || !text) return;
+  if ((!p.voice && !force) || !text) return;
   const now = Date.now();
   if (!force && now - lastSpoken < 4000) return;
   lastSpoken = now;
+  const key = CLIPS[String(text).replace(/[.!]+$/, '')];
+  if (key) {
+    playClip(key, 0.5).then((ok) => { if (!ok) deviceVoice(text); }).catch(() => deviceVoice(text));
+    return;
+  }
+  deviceVoice(text);
+}
+function deviceVoice(text) {
+  if (!('speechSynthesis' in window)) return;
   try {
     // after the chime; wait briefly for voices if the browser has not loaded them yet
     const go = () => { try { say(text); } catch { /* no speech on this device */ } };

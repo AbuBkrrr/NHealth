@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.12.23",
+    "date": "2026-12-23",
+    "title": "N-Health now speaks on every phone",
+    "items": [
+      "🔊 N-Health now says out loud what arrived, like a new message or booking, on Android phones and in web browsers too.",
+      "🪪 Choosing NIN or voter's card for verification no longer asks for an expiry date."
+    ],
+    "message": "N-Health now announces your new messages and bookings out loud on every phone. Tap Update now for the latest features."
+  },
+{
     "version": "2026.12.19.6",
     "date": "2026-12-19",
     "title": "Update now, every time",
