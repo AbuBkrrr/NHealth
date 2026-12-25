@@ -6,7 +6,7 @@ import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
 import { notify, getIo, escapeHtml } from '../../services/notify';
 import { sendEmail } from '../../services/email';
-import { sendWhatsApp } from '../../services/whatsapp';
+import { sendWhatsApp, sendWhatsAppText } from '../../services/whatsapp';
 import { str, uid } from './util';
 
 type Ticket = Awaited<ReturnType<typeof prisma.supportTicket.findFirst>> & {};
@@ -83,6 +83,21 @@ export async function ticketThread(req: Request, res: Response) {
   res.json({ ...t, guestToken: undefined, messages: await thread(t) });
 }
 
+/** Sends a staff reply to the person: on WhatsApp for WhatsApp conversations, otherwise in the app or by email. */
+export async function deliverStaffReply(t: NonNullable<Ticket>, reply: string) {
+  if (t.channel === 'whatsapp') {
+    const phone = t.userEmail.startsWith('whatsapp:') ? t.userEmail.slice(9) : (t.userId ? (await prisma.user.findUnique({ where: { id: t.userId }, select: { phone: true } }))?.phone : null);
+    if (phone && (await sendWhatsAppText(phone, reply))) return;
+  }
+  if (t.userId) {
+    await notify(t.userId, 'support', 'N-Health support replied', reply.slice(0, 160), { email: true, data: { ticketId: t.id } });
+    getIo()?.to(`user:${t.userId}`).emit('support:message', { ticketId: t.id });
+  } else if (!t.userEmail.startsWith('whatsapp:')) {
+    await sendEmail(t.userEmail, 'Re: your message to N-Health', 'N-Health support replied',
+      `${escapeHtml(reply).replace(/\n/g, '<br>')}<br><br><a href="${env.appUrl}/?help=1">Open the chat on N-Health</a> to continue the conversation.`);
+  }
+}
+
 /** POST /api/admin-ops/tickets/:id/reply { reply, close } - reply in the chat; the person also gets it by email (and in the app). */
 export async function replyTicket(req: Request, res: Response) {
   const reply = str(req.body?.reply, 5000);
@@ -90,15 +105,7 @@ export async function replyTicket(req: Request, res: Response) {
   if (!t0) throw ApiError.notFound('Ticket not found');
   if (reply) await prisma.supportMessage.create({ data: { ticketId: t0.id, authorId: uid(req), fromStaff: true, body: reply } });
   const t = await prisma.supportTicket.update({ where: { id: t0.id }, data: { repliedById: uid(req), repliedAt: new Date(), lastMessageAt: new Date(), status: req.body?.close ? 'closed' : 'answered', closedAt: req.body?.close ? new Date() : undefined } });
-  if (reply) {
-    if (t.userId) {
-      await notify(t.userId, 'support', 'N-Health support replied', reply.slice(0, 160), { email: true, data: { ticketId: t.id } });
-      getIo()?.to(`user:${t.userId}`).emit('support:message', { ticketId: t.id });
-    } else {
-      await sendEmail(t.userEmail, 'Re: your message to N-Health', 'N-Health support replied',
-        `${escapeHtml(reply).replace(/\n/g, '<br>')}<br><br><a href="${env.appUrl}/?help=1">Open the chat on N-Health</a> to continue the conversation.`);
-    }
-  }
+  if (reply) await deliverStaffReply(t, reply);
   res.json(t);
 }
 

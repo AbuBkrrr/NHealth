@@ -263,20 +263,22 @@ export async function verifyEmail(after) {
 /** Phone verification: the person enters their number, we send a 6-digit code by SMS, they type it back. */
 async function verifyPhone() {
   const me = state.user || {};
-  formModal('📱 Verify your phone', [{ name: 'phone', label: 'Your phone number', type: 'tel', inputmode: 'tel', autocomplete: 'tel', value: me.phone || '', placeholder: '0803 123 4567', required: true }], {
-    intro: '<p class="small muted">We will send a 6-digit code by SMS to this number.</p>', submit: 'Send code',
+  formModal('📱 Verify your phone', [{ name: 'phone', label: 'Your phone number', type: 'tel', inputmode: 'tel', autocomplete: 'tel', value: me.phone || '', placeholder: '0803 123 4567', required: true },
+    { name: 'channel', label: 'Send the code by', type: 'select', value: 'whatsapp', options: [['whatsapp', '💬 WhatsApp'], ['sms', '✉️ SMS']] }], {
+    intro: '<p class="small muted">We will send a 6-digit code to this number.</p>', submit: 'Send code',
     onSubmit: async (v) => {
-      const r = await post('/auth/verify-phone/send', { phone: v.phone });
+      const r = await post('/auth/verify-phone/send', { phone: v.phone, channel: v.channel });
       setTimeout(() => enterPhoneCode(r.phone || v.phone, r.channel), 50);
     },
   });
 }
 function enterPhoneCode(phone, channel) {
   formModal('📱 Enter the code', [{ name: 'code', label: `Code sent ${channel === 'whatsapp' ? 'on WhatsApp' : 'by SMS'} to ${esc(phone)}`, inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '123456', required: true }], {
-    intro: '<p class="small muted">The code expires in 10 minutes. <button class="link" type="button" id="resend">Send again</button> · <button class="link" type="button" id="chg">Change number</button></p>',
+    intro: `<p class="small muted">The code expires in 10 minutes. <button class="link" type="button" id="resend">Send again</button> · <button class="link" type="button" id="other">${channel === 'whatsapp' ? 'Send by SMS' : 'Send on WhatsApp'}</button> · <button class="link" type="button" id="chg">Change number</button></p>`,
     submit: 'Verify',
     onMount: (box, close) => {
-      box.querySelector('#resend').onclick = async () => { try { await post('/auth/verify-phone/send', { phone }); toast('Code sent again'); } catch (e) { toastErr(e); } };
+      box.querySelector('#resend').onclick = async () => { try { await post('/auth/verify-phone/send', { phone, channel }); toast('Code sent again'); } catch (e) { toastErr(e); } };
+      box.querySelector('#other').onclick = async () => { try { const r = await post('/auth/verify-phone/send', { phone, channel: channel === 'whatsapp' ? 'sms' : 'whatsapp' }); close?.(); setTimeout(() => enterPhoneCode(r.phone || phone, r.channel), 50); } catch (e) { toastErr(e); } };
       box.querySelector('#chg').onclick = () => { close?.(); setTimeout(verifyPhone, 50); };
     },
     onSubmit: async (v) => {
