@@ -1,5 +1,26 @@
 [
   {
+    "version": "2026.12.25.1",
+    "date": "2026-12-25",
+    "title": "Run N-Health from WhatsApp",
+    "admin": true,
+    "announce": false,
+    "items": [
+      "📊 Admins can now check stats, identity checks and support chats by sending a message to the N-Health WhatsApp number.",
+      "📝 Admins can now reply to support chats, post health tips and send notices from WhatsApp."
+    ]
+  },
+  {
+    "version": "2026.12.25",
+    "date": "2026-12-25",
+    "title": "Get your code on WhatsApp",
+    "items": [
+      "💬 When you verify your phone, you can now choose to get the code on WhatsApp or by SMS.",
+      "🙋 You can now message N-Health on WhatsApp and our team will reply there."
+    ],
+    "message": "You can now get your sign-up code on WhatsApp and chat with N-Health there. Tap Update now for the latest features."
+  },
+  {
     "version": "2026.12.23",
     "date": "2026-12-23",
     "title": "N-Health now speaks on every phone",

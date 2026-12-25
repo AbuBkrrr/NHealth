@@ -39,6 +39,25 @@ async function send(to: string, template: string, params: string[], button?: { s
   }
 }
 
+/** A free-text reply. Only allowed within 24 hours of the person's last message to the business number. */
+export async function sendWhatsAppText(to: string, text: string): Promise<boolean> {
+  const phone = normalisePhone(to);
+  if (!phone) return false;
+  if (!whatsappReady()) {
+    if (env.nodeEnv !== 'production') console.log(`[whatsapp:dev] to=${phone} text: ${text}`);
+    return false;
+  }
+  try {
+    await http.post(`${env.raw.WHATSAPP_API_BASE.replace(/\/$/, '')}/${env.raw.WHATSAPP_API_VERSION}/${env.raw.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+      { messaging_product: 'whatsapp', to: phone, type: 'text', text: { body: String(text).slice(0, 4000), preview_url: false } },
+      { headers: { Authorization: `Bearer ${env.raw.WHATSAPP_TOKEN}` } });
+    return true;
+  } catch (e: any) {
+    console.error('[whatsapp] reply failed', e?.response?.data?.error?.message || e?.message);
+    return false;
+  }
+}
+
 /** A one-time code (sign-in, phone check, password reset). */
 export const sendWhatsAppCode = (to: string, code: string) =>
   send(to, env.raw.WHATSAPP_TEMPLATE_OTP, [code], { sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] });

@@ -514,9 +514,12 @@ export async function sendVerifyPhone(req: Request, res: Response) {
   }
   if (!user.phone) throw ApiError.badRequest('Enter your phone number');
   const code = await issueOtp(user.phone, 'phone_verify', user.id);
-  // SMS first (works on every phone); WhatsApp if SMS isn't set up or fails. Never email: the code must reach the phone.
-  let channel = (await sendSms(user.phone, `Your N-Health verification code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'otp')) ? 'sms' : '';
-  if (!channel && (await sendWhatsAppCode(user.phone, code))) channel = 'whatsapp';
+  // The channel the person chose (WhatsApp or SMS) first; the other one if it isn't set up or fails. Never email: the code must reach the phone.
+  const bySms = async () => ((await sendSms(user!.phone!, `Your N-Health verification code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'otp')) ? 'sms' : '');
+  const byWa = async () => ((await sendWhatsAppCode(user!.phone!, code)) ? 'whatsapp' : '');
+  const order = req.body?.channel === 'whatsapp' ? [byWa, bySms] : [bySms, byWa];
+  let channel = '';
+  for (const tryIt of order) { if (!channel) channel = await tryIt(); }
   if (!channel) {
     if (env.nodeEnv !== 'production') return res.json({ message: 'Code logged on the server (development)', channel: 'dev', phone: user.phone });
     throw new ApiError(503, 'We could not send a code to this number right now. Check the number and try again in a few minutes.');

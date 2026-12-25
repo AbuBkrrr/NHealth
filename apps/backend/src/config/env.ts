@@ -25,6 +25,9 @@ const envSchema = z.object({
   WHATSAPP_TEMPLATE_LANG: z.string().default('en'),
   // Official WhatsApp API base: Meta's Graph API, or another official gateway (e.g. WhatsDesk) with the same API.
   WHATSAPP_API_BASE: z.string().default('https://graph.facebook.com'),
+  // Incoming WhatsApp messages (admin commands, customer replies): webhook /api/webhooks/whatsapp.
+  WHATSAPP_VERIFY_TOKEN: z.string().optional(), // any secret phrase; type the same in Meta → WhatsApp → Configuration
+  WHATSAPP_APP_SECRET: z.string().optional(), // Meta app → Settings → Basic → App secret (checks messages really come from Meta)
   // Marketing outreach only (never codes or account updates):
   BREVO_API_KEY: z.string().optional(), // marketing emails through Brevo
   BREVO_SENDER: z.string().optional(), // "Name <address>" verified in Brevo; defaults to EMAIL_FROM
