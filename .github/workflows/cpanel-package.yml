@@ -1,0 +1,49 @@
+# Builds the cPanel upload files (see deploy/cpanel/README.md) and publishes them to the
+# "cpanel-latest" release: nhealth-api.zip, nhealth-web.zip, nhealth-admin.zip.
+name: cPanel packages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cpanel-packages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Android and Windows installers for /downloads (built by native-apps.yml)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          d=apps/landing/public/downloads
+          if gh release download apps-latest -R "$GITHUB_REPOSITORY" -D "$d" -p 'N-Health*' -p apps.json -p assetlinks.json; then
+            mkdir -p apps/landing/public/.well-known && mv "$d/assetlinks.json" apps/landing/public/.well-known/assetlinks.json 2>/dev/null || true
+          else
+            echo "No app installers published yet."
+          fi
+      - name: Build the packages
+        run: bash deploy/cpanel/build.sh
+      - name: Publish to the "cpanel-latest" release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: cpanel-latest
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "cPanel packages (latest)" \
+              --notes "Upload files for cPanel hosting. Steps: deploy/cpanel/README.md" --latest=false
+          gh release upload "$TAG" out/nhealth-api.zip out/nhealth-web.zip out/nhealth-admin.zip out/README.md -R "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes "Built from ${GITHUB_SHA::7} on $(date -u +%F). Upload steps: deploy/cpanel/README.md"
