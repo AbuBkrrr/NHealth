@@ -1,0 +1,37 @@
+# N-Health web app (www.nhealth.com.ng) on cPanel. Upload as public_html/.htaccess
+Options -Indexes
+DirectoryIndex index.html
+<IfModule mod_rewrite.c>
+RewriteEngine On
+# Domain verification files (Meta, Google) answer on any host, without a redirect
+RewriteRule ^[a-z0-9]{20,}\.html$ - [L]
+# Always HTTPS, and www (the Android app and Google sign-in expect www.nhealth.com.ng)
+RewriteCond %{HTTPS} off [OR]
+RewriteCond %{HTTP_HOST} ^nhealth\.com\.ng$ [NC]
+RewriteRule ^ https://www.nhealth.com.ng%{REQUEST_URI} [R=301,L]
+# Public pages made by the API (find care, medicines, donations, health tips, sitemap)
+RewriteRule ^((find|medicines|donate|health-tips)(/.*)?|sitemap\.xml|robots\.txt)$ https://api.nhealth.com.ng/$1 [R=302,L,QSA]
+# Real files and folders as they are (assets, icons, downloads, .well-known/assetlinks.json)
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+# Everything else is the app
+RewriteRule ^ index.html [L]
+</IfModule>
+<IfModule mod_headers.c>
+Header always set X-Content-Type-Options "nosniff"
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+Header always set X-Frame-Options "DENY"
+Header always set Permissions-Policy "geolocation=(self), camera=(self), microphone=(self)"
+Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+<FilesMatch "\.(html|json|webmanifest)$|^sw\.js$">
+Header set Cache-Control "no-cache"
+</FilesMatch>
+</IfModule>
+<IfModule mod_expires.c>
+ExpiresActive On
+ExpiresByType application/javascript "access plus 1 year"
+ExpiresByType text/css "access plus 1 year"
+</IfModule>
+AddType application/manifest+json .webmanifest
+AddType application/vnd.android.package-archive .apk

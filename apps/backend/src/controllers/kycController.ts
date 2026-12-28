@@ -98,7 +98,7 @@ export async function submitManualKyc(req: Request, res: Response) {
   if (!user) throw ApiError.notFound('User not found');
   if (user.kycStatus === 'APPROVED') throw ApiError.conflict('Your identity is already verified');
   const b = req.body || {};
-  const required: [string, string][] = [['fullName', 'Full name as on your ID'], ['dateOfBirth', 'Date of birth'], ['address', 'Home address'], ['state', 'State'], ['idType', 'ID type'], ['idNumber', 'ID number'], ['idFront', 'Photo of the front of your ID'], ['selfie', 'Selfie holding your ID'], ['proofOfAddress', 'Proof of address']];
+  const required: [string, string][] = [['fullName', 'Full name as on your ID'], ['dateOfBirth', 'Date of birth'], ['address', 'Home address'], ['state', 'State'], ['idType', 'ID type'], ['idNumber', 'ID number'], ['idFront', 'Photo of the front of your ID'], ['selfie', 'Selfie holding your ID close to your face'], ['proofOfAddress', 'Proof of address']];
   const missing = required.filter(([k]) => !strv(b[k], 600)).map(([, l]) => l);
   if (missing.length) throw ApiError.badRequest('Please add: ' + missing.join(', '));
   if (!ID_TYPES[String(b.idType)]) throw ApiError.badRequest('Choose your ID type');

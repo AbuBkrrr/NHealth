@@ -6,7 +6,9 @@
 const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const run = (cmd) => execSync(cmd, { stdio: 'pipe', env: process.env, cwd: path.join(__dirname, '..') }).toString();
+// Prisma's own CLI through this Node (no npx: shared hosting often has no npx on the PATH).
+const PRISMA = `"${process.execPath}" "${require.resolve('prisma/build/index.js', { paths: [path.join(__dirname, '..')] })}"`;
+const run = (cmd) => execSync(cmd.replace(/^npx prisma/, PRISMA), { stdio: 'pipe', env: process.env, cwd: path.join(__dirname, '..') }).toString();
 const BASELINE_UNTIL = '20261101000000_reconcile_schema_drift';
 try {
   console.log(run('npx prisma migrate deploy'));

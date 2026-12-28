@@ -251,7 +251,7 @@ export function locate({ timeout = 10000, fresh = false } = {}) {
  * Takes a photo with the FRONT camera only (live preview, no gallery upload). Resolves with a JPEG File, or null if cancelled.
  * Phones without camera access in the browser fall back to the system camera opened on the front lens.
  */
-export function takeSelfie({ title = '🤳 Take a selfie', hint = 'Hold your ID next to your face, so both are clear.' } = {}) {
+export function takeSelfie({ title = '🤳 Take a selfie', hint = 'Hold your ID close to your face, so both are clear.' } = {}) {
   return new Promise((resolve) => {
     if (!navigator.mediaDevices?.getUserMedia) {
       if (matchMedia('(pointer: coarse)').matches) return pickFile('image/*', { capture: 'user' }).then(resolve);

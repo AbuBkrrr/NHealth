@@ -238,7 +238,7 @@ export function KycPage() {
     try { await api.post(`/admin-ops/kyc/${open.id}/decide`, { decision, note }); setOpen(null); reload(); } catch (e) { alert(getErrorMessage(e)); } finally { setBusy(false); }
   };
   const f = open?.form;
-  const FILES: [string, string][] = [['idFront', 'ID - front'], ['idBack', 'ID - back'], ['selfie', 'Selfie with ID'], ['proofOfAddress', 'Proof of address']];
+  const FILES: [string, string][] = [['idFront', 'ID - front'], ['idBack', 'ID - back'], ['selfie', 'Selfie holding ID close to the face'], ['proofOfAddress', 'Proof of address']];
   return (
     <div>
       <h1 className="page-title">Identity verifications (KYC)</h1>

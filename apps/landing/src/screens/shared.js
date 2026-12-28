@@ -335,7 +335,7 @@ export async function kycScreen(el) {
         ${field({ name: 'idType', label: 'ID type', type: 'select', required: true, value: ID_FROM_PROFILE[pp.nationalIdType] || 'NIN', options: [['NIN', 'National ID (NIN slip or card)'], ['PASSPORT', 'International passport'], ['DRIVERS_LICENCE', "Driver's licence"], ['VOTERS_CARD', "Voter's card"]] })}
         <div class="form-row">${field({ name: 'idNumber', label: 'ID number', required: true, inputmode: 'numeric', placeholder: '11-digit NIN' })}<span id="kexp">${field({ name: 'idExpiry', label: 'Expiry date', type: 'date' })}</span></div>
         <div class="kyc-uploads">
-          ${[['idFront', '🪪 Front of your ID', 'image/*,application/pdf', ''], ['idBack', '🪪 Back of your ID (if it has one)', 'image/*,application/pdf', ''], ['selfie', '🤳 Selfie holding your ID (front camera)', 'image/*', 'user'], ['proofOfAddress', '🏠 Proof of address (utility bill or bank statement, last 3 months)', 'image/*,application/pdf', '']].map(([k, l, acc, cap]) => `<button type="button" class="kyc-up" data-kup="${k}" data-acc="${acc}" data-cap="${cap}"><span class="ic">⬜</span><span class="grow">${l}${k === 'idBack' ? '' : ' <span style="color:var(--error)">*</span>'}</span><span class="small muted" id="kn_${k}">Add</span></button>`).join('')}
+          ${[['idFront', '🪪 Front of your ID', 'image/*,application/pdf', ''], ['idBack', '🪪 Back of your ID (if it has one)', 'image/*,application/pdf', ''], ['selfie', '🤳 Selfie holding your ID close to your face', 'image/*', 'user'], ['proofOfAddress', '🏠 Proof of address (utility bill or bank statement, last 3 months)', 'image/*,application/pdf', '']].map(([k, l, acc, cap]) => `<button type="button" class="kyc-up" data-kup="${k}" data-acc="${acc}" data-cap="${cap}"><span class="ic">⬜</span><span class="grow">${l}${k === 'idBack' ? '' : ' <span style="color:var(--error)">*</span>'}</span><span class="small muted" id="kn_${k}">Add</span></button>`).join('')}
         </div>
         <label class="check"><input type="checkbox" name="consent"> <span>I confirm these details are true and agree that N-Health may check them to verify my identity.</span></label>
         <button class="btn btn-primary btn-block mt8" type="submit">Submit for verification</button>
@@ -388,7 +388,7 @@ export async function kycScreen(el) {
     if (isNaN(dob) || dob > today) return toast('⚠️ Your date of birth is in the future (' + v.dateOfBirth + '). Check the year.');
     if (today.getFullYear() - dob.getFullYear() > 120) return toast('⚠️ Check the year of your date of birth');
     if (v.idExpiry && new Date(v.idExpiry) < new Date(today.toISOString().slice(0, 10))) return toast('⚠️ This ID expired on ' + v.idExpiry + '. Use an ID that is still valid.');
-    for (const [k, l] of [['idFront', 'a photo of the front of your ID'], ['selfie', 'a selfie holding your ID'], ['proofOfAddress', 'your proof of address']]) if (!files[k]) return toast('⚠️ Please add ' + l);
+    for (const [k, l] of [['idFront', 'a photo of the front of your ID'], ['selfie', 'a selfie holding your ID close to your face'], ['proofOfAddress', 'your proof of address']]) if (!files[k]) return toast('⚠️ Please add ' + l);
     if (!v.consent) return toast('⚠️ Please confirm your details are true');
     await busy(e.target.querySelector('[type=submit]'), async () => {
       await post('/kyc/manual', { ...v, ...files, idExpiry: v.idExpiry || undefined });
