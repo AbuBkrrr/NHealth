@@ -1,11 +1,12 @@
 [
   {
-    "version": "2026.12.28",
+    "version": "2026.12.28.1",
     "date": "2026-12-28",
-    "title": "Clearer identity photo",
+    "title": "Smoother account checks",
     "announce": false,
     "items": [
-      "🤳 Identity checks now ask for a selfie holding your ID close to your face, so your check goes through faster."
+      "🤳 Identity checks now ask for a selfie holding your ID close to your face, so your check goes through faster.",
+      "📧 The email with your confirmation code now has a button that takes you straight back to your dashboard."
     ]
   },
 {
