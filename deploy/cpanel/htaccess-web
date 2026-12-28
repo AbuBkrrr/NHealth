@@ -3,6 +3,8 @@ Options -Indexes
 DirectoryIndex index.html
 <IfModule mod_rewrite.c>
 RewriteEngine On
+# Domain verification files (Meta, Google) answer on any host, without a redirect
+RewriteRule ^[a-z0-9]{20,}\.html$ - [L]
 # Always HTTPS, and www (the Android app and Google sign-in expect www.nhealth.com.ng)
 RewriteCond %{HTTPS} off [OR]
 RewriteCond %{HTTP_HOST} ^nhealth\.com\.ng$ [NC]
