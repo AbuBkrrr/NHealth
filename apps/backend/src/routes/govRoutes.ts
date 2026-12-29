@@ -1,0 +1,27 @@
+import { Router } from 'express';
+import { requireAuth, requireRole, requireSuperAdmin } from '../middleware/auth';
+import { asyncHandler } from '../utils/asyncHandler';
+import { sensitiveLimiter } from '../middleware/rateLimit';
+import * as gov from '../controllers/govController';
+
+/** Government console: officials see their own state; admins any state; super admins manage the accounts. */
+export const govRouter = Router();
+govRouter.use(requireAuth);
+govRouter.get('/overview', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler(gov.govOverview));
+govRouter.post('/budget', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler(gov.govAddBudget));
+govRouter.patch('/budget/:id', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler(gov.govUpdateBudget));
+govRouter.delete('/budget/:id', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler(gov.govDeleteBudget));
+govRouter.get('/accounts', requireRole('ADMIN'), requireSuperAdmin, asyncHandler(gov.listGovAccounts));
+govRouter.post('/accounts', requireRole('ADMIN'), requireSuperAdmin, asyncHandler(gov.createGovAccount));
+govRouter.patch('/accounts/:id', requireRole('ADMIN'), requireSuperAdmin, asyncHandler(gov.updateGovAccount));
+govRouter.get('/facility-search', requireRole('ADMIN'), requireSuperAdmin, asyncHandler(gov.searchFacilities));
+
+/** Desk officers at public facilities. */
+export const deskRouter = Router();
+deskRouter.use(requireAuth, requireRole('DESK_OFFICER'));
+deskRouter.get('/me', asyncHandler(gov.deskMe));
+deskRouter.get('/patients', asyncHandler(gov.deskFindPatients));
+deskRouter.post('/patients', asyncHandler(gov.deskRegisterPatient));
+deskRouter.post('/phone-code', sensitiveLimiter, asyncHandler(gov.deskSendPhoneCode));
+deskRouter.post('/visits', asyncHandler(gov.deskCheckIn));
+deskRouter.put('/resources', asyncHandler(gov.deskSaveResources));

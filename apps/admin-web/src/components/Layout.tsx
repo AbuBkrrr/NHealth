@@ -27,14 +27,23 @@ export function Layout() {
       <aside className="sidebar">
         <div className="sidebar-logo">
           <img src="/icon.svg" alt="" width={26} height={26} style={{ verticalAlign: -7, marginRight: 8, borderRadius: 6 }} />
-          N-Health Admin
+          {user?.role === 'GOVERNMENT' ? 'N-Health Government' : user?.role === 'DESK_OFFICER' ? 'N-Health Front Desk' : 'N-Health Admin'}
           {user?.isSuperAdmin && <span className="sidebar-badge">SUPER</span>}
         </div>
+        {user?.role === 'GOVERNMENT' ? (
+          <NavLink to="/government" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>Government console</NavLink>
+        ) : user?.role === 'DESK_OFFICER' ? (
+          <NavLink to="/desk" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>Front desk</NavLink>
+        ) : (
+          <>
         <NavLink to="/" end className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
           Dashboard
         </NavLink>
         <NavLink to="/users" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
           Users
+        </NavLink>
+        <NavLink to="/government" end className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+          Government console
         </NavLink>
         {[['/operations', 'Operations'], ['/activity', 'Activity'], ['/verifications', 'Provider verification'], ['/kyc', 'Identity (KYC)'], ['/facilities', 'Facility directory'], ['/gigs', 'Health jobs'], ['/campaigns', 'Donation campaigns'], ['/finance', 'Fees & payouts'], ['/bank-checks', 'Bank account checks'], ['/cash-checks', 'Cash checks'], ['/revenue', 'Revenue'], ['/payouts', 'Coin payments by provider'], ['/tickets', 'Support tickets'], ['/catalogs', 'Catalogs & rates']].map(([to, label]) => (
           <NavLink key={to} to={to} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
@@ -52,6 +61,9 @@ export function Layout() {
             <NavLink to="/releases" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
               App updates
             </NavLink>
+            <NavLink to="/government/accounts" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+              Government accounts
+            </NavLink>
             <NavLink to="/admins" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
               Admin Accounts
             </NavLink>
@@ -61,6 +73,8 @@ export function Layout() {
             <NavLink to="/audit-log" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
               Audit Log
             </NavLink>
+          </>
+        )}
           </>
         )}
         <NavLink to="/security" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>

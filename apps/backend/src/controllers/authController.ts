@@ -39,12 +39,13 @@ function publicUser(user: any, role: string, roles: string[]) {
     timezone: user.timezone, kycStatus: user.kycStatus, verificationStatus: user.verificationStatus,
     emailVerified: !!user.emailVerifiedAt, mustConfirmEmail: !!(user as any).emailVerifyRequired && !user.emailVerifiedAt, phoneVerified: !!user.phoneVerifiedAt, referralCode: user.referralCode,
     dataConsent: !!user.dataConsentAt, providerTerms: !!user.providerTermsAt, pharmacySla: !!user.pharmacySlaAt, twoFactor: user.twoFactorMethod || null, requestsPausedAt: user.requestsPausedAt || null,
+    govState: user.govState || null, deskFacilityId: user.deskFacilityId || null,
   };
 }
 
 function tokenFor(user: any, role: string) {
-  // Admin sessions reach every patient's data: they expire after 12 hours. Others use JWT_EXPIRES_IN (7 days).
-  return signToken({ userId: user.id, role: role as any, isSuperAdmin: user.isSuperAdmin, tv: user.tokenVersion ?? 0 } as any, env.jwtSecret, role === 'ADMIN' ? '12h' : env.jwtExpiresIn);
+  // Admin, government and desk officer sessions reach many patients' data: they expire after 12 hours. Others use JWT_EXPIRES_IN (7 days).
+  return signToken({ userId: user.id, role: role as any, isSuperAdmin: user.isSuperAdmin, tv: user.tokenVersion ?? 0 } as any, env.jwtSecret, ['ADMIN', 'GOVERNMENT', 'DESK_OFFICER'].includes(role) ? '12h' : env.jwtExpiresIn);
 }
 
 // The passwords people pick most often (leaked-password lists): refused everywhere a password is set.
@@ -207,6 +208,7 @@ function buildRolesArray(u: any): string[] {
   if (u.nurseProfile) roles.push('NURSE');
   if (u.institutionProfile) roles.push('INSTITUTION');
   if (u.isSuperAdmin || u.role === 'ADMIN') roles.push('ADMIN');
+  if (u.role === 'GOVERNMENT' || u.role === 'DESK_OFFICER') roles.push(u.role);
   return roles;
 }
 
@@ -235,6 +237,9 @@ export async function register(req: Request, res: Response) {
 
   if (data.role === 'ADMIN') {
     throw ApiError.forbidden('Admin accounts cannot self-register - ask a super admin to create one.');
+  }
+  if (data.role === 'GOVERNMENT' || data.role === 'DESK_OFFICER') {
+    throw ApiError.forbidden('Government and desk officer accounts are created by an N-Health super admin.');
   }
 
   const existing = await getUserWithProfiles({ email: data.email.toLowerCase() });

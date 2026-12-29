@@ -26,6 +26,8 @@ import { NurseDashboardPage } from './pages/NurseDashboardPage';
 import { PharmacyDashboardPage } from './pages/PharmacyDashboardPage';
 import { LabDashboardPage } from './pages/LabDashboardPage';
 import { AmbulanceDashboardPage } from './pages/AmbulanceDashboardPage';
+import { GovernmentPage, GovAccountsPage } from './pages/GovernmentPage';
+import { DeskPage } from './pages/DeskPage';
 
 // Role-based home route
 function RoleBasedHome() {
@@ -35,6 +37,8 @@ function RoleBasedHome() {
   
   // Route based on role - ADMIN only
   if (user.role === 'ADMIN') return <DashboardPage />;
+  if (user.role === 'GOVERNMENT') return <Navigate to="/government" replace />;
+  if (user.role === 'DESK_OFFICER') return <Navigate to="/desk" replace />;
   
   // All other roles redirect to their specific dashboards
   return <Navigate to={`/${user.role.toLowerCase()}`} />;
@@ -119,6 +123,8 @@ export default function App() {
             }
           >
             <Route index element={<RoleBasedHome />} />
+            <Route path="government" element={<GovernmentPage />} />
+            <Route path="desk" element={<DeskPage />} />
             <Route path="users" element={<UsersPage />} />
             <Route path="operations" element={<OpsDashboardPage />} />
             <Route path="activity" element={<ActivityPage />} />
@@ -137,6 +143,14 @@ export default function App() {
             <Route path="revenue" element={<RevenuePage />} />
             <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="users/:id" element={<UserDetailPage />} />
+            <Route
+              path="government/accounts"
+              element={
+                <SuperAdminRoute>
+                  <GovAccountsPage />
+                </SuperAdminRoute>
+              }
+            />
             <Route
               path="admins"
               element={
