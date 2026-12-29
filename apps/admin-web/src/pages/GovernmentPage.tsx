@@ -96,6 +96,98 @@ function BudgetEditor({ data, reload, state }: { data: any; reload: () => void; 
   );
 }
 
+/** Search box that picks a facility or an institution. */
+function BasePicker({ kind, onPick }: { kind: 'facility' | 'institution'; onPick: (x: any) => void }) {
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<any[]>([]);
+  useEffect(() => {
+    if (q.trim().length < 2) { setRows([]); return undefined; }
+    const t = setTimeout(() => api.get(kind === 'facility' ? '/gov/facility-search' : '/gov/institution-search', { params: { q } }).then((r) => setRows(r.data)).catch(() => null), 300);
+    return () => clearTimeout(t);
+  }, [q, kind]);
+  return (
+    <div>
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === 'facility' ? 'Type a facility name' : 'Type a hospital name'} />
+      {rows.length > 0 && (
+        <div className="card" style={{ marginTop: 6, padding: 6, maxHeight: 200, overflowY: 'auto' }}>
+          {rows.map((x) => <button type="button" key={x.id} className="outline" style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: 4 }} onClick={() => { onPick(x); setQ(x.name); setRows([]); }}>{x.name} <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{[x.lga || x.city, x.state].filter(Boolean).join(', ')}</span></button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Tag an ambulance's home base: a facility, an institution, or an LGA and ward. */
+function TagAmbulance({ amb, lockState, onDone, onCancel }: { amb: any; lockState?: string; onDone: () => void; onCancel: () => void }) {
+  const [mode, setMode] = useState<'facility' | 'institution' | 'area'>(amb.baseInstitutionId ? 'institution' : amb.baseFacilityId ? 'facility' : 'facility');
+  const [f, setF] = useState<any>({ state: amb.state || lockState || '', lga: amb.lga || '', ward: amb.ward || '', facilityId: null, institutionId: null });
+  const [err, setErr] = useState('');
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('');
+    const body: any = { ward: f.ward || undefined };
+    if (mode === 'facility') { if (!f.facilityId) return setErr('Choose a facility'); body.facilityId = f.facilityId; body.institutionId = null; }
+    if (mode === 'institution') { if (!f.institutionId) return setErr('Choose a hospital'); body.institutionId = f.institutionId; body.facilityId = null; body.state = lockState || f.state || undefined; body.lga = f.lga || undefined; }
+    if (mode === 'area') { if (!f.lga) return setErr('Enter the LGA'); body.state = lockState || f.state; body.lga = f.lga; body.facilityId = null; body.institutionId = null; }
+    try { await api.patch(`/gov/ambulances/${amb.id}`, body); onDone(); } catch (x) { setErr(getErrorMessage(x)); }
+  };
+  return (
+    <form onSubmit={save} className="card" style={{ background: 'var(--bg, #F8F9FA)', margin: '8px 0' }}>
+      <b>Base for {amb.vehicleNumber || 'ambulance'}</b>
+      <div className="row-actions" style={{ margin: '10px 0' }}>
+        {([['facility', 'A facility'], ['institution', 'A hospital on N-Health'], ['area', 'An LGA and ward']] as const).map(([k, l]) => <button key={k} type="button" className={mode === k ? '' : 'outline'} onClick={() => setMode(k)}>{l}</button>)}
+      </div>
+      {mode === 'facility' && <div className="field"><label>Facility</label><BasePicker kind="facility" onPick={(x) => setF({ ...f, facilityId: x.id })} /></div>}
+      {mode === 'institution' && <div className="field"><label>Hospital</label><BasePicker kind="institution" onPick={(x) => setF({ ...f, institutionId: x.id })} /></div>}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+        {mode !== 'facility' && <div className="field"><label>State</label><input value={lockState || f.state} disabled={!!lockState} onChange={(e) => setF({ ...f, state: e.target.value })} required={mode === 'area'} /></div>}
+        {mode !== 'facility' && <div className="field"><label>LGA</label><input value={f.lga} onChange={(e) => setF({ ...f, lga: e.target.value })} required={mode === 'area'} /></div>}
+        <div className="field"><label>Ward (optional)</label><input value={f.ward} onChange={(e) => setF({ ...f, ward: e.target.value })} /></div>
+      </div>
+      {mode === 'facility' && <p className="page-subtitle" style={{ marginTop: 0 }}>State and LGA are taken from the facility.</p>}
+      {err && <div className="error-text">{err}</div>}
+      <div className="row-actions"><button type="submit">Save base</button><button type="button" className="outline" onClick={onCancel}>Cancel</button></div>
+    </form>
+  );
+}
+
+/** Ambulances stationed in the state, with their base; admins also see ambulances with no state yet. */
+function AmbulanceTable({ rows, isGov, state, reload }: { rows: any[]; isGov: boolean; state: string; reload: () => void }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [untagged, setUntagged] = useState<any[] | null>(null);
+  const loadUntagged = () => api.get('/gov/ambulances', { params: { untagged: 1 } }).then((r) => setUntagged(r.data)).catch(() => null);
+  const base = (a: any) => a.baseFacility || a.baseInstitution || (a.lga ? 'LGA only' : 'Not set');
+  const table = (list: any[], lock?: string) => (
+    <table>
+      <thead><tr><th>Vehicle</th><th>Operator</th><th>Base</th><th>LGA</th><th>Ward</th><th>Status</th><th /></tr></thead>
+      <tbody>
+        {list.map((a) => (
+          <React.Fragment key={a.id}>
+            <tr>
+              <td><b>{a.vehicleNumber || '–'}</b><div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{a.vehicleType ? nice(a.vehicleType) : ''}</div></td>
+              <td>{a.operatorName || '–'}</td>
+              <td>{base(a)}</td><td>{a.lga || '–'}</td><td>{a.ward || '–'}</td>
+              <td><span className={`badge ${a.isAvailable ? 'badge-active' : 'badge-inactive'}`}>{a.isAvailable ? 'On duty' : 'Off duty'}</span></td>
+              <td><button className="outline" onClick={() => setEditing(editing === a.id ? null : a.id)}>Tag base</button></td>
+            </tr>
+            {editing === a.id && <tr><td colSpan={7}><TagAmbulance amb={a} lockState={lock} onCancel={() => setEditing(null)} onDone={() => { setEditing(null); reload(); if (untagged) loadUntagged(); }} /></td></tr>}
+          </React.Fragment>
+        ))}
+        {!list.length && <tr><td colSpan={7} className="page-subtitle">No ambulances here yet.</td></tr>}
+      </tbody>
+    </table>
+  );
+  return (
+    <>
+      <Card title={`Ambulances based in ${state} State`} sub="Tag each ambulance to the facility, hospital, or LGA and ward where it is stationed.">{table(rows, isGov ? state : undefined)}</Card>
+      {!isGov && (
+        <Card title="Ambulances with no base yet" sub="These are not counted in any state until they are tagged.">
+          {untagged ? table(untagged) : <button className="outline" onClick={loadUntagged}>Show them</button>}
+        </Card>
+      )}
+    </>
+  );
+}
+
 /** Government console: one state's health system on N-Health. Officials see their own state; admins choose one. */
 export function GovernmentPage() {
   const { user } = useAuth();
@@ -248,11 +340,14 @@ export function GovernmentPage() {
                 <StatTile value={data.emergency.open} label="Open now" />
                 <StatTile value={data.emergency.medianMinutesToAccept == null ? '–' : `${data.emergency.medianMinutesToAccept} min`} label="Median time to dispatch" />
                 <StatTile value={data.emergency.medianMinutesToArrive == null ? '–' : `${data.emergency.medianMinutesToArrive} min`} label="Median time to arrival" />
-                <StatTile value={`${data.emergency.ambulances.available} / ${data.emergency.ambulances.total}`} label="Ambulances available (all on N-Health)" />
+                <StatTile value={`${data.emergency.ambulances.available} / ${data.emergency.ambulances.total}`} label="Ambulances on duty in the state" />
                 <StatTile value={data.emergency.ambulances.activeLast24h} label="Ambulances active in 24 h" />
                 <StatTile value={`${data.emergency.emergencyRooms.open} / ${data.emergency.emergencyRooms.total}`} label="Emergency rooms open" />
                 <StatTile value={data.emergency.emergencyRooms.bedsAvailable} label="Emergency beds free" />
               </div>
+              {data.emergency.ambulances.untagged ? <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid #B06000' }}>{plural(data.emergency.ambulances.untagged, 'ambulance has', 'ambulances have')} no base yet, so no state counts them. Tag them below.</div> : null}
+              <Card title="Ambulances by LGA"><Bars rows={data.emergency.ambulances.byLga.map((d: any) => ({ label: d.name, value: d.count }))} /></Card>
+              <AmbulanceTable rows={data.emergency.ambulances.list} isGov={isGov} state={data.state} reload={load} />
               <Card title="Requests by type"><Bars rows={data.emergency.byType.map((d: any) => ({ label: nice(d.name), value: d.count }))} /></Card>
               <Card title="Emergency rooms" sub="As last updated by each hospital.">
                 <table>

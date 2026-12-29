@@ -229,7 +229,7 @@ export async function govOverview(req: Request, res: Response) {
     prisma.user.findMany({ where: { role: 'DESK_OFFICER', isActive: true, deskFacilityId: { not: null } }, select: { deskFacilityId: true } }),
     prisma.healthBudgetLine.findMany({ where: { state: ci(state), year }, orderBy: [{ category: 'asc' }, { name: 'asc' }] }),
     prisma.emergencyRequest.findMany({ where: { requestedAt: { gte: since }, patient: { state: ci(state) } }, select: { status: true, requestedAt: true, acceptedAt: true, arrivedAt: true, completedAt: true, type: true } }),
-    prisma.ambulanceProfile.findMany({ select: { isAvailable: true, lastLocationAt: true } }),
+    prisma.ambulanceProfile.findMany({ where: { state: ci(state) }, select: { id: true, vehicleNumber: true, operatorName: true, vehicleType: true, phone: true, isAvailable: true, lastLocationAt: true, lga: true, ward: true, baseFacilityId: true, baseInstitutionId: true } }),
     prisma.institutionProfile.findMany({ where: { state: ci(state), emergencyCare: true }, select: { name: true, erOpen: true, bedsAvailable: true, bedsTotal: true, erDoctorsOnDuty: true, erNursesOnDuty: true, erUpdatedAt: true } }),
   ]);
 
@@ -310,7 +310,13 @@ export async function govOverview(req: Request, res: Response) {
     medianMinutesToAccept: median(emergencies.map((e) => mins(e.requestedAt, e.acceptedAt)).filter((x): x is number => x != null && x >= 0)),
     medianMinutesToArrive: median(emergencies.map((e) => mins(e.requestedAt, e.arrivedAt)).filter((x): x is number => x != null && x >= 0)),
     byType: (() => { const m = new Map<string, number>(); for (const e of emergencies) m.set(e.type, (m.get(e.type) || 0) + 1); return top(m, 10); })(),
-    ambulances: { total: ambulances.length, available: ambulances.filter((a) => a.isAvailable).length, activeLast24h: ambulances.filter((a) => a.lastLocationAt && a.lastLocationAt > new Date(Date.now() - DAY)).length },
+    ambulances: {
+      total: ambulances.length, available: ambulances.filter((a) => a.isAvailable).length, activeLast24h: ambulances.filter((a) => a.lastLocationAt && a.lastLocationAt > new Date(Date.now() - DAY)).length,
+      byLga: (() => { const m = new Map<string, number>(); for (const a of ambulances) m.set(a.lga || 'LGA not set', (m.get(a.lga || 'LGA not set') || 0) + 1); return top(m, 50); })(),
+      list: await ambulanceList(ambulances),
+      // ambulances with no state yet: only admins can see and tag them
+      untagged: req.user!.role === 'ADMIN' ? await prisma.ambulanceProfile.count({ where: { OR: [{ state: null }, { state: '' }] } }) : null,
+    },
     emergencyRooms: { total: ers.length, open: ers.filter((e) => e.erOpen).length, bedsAvailable: ers.reduce((a, e) => a + e.bedsAvailable, 0), doctorsOnDuty: ers.reduce((a, e) => a + e.erDoctorsOnDuty, 0), nursesOnDuty: ers.reduce((a, e) => a + e.erNursesOnDuty, 0), list: ers },
   };
 
@@ -442,6 +448,90 @@ export async function searchFacilities(req: Request, res: Response) {
   const q = String(req.query.q || '').trim();
   if (q.length < 2) return res.json([]);
   const where: any = { hidden: false, name: { contains: q, mode: 'insensitive' } };
-  if (req.query.state) where.state = ci(String(req.query.state));
+  if (req.user!.role === 'GOVERNMENT') where.state = ci(await govState(req));
+  else if (req.query.state) where.state = ci(String(req.query.state));
   res.json(await prisma.facilityListing.findMany({ where, select: { id: true, name: true, category: true, lga: true, state: true }, take: 20, orderBy: { name: 'asc' } }));
+}
+
+// ============================================================
+// Ambulance home bases
+// ============================================================
+
+/** Adds the base facility / institution names to ambulance rows. */
+async function ambulanceList(rows: { baseFacilityId: string | null; baseInstitutionId: string | null; [k: string]: any }[]) {
+  const fids = [...new Set(rows.map((r) => r.baseFacilityId).filter(Boolean))] as string[];
+  const iids = [...new Set(rows.map((r) => r.baseInstitutionId).filter(Boolean))] as string[];
+  const [fac, inst] = await Promise.all([
+    fids.length ? prisma.facilityListing.findMany({ where: { id: { in: fids } }, select: { id: true, name: true } }) : Promise.resolve([] as { id: string; name: string }[]),
+    iids.length ? prisma.institutionProfile.findMany({ where: { id: { in: iids } }, select: { id: true, name: true } }) : Promise.resolve([] as { id: string; name: string }[]),
+  ]);
+  const f = new Map<string, string>(fac.map((x) => [x.id, x.name] as [string, string])), i = new Map<string, string>(inst.map((x) => [x.id, x.name] as [string, string]));
+  return rows.map((r) => ({ ...r, baseFacility: r.baseFacilityId ? f.get(r.baseFacilityId) || null : null, baseInstitution: r.baseInstitutionId ? i.get(r.baseInstitutionId) || null : null }));
+}
+
+const AMB_SELECT = { id: true, vehicleNumber: true, operatorName: true, vehicleType: true, phone: true, isAvailable: true, lastLocationAt: true, state: true, lga: true, ward: true, baseFacilityId: true, baseInstitutionId: true, baseTaggedAt: true } as const;
+
+/** GET /api/gov/ambulances?state=&untagged=1 - ambulances in a state; admins can also list those with no state. */
+export async function govAmbulances(req: Request, res: Response) {
+  const untagged = req.query.untagged === '1' && req.user!.role === 'ADMIN';
+  const where: any = untagged ? { OR: [{ state: null }, { state: '' }] } : { state: ci(await govState(req)) };
+  const rows = await prisma.ambulanceProfile.findMany({ where, select: AMB_SELECT, orderBy: [{ lga: 'asc' }, { vehicleNumber: 'asc' }], take: 500 });
+  res.json(await ambulanceList(rows));
+}
+
+const tagSchema = z.object({
+  state: z.string().trim().min(2).max(60).optional(),
+  lga: z.string().trim().max(80).optional(),
+  ward: z.string().trim().max(80).optional(),
+  facilityId: z.string().uuid().nullable().optional(),
+  institutionId: z.string().uuid().nullable().optional(),
+});
+
+/**
+ * PATCH /api/gov/ambulances/:id - tag an ambulance's home base: a facility, an institution, or an LGA and ward.
+ * A facility or institution fills in state and LGA (and ward) from its own record. Officials can only tag
+ * ambulances in their own state, and cannot move them to another state.
+ */
+export async function govTagAmbulance(req: Request, res: Response) {
+  const d = tagSchema.parse(req.body);
+  const amb = await prisma.ambulanceProfile.findUnique({ where: { id: req.params.id } });
+  if (!amb) throw ApiError.notFound('Ambulance not found');
+  const isGov = req.user!.role === 'GOVERNMENT';
+  const mine = isGov ? await govState(req) : null;
+  if (isGov && (amb.state || '').toLowerCase() !== mine!.toLowerCase()) throw ApiError.notFound('Ambulance not found');
+
+  const data: any = { baseTaggedById: req.user!.userId, baseTaggedAt: new Date() };
+  if (d.state !== undefined) data.state = d.state;
+  if (d.lga !== undefined) data.lga = d.lga || null;
+  if (d.ward !== undefined) data.ward = d.ward || null;
+  if (d.facilityId !== undefined) {
+    data.baseFacilityId = d.facilityId;
+    if (d.facilityId) {
+      const f = await prisma.facilityListing.findUnique({ where: { id: d.facilityId }, select: { state: true, lga: true, ward: true } });
+      if (!f) throw ApiError.notFound('Facility not found');
+      if (f.state) data.state = f.state; if (f.lga) data.lga = f.lga; if (f.ward && d.ward === undefined) data.ward = f.ward;
+    }
+  }
+  if (d.institutionId !== undefined) {
+    data.baseInstitutionId = d.institutionId;
+    if (d.institutionId) {
+      const i = await prisma.institutionProfile.findUnique({ where: { id: d.institutionId }, select: { state: true } });
+      if (!i) throw ApiError.notFound('Institution not found');
+      if (i.state) data.state = i.state;
+    }
+  }
+  if (isGov && data.state && String(data.state).toLowerCase() !== mine!.toLowerCase()) throw ApiError.badRequest(`You can only tag ambulances to bases in ${mine} State`);
+  const updated = await prisma.ambulanceProfile.update({ where: { id: amb.id }, data, select: AMB_SELECT });
+  await logAction(req.user!.userId, 'TAG_AMBULANCE', 'AmbulanceProfile', amb.id, JSON.stringify(d));
+  res.json((await ambulanceList([updated]))[0]);
+}
+
+/** GET /api/gov/institution-search?q= - hospitals on N-Health, to tag an ambulance base. */
+export async function searchInstitutions(req: Request, res: Response) {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) return res.json([]);
+  const where: any = { name: { contains: q, mode: 'insensitive' } };
+  if (req.user!.role === 'GOVERNMENT') where.state = ci(await govState(req));
+  else if (req.query.state) where.state = ci(String(req.query.state));
+  res.json(await prisma.institutionProfile.findMany({ where, select: { id: true, name: true, city: true, state: true }, take: 20, orderBy: { name: 'asc' } }));
 }

@@ -14,7 +14,10 @@ govRouter.delete('/budget/:id', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler
 govRouter.get('/accounts', requireRole('ADMIN'), requireSuperAdmin, asyncHandler(gov.listGovAccounts));
 govRouter.post('/accounts', requireRole('ADMIN'), requireSuperAdmin, asyncHandler(gov.createGovAccount));
 govRouter.patch('/accounts/:id', requireRole('ADMIN'), requireSuperAdmin, asyncHandler(gov.updateGovAccount));
-govRouter.get('/facility-search', requireRole('ADMIN'), requireSuperAdmin, asyncHandler(gov.searchFacilities));
+govRouter.get('/facility-search', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler(gov.searchFacilities));
+govRouter.get('/institution-search', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler(gov.searchInstitutions));
+govRouter.get('/ambulances', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler(gov.govAmbulances));
+govRouter.patch('/ambulances/:id', requireRole('GOVERNMENT', 'ADMIN'), asyncHandler(gov.govTagAmbulance));
 
 /** Desk officers at public facilities. */
 export const deskRouter = Router();

@@ -138,4 +138,48 @@ describe('government console and desk officers', () => {
     expect((await request(app).patch(`/api/gov/accounts/${acc.id}`).set(auth(sa)).send({ isActive: false })).status).toBe(200);
     expect((await request(app).get('/api/desk/me').set(auth(far))).status).toBe(401);
   });
+
+  it('ambulances are tagged to a base and counted only in their state', async () => {
+    const st = state(), other = state();
+    const fac = await prisma.facilityListing.create({ data: { source: 'ADMIN', sourceId: uniq(), name: 'Amb Base PHC ' + uniq(), category: 'PRIMARY_HEALTH_CENTRE', state: st, lga: 'Gwale', ward: 'Dorayi' } });
+    const sa = await superAdmin();
+    const govEmail = `gova-${uniq()}@test.io`, otherEmail = `govb-${uniq()}@test.io`;
+    await request(app).post('/api/gov/accounts').set(auth(sa)).send({ kind: 'GOVERNMENT', name: 'Gov A', email: govEmail, password: PASS, govState: st });
+    await request(app).post('/api/gov/accounts').set(auth(sa)).send({ kind: 'GOVERNMENT', name: 'Gov B', email: otherEmail, password: PASS, govState: other });
+    const gov = await login(govEmail), otherGov = await login(otherEmail);
+
+    // an operator sets the base on their own profile
+    const r = await request(app).post('/api/auth/register').send({ email: `amb-${uniq()}@test.io`, password: 'Clinic-Pass-2026', name: 'Amb', role: 'AMBULANCE', profile: { vehicleNumber: 'KN-' + uniq() }, acceptTerms: true, dataConsent: true, providerTerms: true });
+    expect(r.status).toBe(201);
+    await prisma.user.update({ where: { id: r.body.user.id }, data: { emailVerifiedAt: new Date() } });
+    expect((await request(app).patch('/api/provider-profile').set(auth(r.body.token)).send({ state: st, lga: 'Nassarawa', ward: 'Giginyu' })).status).toBe(200);
+    // an untagged ambulance
+    const u2 = await prisma.user.create({ data: { email: `amb2-${uniq()}@test.io`, name: 'Amb2', role: 'AMBULANCE', passwordHash: 'x' } });
+    const amb2 = await prisma.ambulanceProfile.create({ data: { userId: u2.id, vehicleNumber: 'UNTAG-' + uniq(), licenseNumber: 'L' } });
+
+    let ov = (await request(app).get('/api/gov/overview').set(auth(gov))).body;
+    expect(ov.emergency.ambulances.total).toBe(1);
+    expect(ov.emergency.ambulances.byLga).toEqual([{ name: 'Nassarawa', count: 1 }]);
+    expect(ov.emergency.ambulances.untagged).toBeNull(); // officials never see untagged ones
+    expect((await request(app).get('/api/gov/overview').set(auth(otherGov))).body.emergency.ambulances.total).toBe(0);
+    expect((await request(app).get('/api/gov/overview').query({ state: st }).set(auth(sa))).body.emergency.ambulances.untagged).toBeGreaterThanOrEqual(1);
+
+    // officials cannot see or tag the untagged ambulance; admins can
+    expect((await request(app).get('/api/gov/ambulances').query({ untagged: 1 }).set(auth(gov))).body.some((a: any) => a.id === amb2.id)).toBe(false);
+    expect((await request(app).patch(`/api/gov/ambulances/${amb2.id}`).set(auth(gov)).send({ facilityId: fac.id })).status).toBe(404);
+    expect((await request(app).get('/api/gov/ambulances').query({ untagged: 1 }).set(auth(sa))).body.some((a: any) => a.id === amb2.id)).toBe(true);
+    const tagged = await request(app).patch(`/api/gov/ambulances/${amb2.id}`).set(auth(sa)).send({ facilityId: fac.id });
+    expect(tagged.status).toBe(200);
+    expect(tagged.body).toMatchObject({ state: st, lga: 'Gwale', ward: 'Dorayi', baseFacility: fac.name });
+
+    // the official re-tags it to an LGA and ward in their state, but cannot move it out of the state
+    expect((await request(app).patch(`/api/gov/ambulances/${amb2.id}`).set(auth(gov)).send({ state: other, lga: 'X' })).status).toBe(400);
+    expect((await request(app).patch(`/api/gov/ambulances/${amb2.id}`).set(auth(gov)).send({ state: st, lga: 'Kumbotso', ward: 'Panshekara', facilityId: null })).status).toBe(200);
+    expect((await request(app).patch(`/api/gov/ambulances/${amb2.id}`).set(auth(otherGov)).send({ lga: 'Y' })).status).toBe(404);
+
+    ov = (await request(app).get('/api/gov/overview').set(auth(gov))).body;
+    expect(ov.emergency.ambulances.total).toBe(2);
+    expect(ov.emergency.ambulances.byLga.map((x: any) => x.name).sort()).toEqual(['Kumbotso', 'Nassarawa']);
+    expect(ov.emergency.ambulances.list.find((a: any) => a.id === amb2.id)).toMatchObject({ lga: 'Kumbotso', ward: 'Panshekara', baseFacility: null });
+  });
 });

@@ -390,6 +390,17 @@ model AmbulanceProfile {
   phone          String?
   lastLocationAt DateTime?
   rating         Float     @default(0)
+
+  // Home base, for the government console: where the ambulance is stationed.
+  state             String?
+  lga               String?
+  ward              String?
+  baseFacilityId    String? // FacilityListing id
+  baseInstitutionId String? // InstitutionProfile id
+  baseTaggedById    String?
+  baseTaggedAt      DateTime?
+
+  @@index([state, lga])
 }
 
 model NurseProfile {

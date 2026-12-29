@@ -9,6 +9,8 @@
       "🏛️ Government officials can now see their state's facility performance, drugs, budget, workforce, beds, public health, subsidies and emergency response in one console.",
       "🧾 Desk officers can now register patients with a patient number by phone, face photo or card, and check them in on arrival.",
       "🚨 The console now shows ambulance response times and which emergency rooms are open.",
+      "🚑 Every ambulance can now be tagged to the facility, hospital, LGA or ward where it is stationed, and is counted in that state.",
+      "📍 Ambulance crews can now add their base state, LGA and ward in their profile.",
       "👥 Super admins can now create government and desk officer accounts under Government accounts."
     ]
   },
