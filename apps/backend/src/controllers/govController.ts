@@ -16,6 +16,7 @@ import { issueOtp, checkOtp } from '../services/otp';
 import { sendSms } from '../services/sms';
 import { storeFile, parseDataUri } from '../services/storage';
 import { invalidateUserState } from '../middleware/auth';
+import { FACE_MATCH_CONFIGURED, loadStoredImage, matchFaces } from '../services/faceMatch';
 
 const ci = (v: string) => ({ equals: v, mode: 'insensitive' as const });
 const num = (d: Prisma.Decimal | number | null | undefined) => Number(d || 0);
@@ -49,8 +50,49 @@ async function deskContext(req: Request) {
 
 const patientView = (p: any) => ({
   id: p.id, patientNo: p.patientNo, name: p.name, sex: p.sex, dateOfBirth: p.dateOfBirth, phone: p.phone, phoneVerified: !!p.phoneVerifiedAt,
-  cardNumber: p.cardNumber, facePhoto: p.facePhoto, kschmaId: p.kschmaId, lga: p.lga, createdAt: p.createdAt,
+  cardNumber: p.cardNumber, cardIssuedAt: p.cardIssuedAt, facePhoto: p.facePhoto, kschmaId: p.kschmaId, lga: p.lga, createdAt: p.createdAt, clientRef: p.clientRef,
 });
+
+// ---------- N-Health cards ----------
+
+/** Card numbers: 12 digits, the last one a Luhn check digit so a mistyped number is caught at the desk. */
+export function luhnDigit(body: string) {
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) { let d = Number(body[body.length - 1 - i]); if (i % 2 === 0) { d *= 2; if (d > 9) d -= 9; } sum += d; }
+  return String((10 - (sum % 10)) % 10);
+}
+export const validCardNumber = (n: string) => /^\d{12}$/.test(n) && luhnDigit(n.slice(0, 11)) === n[11];
+/** "6012 3456 7890", "NHEALTH:KN-1234567:601234567890" (the card's QR code) -> "601234567890" */
+export function cleanCardNumber(v: unknown) {
+  const s = String(v ?? '').trim();
+  const qr = /^NHEALTH:[^:]*:(\d{12})$/i.exec(s);
+  return qr ? qr[1] : s.replace(/[\s-]/g, '');
+}
+async function newCardNumber() {
+  for (let i = 0; i < 10; i++) {
+    const body = '6' + String(crypto.randomInt(0, 1e10)).padStart(10, '0'); // 11 digits, starting with 6
+    const n = body + luhnDigit(body);
+    if (!(await prisma.registryPatient.findUnique({ where: { cardNumber: n } }))) return n;
+  }
+  throw new ApiError(500, 'Could not issue a card number, please try again');
+}
+
+const DEFAULT_DESIGN = { color: '#0B6E4F', accent: '#F2C14E', tagline: null as string | null, logoUrl: null as string | null };
+async function cardDesign(facilityId: string | null | undefined) {
+  if (!facilityId) return DEFAULT_DESIGN;
+  const d = await prisma.facilityCardDesign.findUnique({ where: { facilityId } });
+  return d ? { color: d.color, accent: d.accent, tagline: d.tagline, logoUrl: d.logoUrl } : DEFAULT_DESIGN;
+}
+
+/** Offline desks send the time a registration or visit really happened: at most 7 days back, never in the future. */
+function offlineTime(v?: string) {
+  if (!v) return null;
+  const t = new Date(v);
+  if (isNaN(+t)) throw ApiError.badRequest('Invalid time');
+  if (t.getTime() > Date.now() + 5 * 60000) throw ApiError.badRequest('The time cannot be in the future');
+  if (t.getTime() < Date.now() - 7 * DAY) throw ApiError.badRequest('Records kept offline must be sent within 7 days');
+  return t;
+}
 
 /** GET /api/desk/me - the officer's facility, today's numbers and the facility's resource record. */
 export async function deskMe(req: Request, res: Response) {
@@ -62,7 +104,7 @@ export async function deskMe(req: Request, res: Response) {
     prisma.facilityResource.findUnique({ where: { facilityId: facility.id } }),
     prisma.facilityVisit.findMany({ where: { facilityId: facility.id }, orderBy: { createdAt: 'desc' }, take: 20, include: { patient: { select: { patientNo: true, name: true } } } }),
   ]);
-  res.json({ officer: { id: officer.id, name: officer.name }, facility, visitsToday, registeredToday, resource, recent, services: SERVICES, programmes: PROGRAMMES });
+  res.json({ officer: { id: officer.id, name: officer.name }, facility, visitsToday, registeredToday, resource, recent, services: SERVICES, programmes: PROGRAMMES, cardDesign: await cardDesign(facility.id), faceMatch: FACE_MATCH_CONFIGURED() });
 }
 
 /** GET /api/desk/patients?q= - find a patient by phone, patient number, card number or name (within the state). */
@@ -71,7 +113,8 @@ export async function deskFindPatients(req: Request, res: Response) {
   const q = String(req.query.q || '').trim();
   if (q.length < 3) return res.json([]);
   const phone = normalizePhone(q);
-  const or: any[] = [{ patientNo: q.toUpperCase() }, { cardNumber: q }, { name: { contains: q, mode: 'insensitive' } }];
+  const qr = /^NHEALTH:([^:]+):/i.exec(q);
+  const or: any[] = [{ patientNo: (qr ? qr[1] : q).toUpperCase() }, { cardNumber: cleanCardNumber(q) }, { name: { contains: q, mode: 'insensitive' } }];
   if (phone) or.push({ phone });
   const found = await prisma.registryPatient.findMany({ where: { state: ci(state), OR: or }, orderBy: { createdAt: 'desc' }, take: 20 });
   res.json(found.map(patientView));
@@ -106,15 +149,24 @@ const registerSchema = z.object({
   facePhoto: z.string().optional(),
   kschmaId: z.string().trim().max(40).optional(),
   lga: z.string().trim().max(80).optional(),
+  clientRef: z.string().trim().min(8).max(64).optional(),
+  occurredAt: z.string().optional(),
 });
 
 /** POST /api/desk/patients - registers a patient and issues their patient number. */
 export async function deskRegisterPatient(req: Request, res: Response) {
   const { officer, facility, state } = await deskContext(req);
   const d = registerSchema.parse(req.body);
+  if (d.clientRef) {
+    // the same registration sent again by an offline desk
+    const again = await prisma.registryPatient.findUnique({ where: { clientRef: d.clientRef } });
+    if (again) { if (again.registeredAtId !== facility.id) throw ApiError.conflict('This record was already sent from another facility'); return res.json(patientView(again)); }
+  }
+  const createdAt = offlineTime(d.occurredAt);
   const phone = d.phone ? normalizePhone(d.phone) : undefined;
   if (d.phone && !phone) throw ApiError.badRequest('Enter a valid phone number');
-  if (!phone && !d.cardNumber && !d.facePhoto) throw ApiError.badRequest('Identify the patient by phone number, face photo or card');
+  // a pre-printed card can be given; otherwise a card number is issued automatically
+  if (d.cardNumber) { d.cardNumber = cleanCardNumber(d.cardNumber); if (!validCardNumber(d.cardNumber)) throw ApiError.badRequest('That card number is not valid. Check the 12 digits on the card.'); }
   if (phone) {
     const dup = await prisma.registryPatient.findFirst({ where: { phone, state: ci(state) } });
     if (dup) return res.status(409).json({ error: `This phone number is already registered as ${dup.patientNo}.`, patient: patientView(dup) });
@@ -127,13 +179,15 @@ export async function deskRegisterPatient(req: Request, res: Response) {
   }
   const facePhoto = await savePhoto(d.facePhoto, officer.id);
   const dob = d.dateOfBirth ? new Date(d.dateOfBirth) : null;
+  const cardNumber = d.cardNumber || (await newCardNumber());
   for (let i = 0; i < 5; i++) {
     const patientNo = `${stateCode(state)}-${crypto.randomInt(1000000, 10000000)}`;
     try {
       const p = await prisma.registryPatient.create({
         data: {
-          patientNo, name: d.name, sex: d.sex, dateOfBirth: dob && !isNaN(+dob) ? dob : null, phone, phoneVerifiedAt, cardNumber: d.cardNumber || null,
+          patientNo, name: d.name, sex: d.sex, dateOfBirth: dob && !isNaN(+dob) ? dob : null, phone, phoneVerifiedAt, cardNumber, cardIssuedAt: new Date(), cardFacilityId: facility.id,
           facePhoto, kschmaId: d.kschmaId || null, state, lga: d.lga || facility.lga, registeredAtId: facility.id, registeredById: officer.id,
+          clientRef: d.clientRef || null, ...(createdAt ? { createdAt } : {}),
         },
       });
       return res.status(201).json(patientView(p));
@@ -145,7 +199,11 @@ export async function deskRegisterPatient(req: Request, res: Response) {
 }
 
 const visitSchema = z.object({
-  patientId: z.string().uuid(),
+  patientId: z.string().uuid().optional(),
+  patientClientRef: z.string().optional(), // a patient registered offline, not yet sent when the visit was recorded
+  clientRef: z.string().trim().min(8).max(64).optional(),
+  occurredAt: z.string().optional(),
+  livePhoto: z.string().optional(), // face check: photo taken now, matched with the registration photo
   verifiedBy: z.enum(['PHONE_CODE', 'FACE', 'CARD', 'NONE']),
   code: z.string().optional(),
   cardNumber: z.string().optional(),
@@ -161,22 +219,109 @@ const visitSchema = z.object({
 export async function deskCheckIn(req: Request, res: Response) {
   const { officer, facility, state } = await deskContext(req);
   const d = visitSchema.parse(req.body);
-  const p = await prisma.registryPatient.findFirst({ where: { id: d.patientId, state: ci(state) } });
+  if (d.clientRef) {
+    const again = await prisma.facilityVisit.findUnique({ where: { clientRef: d.clientRef } });
+    if (again) { if (again.facilityId !== facility.id) throw ApiError.conflict('This record was already sent from another facility'); return res.json(again); }
+  }
+  const occurredAt = offlineTime(d.occurredAt);
+  const p = d.patientId ? await prisma.registryPatient.findFirst({ where: { id: d.patientId, state: ci(state) } })
+    : d.patientClientRef ? await prisma.registryPatient.findFirst({ where: { clientRef: d.patientClientRef, state: ci(state) } }) : null;
   if (!p) throw ApiError.notFound('Patient not found');
+  if (d.verifiedBy === 'PHONE_CODE' && occurredAt) throw ApiError.badRequest('A phone code cannot be checked for a visit recorded offline');
   if (d.verifiedBy === 'PHONE_CODE') {
     if (!p.phone) throw ApiError.badRequest('This patient has no phone number on record');
     if (!d.code || !(await checkOtp(p.phone, OTP_PURPOSE, d.code, true))) throw ApiError.badRequest('The phone code is wrong or has expired');
   }
-  if (d.verifiedBy === 'CARD' && (!p.cardNumber || p.cardNumber !== String(d.cardNumber || '').trim())) throw ApiError.badRequest('The card number does not match this patient');
-  if (d.verifiedBy === 'FACE' && !p.facePhoto) throw ApiError.badRequest('This patient has no face photo on record');
+  if (d.verifiedBy === 'CARD' && (!p.cardNumber || p.cardNumber !== cleanCardNumber(d.cardNumber))) throw ApiError.badRequest('The card number does not match this patient');
+  let faceMatch: string | null = null, faceScore: number | null = null;
+  if (d.verifiedBy === 'FACE') {
+    if (!p.facePhoto) throw ApiError.badRequest('This patient has no face photo on record');
+    faceMatch = 'MANUAL';
+    if (FACE_MATCH_CONFIGURED() && !occurredAt) {
+      if (!d.livePhoto) throw ApiError.badRequest('Take a photo of the patient now so it can be matched with their registration photo');
+      const live = parseDataUri(d.livePhoto);
+      if (!/^image\/(jpeg|png|webp)$/.test(live.mime) || live.buf.length > 1024 * 1024) throw ApiError.badRequest('The photo must be a JPEG, PNG or WebP image under 1 MB');
+      const ref = await loadStoredImage(p.facePhoto);
+      let result: Awaited<ReturnType<typeof matchFaces>> | null = null;
+      if (ref) result = await matchFaces(live, ref, p.patientNo).catch(() => null);
+      if (result) {
+        faceScore = result.score;
+        if (result.status !== 'Approved') {
+          throw ApiError.badRequest(result.warning === 'NO_REFERENCE_IMAGE'
+            ? 'No face could be seen in one of the photos. Take a clear, front-facing photo and try again.'
+            : `The face does not match the registration photo${result.score != null ? ` (similarity ${Math.round(result.score)}%)` : ''}. Confirm the patient another way.`);
+        }
+        faceMatch = 'DIDIT_APPROVED';
+      } // face matching unavailable right now: recorded as compared by eye
+    }
+  }
   if (d.kschmaCovered && !p.kschmaId) throw ApiError.badRequest('Add the patient\'s KSCHMA number before marking the visit as covered');
   const v = await prisma.facilityVisit.create({
     data: {
       patientId: p.id, facilityId: facility.id, state, lga: facility.lga, deskOfficerId: officer.id, verifiedBy: d.verifiedBy, service: d.service,
       programme: d.programme || null, kschmaCovered: !!d.kschmaCovered, diagnosis: d.diagnosis || null, drugs: d.drugs?.length ? d.drugs : undefined, cost: d.cost || 0,
+      faceMatch, faceScore, clientRef: d.clientRef || null, recordedOffline: !!occurredAt, claimStatus: d.kschmaCovered ? 'PENDING' : null,
+      ...(occurredAt ? { createdAt: occurredAt } : {}),
     },
   });
   res.status(201).json(v);
+}
+
+/** GET /api/desk/offline-cache - patients this facility registered or saw in the last 6 months, for searching offline. */
+export async function deskOfflineCache(req: Request, res: Response) {
+  const { facility } = await deskContext(req);
+  const since = new Date(Date.now() - 183 * DAY);
+  const seen = await prisma.facilityVisit.findMany({ where: { facilityId: facility.id, createdAt: { gte: since } }, select: { patientId: true }, distinct: ['patientId'], take: 5000 });
+  const rows = await prisma.registryPatient.findMany({
+    where: { OR: [{ registeredAtId: facility.id, createdAt: { gte: since } }, { id: { in: seen.map((s) => s.patientId) } }] },
+    select: { id: true, patientNo: true, name: true, sex: true, dateOfBirth: true, phone: true, cardNumber: true, kschmaId: true, lga: true, facePhoto: true },
+    orderBy: { createdAt: 'desc' }, take: 5000,
+  });
+  // photos are left out to keep the download small; offline face checks are done by eye against the card
+  res.json({ at: new Date(), patients: rows.map((r) => ({ ...r, facePhoto: undefined, hasFace: !!r.facePhoto })) });
+}
+
+/** GET /api/desk/patients/:id/card - what is printed on the patient's N-Health card. */
+export async function deskPatientCard(req: Request, res: Response) {
+  const { state } = await deskContext(req);
+  const p = await prisma.registryPatient.findFirst({ where: { id: req.params.id, state: ci(state) } });
+  if (!p) throw ApiError.notFound('Patient not found');
+  const fid = p.cardFacilityId || p.registeredAtId;
+  const facility = await prisma.facilityListing.findUnique({ where: { id: fid }, select: { id: true, name: true, lga: true, state: true, phone: true } });
+  res.json({ patient: patientView(p), facility, design: await cardDesign(fid), qr: p.cardNumber ? `NHEALTH:${p.patientNo}:${p.cardNumber}` : null });
+}
+
+/** POST /api/desk/patients/:id/card - issue a new card (lost or damaged). The old card number stops working. */
+export async function deskReissueCard(req: Request, res: Response) {
+  const { officer, facility, state } = await deskContext(req);
+  const p = await prisma.registryPatient.findFirst({ where: { id: req.params.id, state: ci(state) } });
+  if (!p) throw ApiError.notFound('Patient not found');
+  const updated = await prisma.registryPatient.update({ where: { id: p.id }, data: { cardNumber: await newCardNumber(), cardIssuedAt: new Date(), cardFacilityId: facility.id } });
+  await logAction(officer.id, 'REISSUE_CARD', 'RegistryPatient', p.id, `old ${p.cardNumber || 'none'}`);
+  res.json(patientView(updated));
+}
+
+const designSchema = z.object({
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Choose a colour'),
+  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Choose a colour'),
+  tagline: z.string().trim().max(60).optional().nullable(),
+  logo: z.string().optional().nullable(), // data URI to upload, or null to remove
+});
+
+/** PUT /api/desk/card-design - the facility's own card colours, line and logo. */
+export async function deskSaveCardDesign(req: Request, res: Response) {
+  const { officer, facility } = await deskContext(req);
+  const d = designSchema.parse(req.body);
+  const data: any = { color: d.color, accent: d.accent, tagline: d.tagline || null, updatedById: officer.id };
+  if (d.logo === null) data.logoUrl = null;
+  else if (d.logo) {
+    const { buf, mime } = parseDataUri(d.logo);
+    if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw ApiError.badRequest('The logo must be a JPEG, PNG or WebP image');
+    if (buf.length > 300 * 1024) throw ApiError.badRequest('The logo is too large (max 300 KB)');
+    data.logoUrl = (await storeFile(buf, mime, `facility-logos/${facility.id}`, false)).url;
+  }
+  await prisma.facilityCardDesign.upsert({ where: { facilityId: facility.id }, create: { facilityId: facility.id, ...data }, update: data });
+  res.json(await cardDesign(facility.id));
 }
 
 const resourceSchema = z.object({
@@ -221,7 +366,7 @@ export async function govOverview(req: Request, res: Response) {
   const year = Number(req.query.year) || new Date().getFullYear();
 
   const [visits, patientsTotal, patientsNew, resources, publicFacilities, deskOfficers, budget, emergencies, ambulances, ers] = await Promise.all([
-    prisma.facilityVisit.findMany({ where: { state: ci(state), createdAt: { gte: since } }, select: { id: true, patientId: true, facilityId: true, lga: true, verifiedBy: true, service: true, programme: true, kschmaCovered: true, drugs: true, cost: true, createdAt: true }, take: 50000, orderBy: { createdAt: 'desc' } }),
+    prisma.facilityVisit.findMany({ where: { state: ci(state), createdAt: { gte: since } }, select: { id: true, patientId: true, facilityId: true, lga: true, verifiedBy: true, service: true, programme: true, kschmaCovered: true, drugs: true, cost: true, createdAt: true, faceMatch: true, recordedOffline: true }, take: 50000, orderBy: { createdAt: 'desc' } }),
     prisma.registryPatient.count({ where: { state: ci(state) } }),
     prisma.registryPatient.count({ where: { state: ci(state), createdAt: { gte: since } } }),
     prisma.facilityResource.findMany({ where: { state: ci(state) } }),
@@ -298,6 +443,8 @@ export async function govOverview(req: Request, res: Response) {
     sameDayAtSeveralFacilities: multiFacilityDays,
     facilitiesWithStockOuts: resources.filter((r) => r.drugsOutOfStock.length).length,
     staleResourceRecords: resources.filter((r) => r.updatedAt < week).length,
+    faceComparedByEye: visits.filter((v) => v.faceMatch === 'MANUAL').length,
+    recordedOffline: visits.filter((v) => v.recordedOffline).length,
   };
 
   // Emergency and ambulance.
@@ -385,7 +532,7 @@ export async function govDeleteBudget(req: Request, res: Response) {
 
 /** GET /api/gov/accounts - government and desk officer accounts. */
 export async function listGovAccounts(_req: Request, res: Response) {
-  const users = await prisma.user.findMany({ where: { role: { in: ['GOVERNMENT', 'DESK_OFFICER'] }, deletedAt: null }, select: { id: true, name: true, email: true, phone: true, role: true, govState: true, deskFacilityId: true, isActive: true, createdAt: true }, orderBy: { createdAt: 'desc' } });
+  const users = await prisma.user.findMany({ where: { role: { in: ['GOVERNMENT', 'DESK_OFFICER', 'KSCHMA'] }, deletedAt: null }, select: { id: true, name: true, email: true, phone: true, role: true, govState: true, deskFacilityId: true, isActive: true, createdAt: true }, orderBy: { createdAt: 'desc' } });
   const fids = users.map((u) => u.deskFacilityId).filter(Boolean) as string[];
   const fac = fids.length ? await prisma.facilityListing.findMany({ where: { id: { in: fids } }, select: { id: true, name: true, lga: true, state: true } }) : [];
   const byId = new Map(fac.map((f) => [f.id, f]));
@@ -393,7 +540,7 @@ export async function listGovAccounts(_req: Request, res: Response) {
 }
 
 const accountSchema = z.object({
-  kind: z.enum(['GOVERNMENT', 'DESK_OFFICER']),
+  kind: z.enum(['GOVERNMENT', 'DESK_OFFICER', 'KSCHMA']),
   name: z.string().trim().min(2).max(120),
   email: z.string().email(),
   phone: z.string().optional(),
@@ -408,7 +555,7 @@ export async function createGovAccount(req: Request, res: Response) {
   const email = d.email.toLowerCase();
   if (await prisma.user.findUnique({ where: { email } })) throw ApiError.conflict('An account with this email already exists');
   let facility: { id: string; name: string; state: string | null } | null = null;
-  if (d.kind === 'GOVERNMENT' && !d.govState) throw ApiError.badRequest('Choose the state this official will see');
+  if ((d.kind === 'GOVERNMENT' || d.kind === 'KSCHMA') && !d.govState) throw ApiError.badRequest('Choose the state this account will see');
   if (d.kind === 'DESK_OFFICER') {
     if (!d.facilityId) throw ApiError.badRequest('Choose the facility this desk officer works at');
     facility = await prisma.facilityListing.findUnique({ where: { id: d.facilityId }, select: { id: true, name: true, state: true } });
@@ -417,7 +564,7 @@ export async function createGovAccount(req: Request, res: Response) {
   const u = await prisma.user.create({
     data: {
       email, name: d.name, phone: d.phone, role: d.kind, passwordHash: await bcrypt.hash(d.password, 12), emailVerifiedAt: new Date(),
-      govState: d.kind === 'GOVERNMENT' ? d.govState : null, deskFacilityId: facility?.id || null,
+      govState: d.kind === 'GOVERNMENT' || d.kind === 'KSCHMA' ? d.govState : null, deskFacilityId: facility?.id || null,
     },
     select: { id: true, name: true, email: true, role: true, govState: true, deskFacilityId: true },
   });
@@ -429,10 +576,10 @@ export async function createGovAccount(req: Request, res: Response) {
 export async function updateGovAccount(req: Request, res: Response) {
   const d = z.object({ isActive: z.boolean().optional(), govState: z.string().trim().min(2).max(60).optional(), facilityId: z.string().uuid().optional() }).parse(req.body);
   const u = await prisma.user.findUnique({ where: { id: req.params.id } });
-  if (!u || !['GOVERNMENT', 'DESK_OFFICER'].includes(u.role)) throw ApiError.notFound('Account not found');
+  if (!u || !['GOVERNMENT', 'DESK_OFFICER', 'KSCHMA'].includes(u.role)) throw ApiError.notFound('Account not found');
   const data: any = {};
   if (d.isActive !== undefined) { data.isActive = d.isActive; if (!d.isActive) data.tokenVersion = { increment: 1 }; }
-  if (d.govState && u.role === 'GOVERNMENT') data.govState = d.govState;
+  if (d.govState && (u.role === 'GOVERNMENT' || u.role === 'KSCHMA')) data.govState = d.govState;
   if (d.facilityId && u.role === 'DESK_OFFICER') {
     if (!(await prisma.facilityListing.findUnique({ where: { id: d.facilityId } }))) throw ApiError.notFound('Facility not found');
     data.deskFacilityId = d.facilityId;

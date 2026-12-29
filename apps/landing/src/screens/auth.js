@@ -279,7 +279,7 @@ export function pharmacySlaHtml(pharmacy = '') {
   const co = state.config?.company || {};
   const nh = esc(co.name || 'AI Brains Ventures Ltd');
   const rc = esc(co.rc || '1792338');
-  const addr = esc(co.address || '666 Hawsawa Bawo Road, Kano');
+  const addr = esc(co.address || 'Plot 105 Zoo Road, Kano');
   const ph = pharmacy ? esc(pharmacy) : 'the Partner Pharmacy';
   const sec = (n, title, items) => `<p class="mt8"><b>${n}. ${title}</b></p><ol class="sla-ol" style="list-style:none;padding-left:0">${items.map((t, i) => `<li><span class="muted small">${n}.${i + 1}</span> ${t}</li>`).join('')}</ol>`;
   return `<div class="consent-body"><p class="small muted">Version ${PHARMACY_SLA_VERSION} · <a href="/legal/n-health-pharmacy-sla.docx" download>Download (Word)</a></p>

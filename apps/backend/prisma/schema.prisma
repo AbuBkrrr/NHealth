@@ -21,6 +21,7 @@ enum Role {
   ADMIN
   GOVERNMENT // state officials: read-only government console for their state
   DESK_OFFICER // registers and checks in patients at one public facility
+  KSCHMA // state health insurance agency staff: review claims for covered visits in their state
 }
 
 enum AppointmentStatus {
@@ -2102,6 +2103,9 @@ model RegistryPatient {
   phone           String?
   phoneVerifiedAt DateTime?
   cardNumber      String?         @unique
+  cardIssuedAt    DateTime?
+  cardFacilityId  String? // facility whose card design the card carries
+  clientRef       String?         @unique // set by an offline front desk so a re-sent registration is not duplicated
   facePhoto       String? // private upload path
   kschmaId        String?
   state           String
@@ -2132,11 +2136,32 @@ model FacilityVisit {
   diagnosis     String?
   drugs         Json? // [{ name, qty }]
   cost          Decimal         @default(0)
+  faceMatch     String? // DIDIT_APPROVED | MANUAL (compared by eye: no connection or face matching not set up)
+  faceScore     Float? // Didit similarity 0-100
+  clientRef     String?         @unique // offline check-ins carry one so a re-sent visit is not duplicated
+  recordedOffline Boolean       @default(false)
+  // KSCHMA claim review (only for kschmaCovered visits)
+  claimStatus     String? // PENDING | APPROVED | REJECTED | QUERIED
+  claimNote       String?
+  claimReviewedById String?
+  claimReviewedAt DateTime?
   createdAt     DateTime        @default(now())
 
   @@index([facilityId, createdAt])
+  @@index([state, kschmaCovered, claimStatus])
   @@index([state, createdAt])
   @@index([patientId, createdAt])
+}
+
+/// How N-Health cards issued at a facility look: its colour, a short line and its logo.
+model FacilityCardDesign {
+  facilityId  String   @id
+  color       String   @default("#0B6E4F")
+  accent      String   @default("#F2C14E")
+  tagline     String?
+  logoUrl     String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
 }
 
 /// Staff, beds, equipment and stock-outs at a facility, kept up to date by its desk officer.

@@ -54,6 +54,8 @@ const envSchema = z.object({
   DIDIT_WORKFLOW_ID: z.string().optional(),
   DIDIT_PROVIDER_WORKFLOW_ID: z.string().optional(),
   DIDIT_BASE_URL: z.string().default('https://verification.didit.me'),
+  /** Front-desk face match: similarity (0-100) a live photo must beat to count as the same person. */
+  DIDIT_FACE_THRESHOLD: z.coerce.number().min(1).max(99).default(55),
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   SERVICE_FEE_PERCENT: z.coerce.number().default(5),

@@ -17,7 +17,7 @@ import providerRoutes from './routes/providerRoutes';
 import messageRoutes from './routes/messageRoutes';
 import paymentRoutes from './routes/paymentRoutes';
 import adminRoutes from './routes/adminRoutes';
-import { govRouter, deskRouter } from './routes/govRoutes';
+import { govRouter, deskRouter, kschmaRouter } from './routes/govRoutes';
 import creditsRoutes from './routes/creditsRoutes';
 import webhookRoutes from './routes/webhookRoutes';
 import escrowRoutes from './routes/escrowRoutes';
@@ -122,6 +122,7 @@ export function createApp() {
   app.use('/api/admin', adminRoutes);
   app.use('/api/gov', govRouter);
   app.use('/api/desk', deskRouter);
+  app.use('/api/kschma', kschmaRouter);
   app.use('/api/credits', creditsRoutes);
   app.use('/api/escrow', escrowRoutes);
   app.use('/api/provider', providerBankRoutes);

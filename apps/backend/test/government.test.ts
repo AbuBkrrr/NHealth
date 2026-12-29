@@ -1,10 +1,18 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import request from 'supertest';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { prisma } from '../src/config/prisma';
 import { issueOtp } from '../src/services/otp';
+import { luhnDigit } from '../src/controllers/govController';
+
+// Didit's face match is not called from tests: it answers "same person, 91%" unless a test says otherwise.
+const faceResult = vi.hoisted(() => ({ next: [] as any[] }));
+vi.mock('../src/services/faceMatch', async (orig) => ({
+  ...(await orig<typeof import('../src/services/faceMatch')>()),
+  matchFaces: vi.fn(async () => faceResult.next.shift() ?? { status: 'Approved', score: 91 }),
+}));
 
 const app = createApp();
 const uniq = () => crypto.randomBytes(4).toString('hex');
@@ -28,7 +36,7 @@ describe('government console and desk officers', () => {
   afterAll(async () => { await prisma.$disconnect(); });
 
   it('nobody can sign up as government or desk officer', async () => {
-    for (const role of ['GOVERNMENT', 'DESK_OFFICER']) {
+    for (const role of ['GOVERNMENT', 'DESK_OFFICER', 'KSCHMA']) {
       const r = await request(app).post('/api/auth/register').send({ email: `x-${uniq()}@test.io`, password: 'Clinic-Pass-2026', name: 'X', role, acceptTerms: true, dataConsent: true });
       expect(r.status).toBe(403);
     }
@@ -67,12 +75,16 @@ describe('government console and desk officers', () => {
     const dup = await request(app).post('/api/desk/patients').set(auth(desk2)).send({ name: 'Amina B', phone });
     expect(dup.status).toBe(409);
     expect(dup.body.patient.patientNo).toBe(p1.body.patientNo);
-    // a card-only patient
-    const card = 'CARD-' + uniq();
+    // a patient given a pre-printed card (12 digits, the last a check digit)
+    const body11 = '6' + String(crypto.randomInt(0, 1e10)).padStart(10, '0');
+    const card = body11 + luhnDigit(body11);
+    expect((await request(app).post('/api/desk/patients').set(auth(desk)).send({ name: 'Bad Card', cardNumber: '123456789012' })).status).toBe(400);
     const p2 = await request(app).post('/api/desk/patients').set(auth(desk)).send({ name: 'Musa Ali', sex: 'M', cardNumber: card });
     expect(p2.status).toBe(201);
-    // no way to identify -> refused
-    expect((await request(app).post('/api/desk/patients').set(auth(desk)).send({ name: 'Nobody' })).status).toBe(400);
+    // every patient gets a card automatically: the card number identifies them at the next visit
+    const auto = await request(app).post('/api/desk/patients').set(auth(desk)).send({ name: 'Nobody Else' });
+    expect(auto.status).toBe(201);
+    expect(auto.body.cardNumber).toMatch(/^6\d{11}$/);
 
     // lookup by patient number, phone and card
     expect((await request(app).get('/api/desk/patients').query({ q: p1.body.patientNo }).set(auth(desk))).body[0].id).toBe(p1.body.id);
@@ -85,8 +97,17 @@ describe('government console and desk officers', () => {
     expect((await request(app).post('/api/desk/visits').set(auth(desk)).send({ patientId: p1.body.id, verifiedBy: 'PHONE_CODE', code: '000000', service: 'ANTENATAL' })).status).toBe(400);
     const code2 = await issueOtp('+234' + phone.slice(1), 'desk_verify');
     expect((await request(app).post('/api/desk/visits').set(auth(desk)).send({ patientId: p1.body.id, verifiedBy: 'PHONE_CODE', code: code2, service: 'ANTENATAL', programme: 'FREE_MATERNAL', kschmaCovered: true, cost: 5000 })).status).toBe(201);
-    expect((await request(app).post('/api/desk/visits').set(auth(desk2)).send({ patientId: p1.body.id, verifiedBy: 'FACE', service: 'LAB', drugs: [{ name: 'Paracetamol', qty: 4 }] })).status).toBe(201);
-    expect((await request(app).post('/api/desk/visits').set(auth(desk2)).send({ patientId: p1.body.id, verifiedBy: 'NONE', service: 'PHARMACY', kschmaCovered: true })).status).toBe(201);
+    // face: a photo taken now is matched with the registration photo by Didit
+    expect((await request(app).post('/api/desk/visits').set(auth(desk2)).send({ patientId: p1.body.id, verifiedBy: 'FACE', service: 'LAB' })).status).toBe(400);
+    faceResult.next.push({ status: 'Declined', score: 12, warning: 'LOW_FACE_MATCH_SIMILARITY' });
+    const noMatch = await request(app).post('/api/desk/visits').set(auth(desk2)).send({ patientId: p1.body.id, verifiedBy: 'FACE', livePhoto: PIXEL, service: 'LAB' });
+    expect(noMatch.status).toBe(400);
+    expect(noMatch.body.error).toMatch(/does not match.*12%/);
+    const faceOk = await request(app).post('/api/desk/visits').set(auth(desk2)).send({ patientId: p1.body.id, verifiedBy: 'FACE', livePhoto: PIXEL, service: 'LAB', drugs: [{ name: 'Paracetamol', qty: 4 }] });
+    expect(faceOk.status, JSON.stringify(faceOk.body)).toBe(201);
+    expect(faceOk.body).toMatchObject({ faceMatch: 'DIDIT_APPROVED', faceScore: 91 });
+    const vNone = await request(app).post('/api/desk/visits').set(auth(desk2)).send({ patientId: p1.body.id, verifiedBy: 'NONE', service: 'PHARMACY', kschmaCovered: true });
+    expect(vNone.status, JSON.stringify(vNone.body)).toBe(201);
     // a card-only patient cannot be marked as KSCHMA covered without a KSCHMA number
     expect((await request(app).post('/api/desk/visits').set(auth(desk)).send({ patientId: p2.body.id, verifiedBy: 'CARD', cardNumber: card, service: 'OUTPATIENT', kschmaCovered: true })).status).toBe(400);
 
@@ -98,8 +119,8 @@ describe('government console and desk officers', () => {
     const ov = await request(app).get('/api/gov/overview').set(auth(gov));
     expect(ov.status, JSON.stringify(ov.body)).toBe(200);
     expect(ov.body.state).toBe(st);
-    expect(ov.body.totals).toMatchObject({ patientsRegistered: 2, visits: 4, kschmaVisits: 2, verifiedPct: 75, facilitiesLive: 2, publicFacilities: 2, deskOfficers: 2 });
-    expect(ov.body.flags).toMatchObject({ unverifiedVisits: 1, unverifiedKschmaVisits: 1, sameDayAtSeveralFacilities: 1, facilitiesWithStockOuts: 1 });
+    expect(ov.body.totals).toMatchObject({ patientsRegistered: 3, visits: 4, kschmaVisits: 2, verifiedPct: 75, facilitiesLive: 2, publicFacilities: 2, deskOfficers: 2 });
+    expect(ov.body.flags).toMatchObject({ unverifiedVisits: 1, unverifiedKschmaVisits: 1, sameDayAtSeveralFacilities: 1, facilitiesWithStockOuts: 1, faceComparedByEye: 0, recordedOffline: 0 });
     expect(ov.body.drugs.dispensed[0]).toEqual({ name: 'Paracetamol', count: 14 });
     expect(ov.body.drugs.stockOuts.map((d: any) => d.name).sort()).toEqual(['Amoxicillin', 'ORS']);
     expect(ov.body.workforce).toMatchObject({ staffTotal: 10, staffOnDuty: 7, doctors: 2, nurses: 5 });

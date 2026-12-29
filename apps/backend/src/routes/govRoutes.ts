@@ -3,6 +3,7 @@ import { requireAuth, requireRole, requireSuperAdmin } from '../middleware/auth'
 import { asyncHandler } from '../utils/asyncHandler';
 import { sensitiveLimiter } from '../middleware/rateLimit';
 import * as gov from '../controllers/govController';
+import * as kschma from '../controllers/kschmaController';
 
 /** Government console: officials see their own state; admins any state; super admins manage the accounts. */
 export const govRouter = Router();
@@ -28,3 +29,15 @@ deskRouter.post('/patients', asyncHandler(gov.deskRegisterPatient));
 deskRouter.post('/phone-code', sensitiveLimiter, asyncHandler(gov.deskSendPhoneCode));
 deskRouter.post('/visits', asyncHandler(gov.deskCheckIn));
 deskRouter.put('/resources', asyncHandler(gov.deskSaveResources));
+deskRouter.get('/offline-cache', asyncHandler(gov.deskOfflineCache));
+deskRouter.get('/patients/:id/card', asyncHandler(gov.deskPatientCard));
+deskRouter.post('/patients/:id/card', asyncHandler(gov.deskReissueCard));
+deskRouter.put('/card-design', asyncHandler(gov.deskSaveCardDesign));
+
+/** KSCHMA staff review claims for covered visits in their state; admins can open any state. */
+export const kschmaRouter = Router();
+kschmaRouter.use(requireAuth, requireRole('KSCHMA', 'ADMIN'));
+kschmaRouter.get('/overview', asyncHandler(kschma.kschmaOverview));
+kschmaRouter.get('/claims', asyncHandler(kschma.kschmaClaims));
+kschmaRouter.patch('/claims/:id', asyncHandler(kschma.kschmaReview));
+kschmaRouter.get('/enrollees', asyncHandler(kschma.kschmaEnrollees));

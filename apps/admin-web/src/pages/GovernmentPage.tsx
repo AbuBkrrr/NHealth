@@ -286,6 +286,8 @@ export function GovernmentPage() {
                 <StatTile value={data.flags.unverifiedKschmaVisits} label="Of which billed to KSCHMA" />
                 <StatTile value={data.flags.sameDayAtSeveralFacilities} label="Same patient, several facilities, same day" />
                 <StatTile value={data.flags.staleResourceRecords} label="Facility records not updated in 7 days" />
+                <StatTile value={data.flags.faceComparedByEye ?? 0} label="Faces compared by eye, not matched" />
+                <StatTile value={data.flags.recordedOffline ?? 0} label="Check-ins recorded offline" />
               </div>
               <Card title="Facilities confirming identity for under 70% of visits">
                 <Bars rows={data.flags.lowVerificationFacilities.map((f: any) => ({ label: f.name, value: f.verifiedPct ?? 0 }))} format={(n) => `${n}%`} />
@@ -384,7 +386,7 @@ export function GovAccountsPage() {
   const create = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setOk('');
     try {
-      await api.post('/gov/accounts', { ...f, phone: f.phone || undefined, govState: f.kind === 'GOVERNMENT' ? f.govState : undefined, facilityId: f.kind === 'DESK_OFFICER' ? f.facilityId : undefined });
+      await api.post('/gov/accounts', { ...f, phone: f.phone || undefined, govState: f.kind === 'GOVERNMENT' || f.kind === 'KSCHMA' ? f.govState : undefined, facilityId: f.kind === 'DESK_OFFICER' ? f.facilityId : undefined });
       setOk(`Account created for ${f.email}. Share the password with them privately.`);
       setF({ ...f, name: '', email: '', phone: '', password: '', facilityId: '' }); setFacQ(''); load();
     } catch (x) { setErr(getErrorMessage(x)); }
@@ -393,7 +395,7 @@ export function GovAccountsPage() {
   return (
     <div>
       <h1 className="page-title">Government accounts</h1>
-      <p className="page-subtitle">Government officials see the console for their state only. Desk officers register and check in patients at one facility.</p>
+      <p className="page-subtitle">Government officials see the console for their state only. KSCHMA staff review claims for covered visits in their state. Desk officers register and check in patients at one facility.</p>
       <div className="card" style={{ padding: 0 }}>
         <table>
           <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Sees</th><th>Status</th><th /></tr></thead>
@@ -401,8 +403,8 @@ export function GovAccountsPage() {
             {list.map((a) => (
               <tr key={a.id}>
                 <td>{a.name}</td><td>{a.email}</td>
-                <td><span className="badge badge-role">{a.role === 'GOVERNMENT' ? 'Government' : 'Desk officer'}</span></td>
-                <td>{a.role === 'GOVERNMENT' ? `${a.govState} State` : a.facility ? `${a.facility.name}${a.facility.lga ? `, ${a.facility.lga}` : ''}` : '–'}</td>
+                <td><span className="badge badge-role">{a.role === 'GOVERNMENT' ? 'Government' : a.role === 'KSCHMA' ? 'KSCHMA' : 'Desk officer'}</span></td>
+                <td>{a.role === 'GOVERNMENT' || a.role === 'KSCHMA' ? `${a.govState} State` : a.facility ? `${a.facility.name}${a.facility.lga ? `, ${a.facility.lga}` : ''}` : '–'}</td>
                 <td><span className={`badge ${a.isActive ? 'badge-active' : 'badge-inactive'}`}>{a.isActive ? 'Active' : 'Suspended'}</span></td>
                 <td><button className="outline" onClick={() => toggle(a)}>{a.isActive ? 'Suspend' : 'Reactivate'}</button></td>
               </tr>
@@ -416,13 +418,13 @@ export function GovAccountsPage() {
         {err && <div className="error-text">{err}</div>}
         {ok && <div style={{ color: 'var(--success)', fontSize: 13, marginBottom: 12 }}>{ok}</div>}
         <div className="field"><label>Role</label>
-          <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="DESK_OFFICER">Desk officer (one facility)</option><option value="GOVERNMENT">Government official (one state)</option></select>
+          <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="DESK_OFFICER">Desk officer (one facility)</option><option value="GOVERNMENT">Government official (one state)</option><option value="KSCHMA">KSCHMA staff (claims for one state)</option></select>
         </div>
         <div className="field"><label>Name</label><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></div>
         <div className="field"><label>Email</label><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></div>
         <div className="field"><label>Phone (optional)</label><input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
         <div className="field"><label>Password</label><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required minLength={10} autoComplete="new-password" /></div>
-        {f.kind === 'GOVERNMENT' ? (
+        {f.kind === 'GOVERNMENT' || f.kind === 'KSCHMA' ? (
           <div className="field"><label>State</label><input value={f.govState} onChange={(e) => setF({ ...f, govState: e.target.value })} required /></div>
         ) : (
           <div className="field"><label>Facility</label>
