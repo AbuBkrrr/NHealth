@@ -19,6 +19,9 @@ enum Role {
   NURSE
   INSTITUTION
   ADMIN
+  GOVERNMENT // state officials: read-only government console for their state
+  DESK_OFFICER // registers and checks in patients at one public facility
+  KSCHMA // state health insurance agency staff: review claims for covered visits in their state
 }
 
 enum AppointmentStatus {
@@ -131,6 +134,9 @@ model User {
   // admin accounts; a regular admin cannot - this is what "super admin panel"
   // gates access to versus the plain admin views.
   isSuperAdmin     Boolean   @default(false)
+  // GOVERNMENT: the state whose data they see (e.g. "Kano"). DESK_OFFICER: the facility (FacilityListing id) they work at.
+  govState         String?
+  deskFacilityId   String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -385,6 +391,17 @@ model AmbulanceProfile {
   phone          String?
   lastLocationAt DateTime?
   rating         Float     @default(0)
+
+  // Home base, for the government console: where the ambulance is stationed.
+  state             String?
+  lga               String?
+  ward              String?
+  baseFacilityId    String? // FacilityListing id
+  baseInstitutionId String? // InstitutionProfile id
+  baseTaggedById    String?
+  baseTaggedAt      DateTime?
+
+  @@index([state, lga])
 }
 
 model NurseProfile {
@@ -2072,4 +2089,114 @@ model ItemRequest {
 
   @@index([providerUserId, status])
   @@index([patientUserId, createdAt])
+}
+
+// ============ GOVERNMENT CONSOLE ============
+
+/// A patient registered by a desk officer at a public facility. The patient number works at every facility in the state.
+model RegistryPatient {
+  id              String          @id @default(uuid())
+  patientNo       String          @unique
+  name            String
+  sex             String?
+  dateOfBirth     DateTime?
+  phone           String?
+  phoneVerifiedAt DateTime?
+  cardNumber      String?         @unique
+  cardIssuedAt    DateTime?
+  cardFacilityId  String? // facility whose card design the card carries
+  clientRef       String?         @unique // set by an offline front desk so a re-sent registration is not duplicated
+  facePhoto       String? // private upload path
+  kschmaId        String?
+  state           String
+  lga             String?
+  userId          String?
+  registeredAtId  String
+  registeredById  String
+  createdAt       DateTime        @default(now())
+  visits          FacilityVisit[]
+
+  @@index([phone])
+  @@index([state, createdAt])
+}
+
+/// One check-in at a facility, recorded by its desk officer.
+model FacilityVisit {
+  id            String          @id @default(uuid())
+  patientId     String
+  patient       RegistryPatient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  facilityId    String
+  state         String
+  lga           String?
+  deskOfficerId String
+  verifiedBy    String // PHONE_CODE | FACE | CARD | NONE
+  service       String // OUTPATIENT | ANTENATAL | IMMUNISATION | DELIVERY | ADMISSION | EMERGENCY | LAB | PHARMACY | OTHER
+  programme     String? // subsidy programme, e.g. FREE_MATERNAL
+  kschmaCovered Boolean         @default(false)
+  diagnosis     String?
+  drugs         Json? // [{ name, qty }]
+  cost          Decimal         @default(0)
+  faceMatch     String? // DIDIT_APPROVED | MANUAL (compared by eye: no connection or face matching not set up)
+  faceScore     Float? // Didit similarity 0-100
+  clientRef     String?         @unique // offline check-ins carry one so a re-sent visit is not duplicated
+  recordedOffline Boolean       @default(false)
+  // KSCHMA claim review (only for kschmaCovered visits)
+  claimStatus     String? // PENDING | APPROVED | REJECTED | QUERIED
+  claimNote       String?
+  claimReviewedById String?
+  claimReviewedAt DateTime?
+  createdAt     DateTime        @default(now())
+
+  @@index([facilityId, createdAt])
+  @@index([state, kschmaCovered, claimStatus])
+  @@index([state, createdAt])
+  @@index([patientId, createdAt])
+}
+
+/// How N-Health cards issued at a facility look: its colour, a short line and its logo.
+model FacilityCardDesign {
+  facilityId  String   @id
+  color       String   @default("#0B6E4F")
+  accent      String   @default("#F2C14E")
+  tagline     String?
+  logoUrl     String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+/// Staff, beds, equipment and stock-outs at a facility, kept up to date by its desk officer.
+model FacilityResource {
+  facilityId       String   @id
+  state            String
+  lga              String?
+  staffTotal       Int      @default(0)
+  staffOnDuty      Int      @default(0)
+  doctors          Int      @default(0)
+  nurses           Int      @default(0)
+  bedsTotal        Int      @default(0)
+  bedsOccupied     Int      @default(0)
+  equipmentTotal   Int      @default(0)
+  equipmentWorking Int      @default(0)
+  drugsOutOfStock  String[] @default([])
+  updatedById      String?
+  updatedAt        DateTime @updatedAt
+
+  @@index([state])
+}
+
+/// A health budget line the government console tracks: allocated, released and spent.
+model HealthBudgetLine {
+  id          String   @id @default(uuid())
+  state       String
+  year        Int
+  name        String
+  category    String   @default("RECURRENT") // RECURRENT | CAPITAL | PROGRAMME
+  allocated   Decimal  @default(0)
+  released    Decimal  @default(0)
+  spent       Decimal  @default(0)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([state, year])
 }

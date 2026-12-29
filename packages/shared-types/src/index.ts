@@ -11,6 +11,9 @@ export enum Role {
   NURSE = 'NURSE',
   INSTITUTION = 'INSTITUTION',
   ADMIN = 'ADMIN',
+  GOVERNMENT = 'GOVERNMENT',
+  KSCHMA = 'KSCHMA',
+  DESK_OFFICER = 'DESK_OFFICER',
 }
 
 export enum AppointmentStatus {

@@ -1,11 +1,34 @@
 [
   {
-    "version": "2026.12.28",
-    "date": "2026-12-28",
-    "title": "Clearer identity photo",
+    "version": "2026.12.29",
+    "date": "2026-12-29",
+    "title": "Government console, front desk, N-Health cards and KSCHMA claims",
+    "admin": true,
     "announce": false,
     "items": [
-      "🤳 Identity checks now ask for a selfie holding your ID close to your face, so your check goes through faster."
+      "🏛️ Government officials can now see their state's facility performance, drugs, budget, workforce, beds, public health, subsidies and emergency response in one console.",
+      "🧾 Desk officers can now register patients with a patient number by phone, face photo or card, and check them in on arrival.",
+      "🚨 The console now shows ambulance response times and which emergency rooms are open.",
+      "🚑 Every ambulance can now be tagged to the facility, hospital, LGA or ward where it is stationed, and is counted in that state.",
+      "📍 Ambulance crews can now add their base state, LGA and ward in their profile.",
+      "👥 Super admins can now create government and desk officer accounts under Government accounts.",
+      "🪪 Every patient registered at the front desk now gets an N-Health card straight away, with their photo, patient number, card number and a QR code, ready to print.",
+      "🎨 Each facility can now design its own card with its colours, logo and a short line of text.",
+      "📷 Desk officers can now find and check in patients by scanning the QR code on their card.",
+      "📶 The front desk now keeps working without internet: registrations and check-ins are saved on the device and sent when the connection returns.",
+      "🙂 At check-in, the patient's face is now matched automatically with the photo taken when they registered.",
+      "🧾 KSCHMA staff now have their own console to review, approve, query or reject claims for covered visits in their state.",
+      "👥 Super admins can now create KSCHMA accounts under Government accounts."
+    ]
+  },
+  {
+    "version": "2026.12.28.1",
+    "date": "2026-12-28",
+    "title": "Smoother account checks",
+    "announce": false,
+    "items": [
+      "🤳 Identity checks now ask for a selfie holding your ID close to your face, so your check goes through faster.",
+      "📧 The email with your confirmation code now has a button that takes you straight back to your dashboard."
     ]
   },
 {

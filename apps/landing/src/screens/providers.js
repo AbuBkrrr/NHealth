@@ -481,6 +481,7 @@ function stopSharing() { if (watchId != null) navigator.geolocation.clearWatch(w
 export async function ambulanceHome(el) {
   const prof = await get('/provider-profile').catch(() => ({}));
   el.innerHTML = appBar({ title: brandTitle(), roleCls: 'ambulance-title' }) + welcome('Emergency response') + verifyBanner() +
+    (!prof.state || !prof.lga ? card(`<b>📍 Where is this ambulance stationed?</b><div class="muted small mt8">Add the state, LGA and ward of your base so the right emergencies reach you and the state can plan ambulance cover.</div><button class="btn btn-ambulance btn-sm mt8" data-go="/profile">Add my base</button>`) : '') +
     card(`<div class="row between"><div><b>🚑 ${esc(prof.vehicleNumber || 'Vehicle')}</b><div class="muted">${prof.isAvailable ? 'On duty - receiving emergencies' : 'Off duty'}</div></div><label class="check" style="margin:0"><input type="checkbox" id="av" ${prof.isAvailable ? 'checked' : ''}> On duty</label></div><div class="muted small mt8">📍 Live location is shared only with patients you are responding to.</div>`, prof.isAvailable ? 'style="border:2px solid var(--ambulance-color)"' : '') +
     `<div class="provider-stats" id="st"></div><div id="ac">${skeleton(1)}</div><button class="btn btn-ambulance btn-block" data-go="/ambulance/requests">🚨 Open emergencies</button>`;
   if (prof.isAvailable) startSharing();

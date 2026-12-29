@@ -251,7 +251,7 @@ const PROFILE_FIELDS: Record<string, { model: string; text: string[]; nums: stri
   NURSE: { model: 'nurseProfile', text: ['specialty', 'bio', 'city', 'state', 'licenseNumber'], nums: ['hourlyRate', 'yearsExperience', 'lat', 'lng'], bools: ['isAvailable'] },
   PHARMACY: { model: 'pharmacyProfile', text: ['pharmacyName', 'address', 'operatingHours', 'phone', 'city', 'state', 'country', 'licenseNumber'], nums: ['lat', 'lng', 'deliveryFee'], bools: ['homeDelivery'] },
   LAB: { model: 'labProfile', text: ['labName', 'address', 'operatingHours', 'phone', 'city', 'state', 'country', 'licenseNumber'], nums: ['lat', 'lng'], bools: ['homeCollection', 'homeDelivery'] },
-  AMBULANCE: { model: 'ambulanceProfile', text: ['vehicleNumber', 'operatorName', 'vehicleType', 'phone', 'licenseNumber'], nums: ['baseFee'], bools: ['isAvailable'] },
+  AMBULANCE: { model: 'ambulanceProfile', text: ['vehicleNumber', 'operatorName', 'vehicleType', 'phone', 'licenseNumber', 'state', 'lga', 'ward'], nums: ['baseFee'], bools: ['isAvailable'] },
 };
 /** GET /api/provider/kyc-status - what a provider still has to do (licence number, ID check) before receiving requests. */
 export async function getProviderKycStatus(req: Request, res: Response) {

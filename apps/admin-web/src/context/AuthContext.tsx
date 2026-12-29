@@ -5,8 +5,10 @@ export interface AdminSessionUser {
   id: string;
   name: string;
   email: string;
-  role: 'PATIENT' | 'DOCTOR' | 'NURSE' | 'PHARMACY' | 'LAB' | 'AMBULANCE' | 'ADMIN';
+  role: 'PATIENT' | 'DOCTOR' | 'NURSE' | 'PHARMACY' | 'LAB' | 'AMBULANCE' | 'ADMIN' | 'GOVERNMENT' | 'DESK_OFFICER' | 'KSCHMA';
   isSuperAdmin: boolean;
+  govState?: string | null;
+  deskFacilityId?: string | null;
   twoFactor?: string | null;
   mustSetup2fa?: boolean;
 }
@@ -32,6 +34,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     localStorage.removeItem('admin_token');
     localStorage.removeItem('admin_user');
+    localStorage.removeItem('nh_desk_me'); // front-desk details saved for offline use (records waiting to be sent are kept)
     setUser(null);
   }, []);
 
