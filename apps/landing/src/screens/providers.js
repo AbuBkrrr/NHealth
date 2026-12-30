@@ -483,7 +483,7 @@ export async function ambulanceHome(el) {
   el.innerHTML = appBar({ title: brandTitle(), roleCls: 'ambulance-title' }) + welcome('Emergency response') + verifyBanner() +
     (!prof.state || !prof.lga ? card(`<b>📍 Where is this ambulance stationed?</b><div class="muted small mt8">Add the state, LGA and ward of your base so the right emergencies reach you and the state can plan ambulance cover.</div><button class="btn btn-ambulance btn-sm mt8" data-go="/profile">Add my base</button>`) : '') +
     card(`<div class="row between"><div><b>🚑 ${esc(prof.vehicleNumber || 'Vehicle')}</b><div class="muted">${prof.isAvailable ? 'On duty - receiving emergencies' : 'Off duty'}</div></div><label class="check" style="margin:0"><input type="checkbox" id="av" ${prof.isAvailable ? 'checked' : ''}> On duty</label></div><div class="muted small mt8">📍 Live location is shared only with patients you are responding to.</div>`, prof.isAvailable ? 'style="border:2px solid var(--ambulance-color)"' : '') +
-    `<div class="provider-stats" id="st"></div><div id="ac">${skeleton(1)}</div><button class="btn btn-ambulance btn-block" data-go="/ambulance/requests">🚨 Open emergencies</button>`;
+    `<div id="ussd"></div><div class="provider-stats" id="st"></div><div id="ac">${skeleton(1)}</div><button class="btn btn-ambulance btn-block" data-go="/ambulance/requests">🚨 Open emergencies</button>`;
   if (prof.isAvailable) startSharing();
   $('#av', el).onchange = async (e) => {
     try {
@@ -491,6 +491,15 @@ export async function ambulanceHome(el) {
       if (e.target.checked) { const p = await locate().catch(() => null); if (p) await post('/ambulance/location', p).catch(() => null); startSharing(); toast('🟢 On duty'); } else { stopSharing(); toast('⚪ Off duty'); }
     } catch (err) { toastErr(err); }
   };
+  // Calls from the USSD emergency line: people without data who dialled the N-Health code in this state.
+  const ussd = async () => {
+    const box = $('#ussd', el); if (!box) return;
+    const calls = await getFresh('/ambulance/ussd-alerts').catch(() => []);
+    box.innerHTML = calls.length ? card(cardHead('📟 Emergency line calls') + calls.map((c) => `<div class="row between mt8"><div><b>${c.mine ? '🚑 You are responding' : '🚨 Needs an ambulance'}</b><div class="muted small">${esc(c.lga || c.state)} • ${ago(c.createdAt)}${c.mine || c.status === 'OPEN' ? ' • ' + esc(c.phone) : ''}</div></div><div class="row" style="gap:6px">${c.mine ? `<a class="btn btn-sm btn-ambulance" href="tel:${esc(c.phone)}">Call</a><button class="btn btn-sm btn-outline" data-close="${c.id}">Done</button>` : `<button class="btn btn-sm btn-danger" data-take="${c.id}">Accept</button>`}</div></div>`).join(''), 'style="border:2px solid var(--emergency-red)"') : '';
+    box.querySelectorAll('[data-take]').forEach((b) => b.onclick = () => busy(b, async () => { const r = await post(`/ambulance/ussd-alerts/${b.dataset.take}/accept`); toast('🚑 Call them now: ' + r.phone); location.href = 'tel:' + r.phone; ussd(); }));
+    box.querySelectorAll('[data-close]').forEach((b) => b.onclick = () => busy(b, async () => { await post(`/ambulance/ussd-alerts/${b.dataset.close}/close`); toast('✓ Closed'); ussd(); }));
+  };
+  ussd();
   const s = await get('/ambulance/stats');
   $('#st', el).innerHTML = stat(s.availableCount, 'Open calls') + stat(s.activeCount, 'Active') + stat(s.completedToday, 'Today') + stat(s.completedTotal, 'All time');
   const mine = await get('/ambulance/requests/mine');

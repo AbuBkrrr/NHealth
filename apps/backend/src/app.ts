@@ -28,6 +28,7 @@ import { errorHandler } from './middleware/errorHandler';
 import { apiLimiter, publicLimiter } from './middleware/rateLimit';
 import { asyncHandler } from './utils/asyncHandler';
 import * as pub from './controllers/platform/publicBrowse';
+import { ussdCallback, ussdInfo } from './controllers/ussdController';
 import { signJsonResponses, blockPrivateStatic, servePrivateFile } from './services/privateFiles';
 
 const DEFAULT_ORIGINS = [
@@ -93,6 +94,10 @@ export function createApp() {
   app.get('/api/files/*', servePrivateFile);
 
   app.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+
+  // USSD emergency line: the gateway posts every key press, so it is not rate limited like browsers (the URL key guards it).
+  app.post('/api/ussd/callback', asyncHandler(ussdCallback));
+  app.get('/api/ussd/info', asyncHandler(ussdInfo));
 
   app.use('/api', apiLimiter);
 

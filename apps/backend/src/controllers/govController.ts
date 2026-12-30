@@ -464,6 +464,15 @@ export async function govOverview(req: Request, res: Response) {
       // ambulances with no state yet: only admins can see and tag them
       untagged: req.user!.role === 'ADMIN' ? await prisma.ambulanceProfile.count({ where: { OR: [{ state: null }, { state: '' }] } }) : null,
     },
+    // calls from the USSD emergency line (any phone, no data)
+    ussd: await (async () => {
+      const rows = await prisma.ussdAlert.findMany({ where: { state: ci(state), createdAt: { gte: since } }, select: { status: true, createdAt: true, acceptedAt: true, lga: true } });
+      return {
+        calls: rows.length, answered: rows.filter((r) => r.acceptedAt).length, unanswered: rows.filter((r) => r.status === 'OPEN').length,
+        medianMinutesToAnswer: median(rows.map((r) => mins(r.createdAt, r.acceptedAt)).filter((x): x is number => x != null && x >= 0)),
+        byLga: (() => { const m = new Map<string, number>(); for (const r of rows) m.set(r.lga || 'LGA not given', (m.get(r.lga || 'LGA not given') || 0) + 1); return top(m, 20); })(),
+      };
+    })(),
     emergencyRooms: { total: ers.length, open: ers.filter((e) => e.erOpen).length, bedsAvailable: ers.reduce((a, e) => a + e.bedsAvailable, 0), doctorsOnDuty: ers.reduce((a, e) => a + e.erDoctorsOnDuty, 0), nursesOnDuty: ers.reduce((a, e) => a + e.erNursesOnDuty, 0), list: ers },
   };
 

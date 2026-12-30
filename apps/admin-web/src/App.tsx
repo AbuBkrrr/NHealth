@@ -20,6 +20,7 @@ import { ReleasesPage } from './pages/ReleasesPage';
 import { FacilitiesPage } from './pages/FacilitiesPage';
 import { GigsPage } from './pages/GigsPage';
 import { SecurityPage } from './pages/SecurityPage';
+import { UssdPage } from './pages/UssdPage';
 import { PatientHomePage } from './pages/PatientHomePage';
 import { DoctorDashboardPage } from './pages/DoctorDashboardPage';
 import { NurseDashboardPage } from './pages/NurseDashboardPage';
@@ -134,6 +135,7 @@ export default function App() {
             <Route path="facilities" element={<FacilitiesPage />} />
             <Route path="gigs" element={<GigsPage />} />
             <Route path="security" element={<SecurityPage />} />
+            <Route path="ussd" element={<UssdPage />} />
             <Route path="verifications" element={<VerificationsPage />} />
             <Route path="kyc" element={<KycPage />} />
             <Route path="campaigns" element={<CampaignsPage />} />

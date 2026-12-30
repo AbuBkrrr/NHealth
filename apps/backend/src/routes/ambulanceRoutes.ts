@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole, requireVerifiedProvider, hidePatientContactUnlessVerified } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import * as ambulance from '../controllers/ambulanceController';
+import * as ussd from '../controllers/ussdController';
 
 const router = Router();
 
@@ -18,6 +19,10 @@ router.post('/location', asyncHandler(ambulance.updateLocation));
 router.get('/stats', asyncHandler(ambulance.getStats));
 
 router.get('/requests/available', asyncHandler(ambulance.listAvailableRequests));
+// Calls from the USSD emergency line (any phone, no data)
+router.get('/ussd-alerts', asyncHandler(ussd.ambulanceUssdAlerts));
+router.post('/ussd-alerts/:id/accept', asyncHandler(ussd.ambulanceAcceptUssd));
+router.post('/ussd-alerts/:id/close', asyncHandler(ussd.ambulanceCloseUssd));
 router.get('/requests/mine', asyncHandler(ambulance.listMyRequests));
 router.get('/requests/:id', asyncHandler(ambulance.getRequestDetail));
 router.post('/requests/:id/accept', asyncHandler(ambulance.acceptRequest));

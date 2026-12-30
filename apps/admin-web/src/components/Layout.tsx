@@ -69,6 +69,9 @@ export function Layout() {
             <NavLink to="/government/accounts" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
               Government accounts
             </NavLink>
+            <NavLink to="/ussd" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+              USSD emergency line
+            </NavLink>
             <NavLink to="/admins" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
               Admin Accounts
             </NavLink>

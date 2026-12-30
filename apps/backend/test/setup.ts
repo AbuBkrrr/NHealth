@@ -6,3 +6,4 @@ process.env.PAYSTACK_SECRET_KEY = 'sk_test_dummy';
 process.env.DIDIT_WEBHOOK_SECRET = 'didit_test_secret';
 process.env.DIDIT_API_KEY = 'didit_key';
 process.env.DIDIT_WORKFLOW_ID = 'wf';
+process.env.USSD_CALLBACK_KEY = 'ussd-test-key-0123456789';
