@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole, requireSuperAdmin } from '../middleware/auth';
+import * as ussd from '../controllers/ussdController';
 import { asyncHandler } from '../utils/asyncHandler';
 import * as admin from '../controllers/adminController';
 
@@ -17,6 +18,8 @@ router.patch('/users/:id/role', requireSuperAdmin, asyncHandler(admin.changeUser
 
 // Everything below manages admin accounts themselves - super admin only.
 router.get('/admins', requireSuperAdmin, asyncHandler(admin.listAdmins));
+router.get('/ussd', requireSuperAdmin, asyncHandler(ussd.adminGetUssd));
+router.put('/ussd', requireSuperAdmin, asyncHandler(ussd.adminSaveUssd));
 router.post('/admins', requireSuperAdmin, asyncHandler(admin.createAdmin));
 router.patch('/admins/:id', requireSuperAdmin, asyncHandler(admin.updateAdmin));
 router.delete('/admins/:id', requireSuperAdmin, asyncHandler(admin.deleteAdmin));

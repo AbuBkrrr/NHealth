@@ -619,6 +619,25 @@ model EmergencyRequest {
   @@index([ambulanceId])
 }
 
+/// An emergency raised by dialling the N-Health USSD code (any phone, no data). The ambulances based in the
+/// caller's LGA are alerted; the first crew to accept calls the caller back.
+model UssdAlert {
+  id          String    @id @default(uuid())
+  sessionId   String    @unique
+  phone       String
+  state       String
+  lga         String?
+  status      String    @default("OPEN") // OPEN | ACCEPTED | CLOSED
+  notified    Int       @default(0)
+  ambulanceId String? // AmbulanceProfile id of the crew that accepted
+  acceptedAt  DateTime?
+  closedAt    DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([state, lga, status])
+  @@index([phone, createdAt])
+}
+
 /// A patient going to a hospital emergency unit by their own means; the hospital accepts and prepares before they arrive.
 model ErArrival {
   id             String             @id @default(uuid())

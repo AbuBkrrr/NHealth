@@ -1,5 +1,19 @@
 [
   {
+    "version": "2026.12.30",
+    "date": "2026-12-30",
+    "title": "Emergency help from any phone, no data needed",
+    "announce": false,
+    "items": [
+      "📟 Anyone can now dial the N-Health emergency code on any phone, without data, to reach help in their LGA.",
+      "🚑 Callers can alert the ambulances on duty in their LGA, and the first crew to accept calls them back.",
+      "🏥 Callers can find hospitals with an open emergency room near them, with phone numbers.",
+      "📞 Callers can get their state's emergency numbers and the national line, 112.",
+      "🚨 Ambulance crews now see emergency line calls on their home screen and can accept, call and close them."
+    ],
+    "message": "You can now get emergency help from any phone, even without data. Tap Update now to see how."
+  },
+  {
     "version": "2026.12.29",
     "date": "2026-12-29",
     "title": "Government console, front desk, N-Health cards and KSCHMA claims",

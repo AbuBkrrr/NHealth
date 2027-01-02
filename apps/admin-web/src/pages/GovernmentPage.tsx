@@ -346,6 +346,8 @@ export function GovernmentPage() {
                 <StatTile value={data.emergency.ambulances.activeLast24h} label="Ambulances active in 24 h" />
                 <StatTile value={`${data.emergency.emergencyRooms.open} / ${data.emergency.emergencyRooms.total}`} label="Emergency rooms open" />
                 <StatTile value={data.emergency.emergencyRooms.bedsAvailable} label="Emergency beds free" />
+                {data.emergency.ussd && <StatTile value={`${data.emergency.ussd.answered} / ${data.emergency.ussd.calls}`} label="USSD emergency calls answered" />}
+                {data.emergency.ussd && <StatTile value={data.emergency.ussd.medianMinutesToAnswer == null ? '–' : `${data.emergency.ussd.medianMinutesToAnswer} min`} label="Median time to answer a USSD call" />}
               </div>
               {data.emergency.ambulances.untagged ? <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid #B06000' }}>{plural(data.emergency.ambulances.untagged, 'ambulance has', 'ambulances have')} no base yet, so no state counts them. Tag them below.</div> : null}
               <Card title="Ambulances by LGA"><Bars rows={data.emergency.ambulances.byLga.map((d: any) => ({ label: d.name, value: d.count }))} /></Card>

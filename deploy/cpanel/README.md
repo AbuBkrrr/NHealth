@@ -20,6 +20,10 @@ Every push to `main` builds three upload files. Download them from GitHub → **
 3. This becomes your `DATABASE_URL`. Add these settings to the end of it:
    `?sslmode=require&connection_limit=5&pool_timeout=20`
    Use the **Session pooler** URI, not the "Direct connection" one: shared hosting usually cannot reach the direct address.
+4. **Turn off the Data API:** Project Settings → **Data API** → switch it off (or remove `public` from the exposed schemas).
+   N-Health doesn't use it, and it would otherwise publish the tables to anyone with the project's publishable key.
+   As a second lock, the app turns on row level security for every table when it starts, so the Data API returns nothing even if it is left on.
+   The N-Health server itself is not affected: it connects with the database password and owns the tables.
 
 ### 2. Move your existing data from the VPS (do this before you cancel it)
 On the VPS:

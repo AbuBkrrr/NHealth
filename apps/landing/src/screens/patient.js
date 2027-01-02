@@ -333,7 +333,13 @@ export async function emergencyScreen(el) {
   const nums = emergencyNumbers();
   el.innerHTML = appBar({ title: '🚨 Emergency', back: '/patient/home', danger: true, actions: null }) + `<div id="body">${skeleton(2)}</div>
     ${card(cardHead('📞 Emergency Contacts') + nums.map((n) => `<a href="tel:${n}" style="text-decoration:none;color:inherit">${item({ icon: '📞', title: NUM_LABEL[n] || 'Emergency line', sub: n + ' • Toll free, 24/7', trailing: '<span style="color:var(--primary)">Call</span>' })}</a>`).join(''))}
+    <div id="ussd"></div>
     ${card(item({ icon: '🆘', title: 'My Emergency Medical ID', sub: 'QR card with blood group, allergies & contacts for first responders', attrs: 'data-go="/patient/records?tab=card"' }) + item({ icon: '🩹', title: 'First aid while help is on the way', attrs: 'data-go="/articles/first-aid-emergencies"' }))}`;
+  // No data? The USSD emergency line works on any phone.
+  get('/ussd/info' + (state.user?.state ? '?state=' + encodeURIComponent(state.user.state) : '')).then((u) => {
+    if (!u?.code || !$('#ussd', el)) return;
+    $('#ussd', el).innerHTML = card(`<a href="tel:${encodeURIComponent(u.code)}" style="text-decoration:none;color:inherit">${item({ icon: '📟', title: `No data? Dial ${esc(u.code)}`, sub: 'Works on any phone: reach ambulances, open emergency rooms and emergency numbers in your LGA', trailing: '<span style="color:var(--primary)">Dial</span>' })}</a>`);
+  }).catch(() => null);
   let map = null, offs = [];
   const ambulanceForm = async (body) => {
       body.innerHTML = card(`<div style="text-align:center;font-size:40px">🚨</div><h3 style="text-align:center;color:var(--emergency-red);font-size:16px">Emergency Service</h3>
