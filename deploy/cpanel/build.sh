@@ -29,7 +29,7 @@ node -e '
   for (const k of Object.keys(deps)) if (deps[k].startsWith("workspace:")) deps[k] = "file:./packages/" + k.split("/")[1];
   const pkg = { name: "nhealth-api", version: b.version, private: true, main: "app.js",
     engines: { node: ">=20" },
-    scripts: { start: "node app.js", postinstall: "prisma generate", migrate: "node scripts/migrate.cjs" },
+    scripts: { start: "node app.js", postinstall: "node -e \"const p=require(\x27path\x27),f=require(\x27fs\x27);const d=p.dirname(f.realpathSync(\x27package.json\x27));require(\x27child_process\x27).execFileSync(process.execPath,[require.resolve(\x27prisma/build/index.js\x27),\x27generate\x27,\x27--schema\x27,p.join(d,\x27prisma\x27,\x27schema.prisma\x27)],{stdio:\x27inherit\x27})\"", migrate: "node scripts/migrate.cjs" },
     dependencies: deps };
   require("fs").writeFileSync(process.argv[1] + "/package.json", JSON.stringify(pkg, null, 2) + "\n");
 ' "$A"
