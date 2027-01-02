@@ -91,6 +91,7 @@ curl -s https://api.nhealth.com.ng/health > /dev/null
 - **API shows an error page:** in Setup Node.js App, open the app and check the log file named there (often `stderr.log` in `nhealth-api`).
   - "Can't reach database server": check `DATABASE_URL` (Session pooler URI, password, `sslmode=require`).
 - **"Run NPM Install" says "Could not find Prisma Schema":** the zip is from before 3 Jan 2027. Download the latest `nhealth-api.zip`, or in Terminal run `source ~/nodevenv/nhealth-api/22/bin/activate && cd ~/nhealth-api && npm install --omit=dev --ignore-scripts && npx prisma generate --schema="$HOME/nhealth-api/prisma/schema.prisma"`.
+- **Log says "Cannot find module '@nhealth/shared-utils'":** the zip is from before 3 Jan 2027. Download the latest `nhealth-api.zip` and extract it over the old files (your `.env` and `uploads/` stay), then Restart.
 - **Never click Destroy on the Node.js app:** recreating it can empty the application folder. Use Restart.
 - **"Run NPM Install" fails or runs out of memory:** try again. If it keeps failing, ask Go54 support to raise the memory (LVE) limit for npm install.
 - **Live chat, calls or emergency tracking keep disconnecting:** ask Go54 support to enable **WebSockets** for the Node.js app and to keep it to **one process**.
