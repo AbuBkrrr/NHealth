@@ -6,6 +6,9 @@
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 process.chdir(__dirname);
+// Our shared packages (@nhealth/*) live in vendor/, outside node_modules (cPanel manages node_modules itself).
+process.env.NODE_PATH = [path.join(__dirname, 'vendor'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
+require('module').Module._initPaths();
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 try {

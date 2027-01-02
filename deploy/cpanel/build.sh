@@ -13,12 +13,14 @@ pnpm --filter @nhealth/backend build
 A="$STAGE/api"
 cp -r apps/backend/dist "$A/dist"
 cp -r apps/backend/prisma "$A/prisma"; rm -f "$A/prisma/seed.ts"
-mkdir -p "$A/scripts" "$A/data" "$A/landing/public" "$A/packages"
+mkdir -p "$A/scripts" "$A/data" "$A/landing/public" "$A/vendor/@nhealth"
 cp apps/backend/scripts/migrate.cjs apps/backend/scripts/import-facilities.cjs "$A/scripts/"
 cp apps/backend/data/*.gz "$A/data/" 2>/dev/null || true
 cp apps/landing/public/whats-new.json "$A/landing/public/whats-new.json"
+# Our shared packages ship ready to use in vendor/@nhealth (app.js adds vendor/ to Node's search path).
+# They are not npm dependencies: cPanel runs npm from its own folder, where "file:" paths break.
 for p in shared-types shared-utils; do
-  mkdir -p "$A/packages/$p"; cp packages/$p/package.json "$A/packages/$p/"; cp -r packages/$p/dist "$A/packages/$p/dist"
+  mkdir -p "$A/vendor/@nhealth/$p"; cp packages/$p/package.json "$A/vendor/@nhealth/$p/"; cp -r packages/$p/dist "$A/vendor/@nhealth/$p/dist"
 done
 cp deploy/cpanel/app.js "$A/app.js"
 cp deploy/vps/backend.env.example "$A/.env.example"
@@ -26,10 +28,10 @@ cp deploy/vps/backend.env.example "$A/.env.example"
 node -e '
   const b = require("./apps/backend/package.json");
   const deps = { ...b.dependencies };
-  for (const k of Object.keys(deps)) if (deps[k].startsWith("workspace:")) deps[k] = "file:./packages/" + k.split("/")[1];
+  for (const k of Object.keys(deps)) if (deps[k].startsWith("workspace:")) delete deps[k];
   const pkg = { name: "nhealth-api", version: b.version, private: true, main: "app.js",
     engines: { node: ">=20" },
-    scripts: { start: "node app.js", postinstall: "prisma generate", migrate: "node scripts/migrate.cjs" },
+    scripts: { start: "node app.js", postinstall: "node -e \"const p=require(\x27path\x27),f=require(\x27fs\x27);const d=p.dirname(f.realpathSync(\x27package.json\x27));require(\x27child_process\x27).execFileSync(process.execPath,[require.resolve(\x27prisma/build/index.js\x27),\x27generate\x27,\x27--schema\x27,p.join(d,\x27prisma\x27,\x27schema.prisma\x27)],{stdio:\x27inherit\x27})\"", migrate: "node scripts/migrate.cjs" },
     dependencies: deps };
   require("fs").writeFileSync(process.argv[1] + "/package.json", JSON.stringify(pkg, null, 2) + "\n");
 ' "$A"
